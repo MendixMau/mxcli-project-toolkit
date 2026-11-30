@@ -20,6 +20,7 @@
 set -uo pipefail
 
 TOOLKIT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$TOOLKIT/bin/lib/portable.sh"; require_py
 SUBJECT="${1:-$TOOLKIT/project-bin/review-branch.sh}"
 case "$SUBJECT" in /*) ;; *) SUBJECT="$PWD/$SUBJECT" ;; esac
 FX="$TOOLKIT/tests/wave2/fixtures/review-branch"
@@ -99,7 +100,7 @@ stubclaude() {
 #!/usr/bin/env bash
 $2
 printf '%s\n' "\$@" > "$WORK/\$(basename "\$0").args"
-python3 -c 'import json,sys; print(json.dumps({"result":"Here is the review.\\n\\n"+open(sys.argv[1]).read(),"num_turns":3,"total_cost_usd":0.01}))' "$WORK/r1"
+$PY -c 'import json,sys; print(json.dumps({"result":"Here is the review.\\n\\n"+open(sys.argv[1]).read(),"num_turns":3,"total_cost_usd":0.01}))' "$WORK/r1"
 EOF
   chmod +x "$WORK/$1"
 }

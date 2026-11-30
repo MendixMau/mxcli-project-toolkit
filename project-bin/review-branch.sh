@@ -245,7 +245,7 @@ echo "change    $BRANCH vs $BASE: $COMMITS commits · model: $SUMMARY · other f
 # ── the agent review ──
 CLAUDE=${CLAUDE_BIN:-claude}
 command -v "$CLAUDE" >/dev/null 2>&1 || { echo "review-branch: --run needs the claude CLI on PATH (or CLAUDE_BIN)" >&2; exit 1; }
-PY=$(resolve_py) || { echo "review-branch: --run needs Python 3 (tried python3, python, py)" >&2; exit 1; }
+PY=$(resolve_py) || { echo "review-branch: --run needs a Python 3 interpreter" >&2; exit 1; }
 # The worktree is thrown away, so only the model matters: mxcli re-syncs its own files there
 # (.ai-context/, .claude/skills, vendorlib/; field run 2026-11-24, 116 files) and that is harmless.
 MODEL_SPEC="${MPR_DIR_REL:+$MPR_DIR_REL/}mprcontents"

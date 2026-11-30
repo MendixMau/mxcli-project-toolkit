@@ -8,7 +8,7 @@ against yet, `module-review.md` is the pass there.
 slowing the build.** A model diff alone says what changed, not whether it is right; an agent
 review against `review-checklists.md` reads it for you, and a person looks only where an agent
 cannot judge. The review reads what the build already produced. It never asks for more testing.
-**Source:** cc-agent-harness (Emre Özhan Yigitbasi), whose CI review run this generalises; the
+**Source:** cc-agent-harness, whose CI review run this generalises; the
 human routes come from platform teams reviewing agent-built Mendix MRs on GitLab.
 
 ## Cost rules — read these first
@@ -78,7 +78,7 @@ request to run more tests; the person deciding the push reads it.
 
 - **CR flow.** Cite the `REVIEW.md` in the CR's *Closed-by* cell next to its tests when there is
   one. A blocker sends the CR back to `applied`; anything else is listed, not waited on.
-- **Worktrees.** a worktree wrapper that writes the local PR can keep the agent's verdict beside
+- **Worktrees.** A worktree wrapper that writes the local PR can keep the agent's verdict beside
   it when the human sets `Decision: merge`.
 - **MRs.** Paste `REVIEW.md` as the MR's first note; the human approval stays the MR approval.
 - **Pushes to test/UAT.** The optional human pass reads the verdicts since the last push, and

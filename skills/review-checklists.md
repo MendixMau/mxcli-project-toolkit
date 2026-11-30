@@ -7,8 +7,8 @@ that sends you here; this file is the standard it applies.
 by how often real reviewers raised it. Walk the sections the change touches, cite the section
 in each finding.
 **Source:** distilled from roughly 8,500 peer-review remarks across one Mendix organisation's
-app teams (about a dozen product teams, several years of merge requests), contributed by Emre
-Özhan Yigitbasi's cc-agent-harness, where these checklists are the standard of every agent
+app teams (about a dozen product teams, several years of merge requests), contributed by the
+cc-agent-harness project, where these checklists are the standard of every agent
 review run. The numbers in brackets are historical remark counts: they rank the checks, they are
 not quotas. Company-specific rules (their design system, their tracker, their CI) stay in that
 company's brain; what is here held across all of their teams.

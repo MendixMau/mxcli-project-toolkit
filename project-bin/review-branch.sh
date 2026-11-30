@@ -37,7 +37,7 @@
 # WHY (2026-11-24). Reviewers of agent-built Mendix branches had two routes, both by hand: Studio
 # Pro's Changes pane after `git reset --soft` onto the base, or reading mxcli diff-local output.
 # Neither says whether the change works or follows the team's review standard. cc-agent-harness
-# (Emre Özhan Yigitbasi) showed the missing step in CI: a read-only review run against checklists
+# showed the missing step in CI: a read-only review run against checklists
 # drawn from real review remarks, with a verdict on the MR. This is that step for any project,
 # local or CI. Field run: a Mendix 11.15 app, 8 commits (1 new, 4 modified units): pack 2.1 s,
 # lean diff 36 of 46 lines; --run 144 s, 17 turns, $0.61, in a throwaway worktree.

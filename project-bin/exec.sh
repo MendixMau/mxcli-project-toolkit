@@ -2173,7 +2173,7 @@ gate_kind_decide() {
   if [ "$_gk_mode" = "check" ]; then
     _gk_first "$_GK_STATE" '^checks ([^'$'\n'']*)' || true; _gk_checks="$_FM"
     _gk_first "$_GK_STATE" '^java ([^'$'\n'']*)' || true; _gk_java="$_FM"
-    [ -z "$_gk_checks" ] && [ -z "$_gk_java" ] && { _gk_checks=0; _gk_java="$(_gk_java_fp)"; _gk_fresh=1; }   # fresh clone: fingerprint taken once, below not re-compared
+    [ -z "$_gk_checks" ] && [ -z "$_gk_java" ] && { _gk_checks=0; _gk_java=pending; _gk_fresh=1; }   # fresh clone: fingerprint taken only when the state is written, below not compared
     if [ "$PATCH_MODE" = "1" ]; then GATE_KIND_WHY="--patch is opaque"
     elif ! mxtk_find_mx >/dev/null 2>&1; then GATE_KIND_WHY="no mx tool beside $MXBUILD"
     elif [ -z "$_gk_checks" ] || [ -z "$_gk_java" ]; then GATE_KIND_WHY="gate-kind state is incomplete (one line missing)"
@@ -2952,6 +2952,7 @@ if [ "$GATE_STATE" = "pass" ] && [ "${_gk_mode:-}" = "check" ]; then
     printf 'checks 0\njava %s\n' "$(_gk_java_fp)" > "$_GK_STATE" 2>/dev/null || true
     touch "$PROJECT_ROOT/.claude/loop/mxbuild-warm" 2>/dev/null || true
   else   # check-only; on a fresh clone this creates the state file, which arms the pre-push hook
+    [ "${_gk_fresh:-0}" = 1 ] && _gk_java="$(_gk_java_fp)"   # deferred from gate_kind_decide: no extra starts on paths that never get here
     printf 'checks %s\njava %s\n' "$(( ${_gk_checks:-0} + 1 ))" "$_gk_java" > "$_GK_STATE" 2>/dev/null || true
   fi
 fi

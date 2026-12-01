@@ -7,9 +7,9 @@
 # is a real error string — mxcli's public source and test data, or raw tool output quoted in the
 # ledger — with module/widget names swapped. Columns: id, query, expected header keys
 # (|-separated; NONE = no entry should match confidently), source.
-#   dev.tsv      40 queries the ranker was tuned on (IDF, boosts, the 40% floor, the
+#   dev.tsv      40 queries (9 set aside 2026-12-01: expected entry archived) the ranker was tuned on (IDF, boosts, the 40% floor, the
 #                unknown-CE rule were all chosen after seeing them) — a regression floor only
-#   heldout.tsv  18 queries written before the ranker ever ran on them — the honest number
+#   heldout.tsv  18 queries (5 set aside 2026-12-01, same reason) written before the ranker ever ran on them — the honest number
 # A no-match row carrying a CE code passes mainly because no entry mentions that code. Once
 # the ledger gains an entry for it the row is stale: it is skipped with a printed note and
 # the floors are computed over the remaining rows. Rows with no CE code (dev q43, held-out
@@ -45,7 +45,9 @@ trap 'rm -rf "$WORK"' EXIT
 # of the 4 no-match rows without a CE code (q43, h16-h18 all answered confidently); coverage
 # does not separate them from correct answers (32-68% vs 45-67%). A fix needs a new held-out set.
 DEV_TOP1=80;  DEV_TOP3=88;  DEV_CW=12
-HO_TOP1=75;   HO_TOP3=80;   HO_CW=22
+# HO_CW 22 -> 24 on 2026-12-01: the held-out set shrank 18 -> 13 when its archived-entry rows were set aside, so the
+# same 3 known-gap no-match rows (h16-h18, above) now read 23% (3/13); no ranking changed.
+HO_TOP1=75;   HO_TOP3=80;   HO_CW=24
 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }

@@ -1,0 +1,19 @@
+minimum_pre_commit_version: "3.2.0"
+
+repos:
+  - repo: local
+    hooks:
+      - id: toolkit-leak-guard
+        name: toolkit leak guard
+        entry: bash bin/check-no-client-data.sh
+        language: system
+        stages: [pre-commit, pre-push]
+        always_run: true
+        pass_filenames: false
+      - id: toolkit-docs-numbering
+        name: toolkit docs numbering
+        entry: bash bin/check-docs-numbering.sh
+        language: system
+        stages: [pre-commit]
+        always_run: true
+        pass_filenames: false

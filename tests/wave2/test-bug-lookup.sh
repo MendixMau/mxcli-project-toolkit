@@ -128,6 +128,17 @@ echo "== L: one word keeps the full-entry path"
 o="$(bash "$SUBJ" BUG-102)"
 [ "$(printf '%s\n' "$o" | head -1 | cut -c1-11)" = "## BUG-102:" ] && [ "$(printf '%s\n' "$o" | grep -c '^## ')" = 1 ] \
   && [ "$(printf '%s\n' "$o" | wc -l)" -gt 10 ] && ok "BUG-102: that one entry, in full" || bad "BUG-102: $(printf '%s\n' "$o" | head -2)"
+# Kept entries that carry an old "see [archive-resolved-...]" line are live ledger entries, not
+# pointers: the lookup must show the live entry (with its 2026-12-01 retest line) first, never
+# hide it behind an archived copy.
+for b in BUG-68 BUG-82 BUG-98; do
+  o="$(bash "$SUBJ" "$b")"
+  [ "$(printf '%s\n' "$o" | sed -n 1p | cut -c1-$((${#b}+4)))" = "## $b:" ] && printf '%s\n' "$o" | sed -n '/^## /,/^## /p' | grep -q 'Retested 2026-12-01' \
+    && ok "$b: the live ledger entry comes first, with its retest line" || bad "$b: live entry hidden: $(printf '%s\n' "$o" | head -2)"
+done
+o="$(bash "$SUBJ" 'calculated by attribute silently dropped plain stored value')"
+printf '%s\n' "$o" | grep -E '^[0-9]\. \[[0-9.]+\] BUG-98:' | grep -vq 'archived' \
+  && ok "BUG-98 ranked: the live entry, not an archived copy" || bad "BUG-98 ranked: $(printf '%s\n' "$o" | head -3)"
 o="$(bash "$SUBJ" CE0053)"
 printf '%s\n' "$o" | grep -q '^## ' && ! printf '%s\n' "$o" | grep -qE '^[0-9]+\. \[' \
   && ok "CE0053: entries in full, not ranked" || bad "CE0053: $(printf '%s\n' "$o" | head -2)"

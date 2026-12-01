@@ -2129,13 +2129,22 @@ fi
 #   - javasource/ javascriptsource/ theme/ userlib/ widgets/ changed since the last full build;
 #   - the project has Java actions and this script drops or renames something (a generated
 #     proxy a Java action uses can break);
-#   - no full build recorded yet in this clone, --patch (opaque), or no `mx` beside mxbuild;
+#   - --patch (opaque), or no `mx` beside mxbuild;
 #   - a backstop: MXTK_CHECK_MAX (default 10) check-only passes in a row.
 # The other full builds sit at the work's natural boundaries, as in mxcli's own advice ("mx check
 # after every exec", mxbuild when packaging) and Mendix CI practice (one build per push): the
 # pre-push hook (install-project-hooks.sh) and module-close.sh run bin/verify-model.sh when the
 # stamp says the model was only `mx check`ed, and bin/verify-model.sh closes a batch on demand.
 # State: .claude/loop/gate-kind.state ("checks <n>" and "java <fingerprint>"), machine-local.
+# A clone with NO state file is a fresh start, not a reason to build (field report, a colleague,
+# 2026-11-30: the first apply of a one-page change cost ~400 s, mxbuild once as the baseline and
+# once as the gate, because "no full build recorded yet" forced full; every new user's first try).
+# It runs check-only like any other apply and records the CURRENT Java fingerprint as the starting
+# point, so a later Java/theme/widget change still differs from it and forces the full build. The
+# pre-flight baseline follows the same kind (MXTK_GATE_KIND, mxtk_gate_mxbuild), so it is `mx check`
+# too. Nothing goes unbuilt: that state file is what arms the pre-push hook and module-close.sh,
+# and the hook builds in full when no prepush-build.last exists ("no full build recorded on this
+# machine"). A state file with only one of its two lines is damaged, not fresh: still full.
 _GK_STATE="$PROJECT_ROOT/.claude/loop/gate-kind.state"
 gate_kind_decide() {
   GATE_KIND=full; GATE_KIND_WHY=""
@@ -2162,9 +2171,10 @@ gate_kind_decide() {
   if [ "$_gk_mode" = "check" ]; then
     _gk_first "$_GK_STATE" '^checks ([^'$'\n'']*)' || true; _gk_checks="$_FM"
     _gk_first "$_GK_STATE" '^java ([^'$'\n'']*)' || true; _gk_java="$_FM"
+    [ -z "$_gk_checks" ] && [ -z "$_gk_java" ] && { _gk_checks=0; _gk_java="$(_gk_java_fp)"; }   # fresh clone
     if [ "$PATCH_MODE" = "1" ]; then GATE_KIND_WHY="--patch is opaque"
     elif ! mxtk_find_mx >/dev/null 2>&1; then GATE_KIND_WHY="no mx tool beside $MXBUILD"
-    elif [ -z "$_gk_checks" ] || [ -z "$_gk_java" ]; then GATE_KIND_WHY="no full build recorded yet"
+    elif [ -z "$_gk_checks" ] || [ -z "$_gk_java" ]; then GATE_KIND_WHY="gate-kind state is incomplete (one line missing)"
     elif [ "$_gk_java" != "$(_gk_java_fp)" ]; then GATE_KIND_WHY="Java/JavaScript/theme/widgets changed since the last full build"
     elif ls "$(find_model_dir 2>/dev/null || echo "$PROJECT_ROOT")"/javasource/*/actions/*.java >/dev/null 2>&1 \
          && grep -Ei '^[[:space:]]*(drop|rename)[[:space:]]|^[[:space:]]*alter[[:space:]].*[[:space:]](drop|rename)[[:space:]]' "$SCRIPT" 2>/dev/null \
@@ -2939,7 +2949,7 @@ if [ "$GATE_STATE" = "pass" ] && [ "${_gk_mode:-}" = "check" ]; then
   if [ "$GATE_KIND" = "full" ]; then
     printf 'checks 0\njava %s\n' "$(_gk_java_fp)" > "$_GK_STATE" 2>/dev/null || true
     touch "$PROJECT_ROOT/.claude/loop/mxbuild-warm" 2>/dev/null || true
-  elif [ -f "$_GK_STATE" ]; then
+  else   # check-only; on a fresh clone this creates the state file, which arms the pre-push hook
     printf 'checks %s\njava %s\n' "$(( ${_gk_checks:-0} + 1 ))" "$_gk_java" > "$_GK_STATE" 2>/dev/null || true
   fi
 fi

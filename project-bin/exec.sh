@@ -2149,7 +2149,7 @@ fi
 # module close or the push build, because its fingerprint becomes the starting point.
 _GK_STATE="$PROJECT_ROOT/.claude/loop/gate-kind.state"
 gate_kind_decide() {
-  GATE_KIND=full; GATE_KIND_WHY=""
+  GATE_KIND=full; GATE_KIND_WHY=""; _gk_fresh=0
   # javasource/*/proxies/ is excluded: mxbuild regenerates those from the model on every
   # full build, so counting them made each full build look like a Java change (field run).
   _gk_java_fp() { mxtk_model_java_fp "$PROJECT_ROOT"; }
@@ -2173,11 +2173,11 @@ gate_kind_decide() {
   if [ "$_gk_mode" = "check" ]; then
     _gk_first "$_GK_STATE" '^checks ([^'$'\n'']*)' || true; _gk_checks="$_FM"
     _gk_first "$_GK_STATE" '^java ([^'$'\n'']*)' || true; _gk_java="$_FM"
-    [ -z "$_gk_checks" ] && [ -z "$_gk_java" ] && { _gk_checks=0; _gk_java="$(_gk_java_fp)"; }   # fresh clone
+    [ -z "$_gk_checks" ] && [ -z "$_gk_java" ] && { _gk_checks=0; _gk_java="$(_gk_java_fp)"; _gk_fresh=1; }   # fresh clone: fingerprint taken once, below not re-compared
     if [ "$PATCH_MODE" = "1" ]; then GATE_KIND_WHY="--patch is opaque"
     elif ! mxtk_find_mx >/dev/null 2>&1; then GATE_KIND_WHY="no mx tool beside $MXBUILD"
     elif [ -z "$_gk_checks" ] || [ -z "$_gk_java" ]; then GATE_KIND_WHY="gate-kind state is incomplete (one line missing)"
-    elif [ "$_gk_java" != "$(_gk_java_fp)" ]; then GATE_KIND_WHY="Java/JavaScript/theme/widgets changed since the last full build"
+    elif [ "${_gk_fresh:-0}" != 1 ] && [ "$_gk_java" != "$(_gk_java_fp)" ]; then GATE_KIND_WHY="Java/JavaScript/theme/widgets changed since the last full build"
     elif ls "$(find_model_dir 2>/dev/null || echo "$PROJECT_ROOT")"/javasource/*/actions/*.java >/dev/null 2>&1 \
          && grep -Ei '^[[:space:]]*(drop|rename)[[:space:]]|^[[:space:]]*alter[[:space:]].*[[:space:]](drop|rename)[[:space:]]' "$SCRIPT" 2>/dev/null \
             | grep -Eiqv '[[:space:]]if[[:space:]]+exists[[:space:]]'; then

@@ -683,6 +683,7 @@ if [ -d "$AGENT_DIR" ]; then
     dst="$AGENT_DIR/$a"
     if [ ! -f "$dst" ]; then
       sed "s/{{PROJECT}}/$PROJECT_NAME/g" "$src" | w_to "$dst"
+      if grep -q "$MXTK_OWN_MARKER" "$src" && [ "$DRY_RUN" -eq 0 ]; then mxtk_own_record "$AGENT_DIR" "$a"; fi
       echo "${DRY:-}Created: .claude/agents/$a (new since this project was scaffolded)"
       CHANGES=$((CHANGES + 1))
     elif is_pure_stub "$dst"; then
@@ -692,6 +693,19 @@ if [ -d "$AGENT_DIR" ]; then
         echo "${DRY:-}Refreshed: .claude/agents/$a (was an untouched stub; template has changed)"
         CHANGES=$((CHANGES + 1))
       fi
+    elif grep -q "$MXTK_OWN_MARKER" "$src" && grep -q "$MXTK_OWN_MARKER" "$dst" \
+         && { mxtk_own_unchanged "$AGENT_DIR" "$a" \
+              || { ! grep -q "^$a " "$AGENT_DIR/.toolkit-owned" 2>/dev/null \
+                   && sed "s/{{PROJECT}}/$PROJECT_NAME/g" "$src" | cmp -s - "$dst"; }; }; then
+      # Toolkit-owned, no slots, byte-identical to what was installed (or to today's template when
+      # nothing was recorded yet): refresh it. A hand edit breaks the checksum and lands in the
+      # branch below instead.
+      if ! sed "s/{{PROJECT}}/$PROJECT_NAME/g" "$src" | cmp -s - "$dst"; then
+        sed "s/{{PROJECT}}/$PROJECT_NAME/g" "$src" | w_to "$dst"
+        echo "${DRY:-}Refreshed: .claude/agents/$a (toolkit-owned and unchanged since install; template has changed)"
+        CHANGES=$((CHANGES + 1))
+      fi
+      if [ "$DRY_RUN" -eq 0 ]; then mxtk_own_record "$AGENT_DIR" "$a"; fi
     else
       echo "Kept: .claude/agents/$a is completed — see what diverged with: $0 $PROJECT_DIR --diff-completed"
       MODEL_DST="$(grep -m1 '^model:' "$dst" 2>/dev/null || true)"

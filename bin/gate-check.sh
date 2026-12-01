@@ -2525,7 +2525,7 @@ check_build_ready() {
   # rendered pages — so a project could pass build-ready with the reviewer an inert stub,
   # then run a module review with no configured owner for the stage that finds the escaped
   # defects. Measured: an end-to-end run that executed journeys, DB/OQL assertions and a
-  # monkey pass, reported all three, and never looked at a page. The count is six.
+  # monkey pass, reported all three, and never looked at a page. The count is seven (check-agent, the mechanical haiku tier, joined 2026-12-01).
   local agents_dir="$PROJECT_DIR/.claude/agents" missing_agents="" a
   for a in ba-agent architect-agent mdl-agent gate-agent test-agent review-agent check-agent; do
     [ -f "$agents_dir/$a.md" ] || missing_agents="$missing_agents $a"
@@ -2551,7 +2551,7 @@ check_build_ready() {
                    | awk '{ if (length($0) > 80) { n=$0; sub(/^\{\{/, "", n); sub(/[^A-Za-z0-9_].*$/, "", n); print "{{" n "…}}" } else print }' \
                    | tr '\n' ' ')
   if [ -n "$missing_agents" ]; then
-    echo "  ✗ missing agent(s):$missing_agents — run bin/init-agents.sh"
+    echo "  ✗ missing agent(s):$missing_agents — run bin/sync-project.sh <project-root> (adds it; keeps every completed stub)"
     fails=$((fails+1))
   elif [ -n "$remaining" ]; then
     # Name them. "still have placeholders" sends you grepping five files by hand.

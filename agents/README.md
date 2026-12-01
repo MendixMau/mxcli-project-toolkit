@@ -1,6 +1,6 @@
 # Agent template shapes — illustrative bodies for the six dev-process agents (the seventh, `check-agent`, is the mechanical haiku tier: a short stub with no slots, nothing to adapt)
 
-**Not an agent.** This file is documentation that sits next to the six stubs; the installers copy
+**Not an agent.** This file is documentation that sits next to the seven stubs; the installers copy
 the named list in `bin/lib/install-manifest.sh` (`MXTK_AGENTS`), never a glob over this folder, so
 it is never installed into a project's `.claude/agents/`.
 

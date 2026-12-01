@@ -3,4 +3,7 @@
 # Lower it freely when the fixture reports fewer starts. Raising it is a reviewed change: the PR
 # body's "Time cost:" line states why, and docs/RELEASE-PROCESS.md §4a "Per-row budget" applies.
 # Measured 2026-11-06 on origin/master ee12a615, Linux x86-64 (bash 5, git 2, python 3).
-128
+# Raised 128 -> 135 on 2026-12-01 (PR 851): the fixture's clean exec has no gate-kind state, which now
+# takes the check-only gate (find the mx tool, take the Java fingerprint, write the state) instead of a
+# full mxbuild. +7 cheap starts against one full build of minutes on a first apply (field: 71 s -> 20 s).
+135

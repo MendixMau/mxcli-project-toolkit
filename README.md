@@ -232,7 +232,7 @@ foundation for every team.
 | 🔵 Direct PR | Into `skills/`, `bin/` or `bug-logs/`, held to the field-proof bar |
 
 **No client data**, anywhere: no client, partner or person names, codenames, internal hosts or
-real paths. Contributors are credited by name in `CHANGELOG.md` and the release notes.
+real paths. Contributions are credited by project in `CHANGELOG.md` and the release notes.
 Detail: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Releases

@@ -19,7 +19,7 @@
 #      Write '## BUG-DRAFT-<slug>:' in a PR instead; whoever merges assigns the next free
 #      number at merge time (one queue, one numberer, no collisions).
 #   3. CHANGELOG credit. Every '- kind(area): ...' entry a PR adds to CHANGELOG.md must end
-#      with its credit segment ' — <who or which project>' (a wrapped entry's credit may sit
+#      with its credit segment ' — <source project>' (a wrapped entry's credit may sit
 #      on its last 2-space-indented continuation line). Added 2026-09-21 after a review pass
 #      over 18 open PRs found entries with the headline and no credit — the credit line is
 #      what makes contributing visible (CLAUDE.md → "Changelog and contributions").
@@ -106,7 +106,7 @@ UNCREDITED="$(git diff "$MB" HEAD -- CHANGELOG.md | awk '
 ' | cut -c1-110)"
 if [ -n "$UNCREDITED" ]; then
   FAIL=1
-  echo "FAIL  CHANGELOG entry added without a credit segment (' — <who or which project>' at the end):"
+  echo "FAIL  CHANGELOG entry added without a credit segment (' — <source project>' at the end):"
   printf '      %s\n' "$UNCREDITED"
   echo "      Fix: end the entry (or its last continuation line) with ' — <credit>'."
 fi

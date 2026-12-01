@@ -233,7 +233,7 @@ landed at 79,997. That one was harmless, but nothing stopped the next one from c
 **Every user-visible change appends its `CHANGELOG.md` line in the same commit.** That is the
 entire discipline: a changelog updated as a separate chore is `process/toolkit-worklog.md`,
 which rotted within weeks while 25 commits landed. Format is at the top of `CHANGELOG.md`;
-credit the source project or person on the line — the credit line is what makes contributing
+credit the source project on the line (a project or team name, never a person's name) — the credit line is what makes contributing
 visible, and the file doubles as the record of which projects feed the toolkit.
 New lines go under `## Unreleased`; `bin/cut-release.sh` turns that section into a dated release
 and tag every few days — the release cycle is defined at the top of `CHANGELOG.md`, nowhere else.

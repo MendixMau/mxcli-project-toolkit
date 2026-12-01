@@ -1,8 +1,8 @@
 # mxcli-project-toolkit
 
 [![Release](https://img.shields.io/github/v/release/MendixMau/mxcli-project-toolkit?label=release)](https://github.com/MendixMau/mxcli-project-toolkit/releases/latest) [![Checks](https://github.com/MendixMau/mxcli-project-toolkit/actions/workflows/checks.yml/badge.svg?branch=master)](https://github.com/MendixMau/mxcli-project-toolkit/actions/workflows/checks.yml)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
 
-[![pre-commit enabled](https://pre-commit.com/static/badge.svg)](https://pre-commit.com/)
 
 
 > **Agents: this README is orientation, not the spec.** For any pipeline work, the executable authority is `skills/conversion-runbook.md` (stages, gates, interview protocol) plus each stage's owning skill — load those before producing anything. Stage summaries here and in `toolkit-guide.html` are routing, not deliverable lists.

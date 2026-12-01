@@ -1,6 +1,6 @@
 # Skill draft: run a Mendix native app on an Android emulator, headless (10.24 and 11.x)
 
-**From:** Field Service Management template upgrade lab (Maurits Visser)
+**From:** Field Service Management template upgrade lab
 **Date:** 2026-11-25
 **Kind:** skill-draft
 **Field evidence:** Field Service Management template, upgraded 10.24.28 to 11.12.7 and walked natively on an Android 35 arm64 emulator on 2026-11-11 (login, planned list, open appointment on both versions; build steps recorded per step).

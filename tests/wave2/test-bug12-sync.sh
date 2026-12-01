@@ -568,6 +568,25 @@ EOF
 OUT="$("$SYNC" "$P" 2>&1)"
 case "$OUT" in *'teaches `DECLARE $Var Module.Entity;`'*) ok "digit case: warning fires on \`DECLARE \$O Sales2.Order1;\`" ;; *) bad "digit case: warning missed a module/entity name with a digit (the regex gap this PR fixes)" "$OUT" ;; esac
 
+echo "== check-agent: a toolkit-owned stub is refreshed while untouched, kept once edited =="
+P="$(mkproj ownedstub)"; AD="$P/.claude/agents"
+if [ -f "$AD/check-agent.md" ] && [ -f "$AD/.toolkit-owned" ]; then ok "init installs check-agent.md and records it as toolkit-owned"; else bad "init did not install/record check-agent.md" "$(ls -a "$AD")"; fi
+. "$TK/bin/lib/install-manifest.sh"
+# An OLDER template, as an earlier sync would have installed it: edit the body, re-record it.
+printf '\nOLD TEMPLATE LINE\n' >> "$AD/check-agent.md"; mxtk_own_record "$AD" check-agent.md
+OUT="$("$SYNC" "$P" 2>&1)"
+case "$OUT" in *'Refreshed: .claude/agents/check-agent.md'*) ok "untouched toolkit-owned stub with a changed template: Refreshed" ;; *) bad "template edit did not reach an untouched check-agent" "$(printf '%s' "$OUT" | grep -i check-agent)" ;; esac
+grep -q "OLD TEMPLATE LINE" "$AD/check-agent.md" && bad "refresh left the old text behind" || ok "refresh replaced the old body"
+# A person's edit (not re-recorded): kept, even when the template differs.
+printf '\nMY OWN RULE\n' >> "$AD/check-agent.md"
+OUT="$("$SYNC" "$P" 2>&1)"
+case "$OUT" in *'Kept: .claude/agents/check-agent.md'*) ok "hand-edited check-agent: Kept" ;; *) bad "hand-edited check-agent not reported Kept" "$(printf '%s' "$OUT" | grep -i check-agent)" ;; esac
+grep -q "MY OWN RULE" "$AD/check-agent.md" && ok "the person's edit survived sync" || bad "sync overwrote a hand-edited check-agent"
+# A changed model: line is an edit too.
+P2="$(mkproj ownedmodel)"; f="$P2/.claude/agents/check-agent.md"; sed 's/^model: haiku/model: sonnet/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+"$SYNC" "$P2" >/dev/null 2>&1
+grep -q '^model: sonnet' "$P2/.claude/agents/check-agent.md" && ok "a project's own model: line is kept" || bad "sync reset a project's model: line"
+
 echo ""
 echo "PASS=$PASS FAIL=$FAIL   ($WORK)"
 [ "$FAIL" -eq 0 ]

@@ -21,13 +21,13 @@
 # Agents installed into <project>/.claude/agents/. Explicit, NOT a glob over agents/*.md —
 # a glob installs any doc that happens to sit in agents/ as an extra agent, and one without
 # YAML frontmatter is silently broken in the target project.
-MXTK_AGENTS="ba-agent.md architect-agent.md mdl-agent.md gate-agent.md test-agent.md review-agent.md"
+MXTK_AGENTS="ba-agent.md architect-agent.md mdl-agent.md gate-agent.md test-agent.md review-agent.md check-agent.md"
 
 # Stage subsets for init-agents.sh. Their union MUST equal MXTK_AGENTS — asserted below,
 # so a new agent added to MXTK_AGENTS and forgotten here fails loudly at source time
 # instead of quietly never being scaffolded (the exact failure this file was written for).
 MXTK_AGENTS_STAGE_P="ba-agent.md architect-agent.md"
-MXTK_AGENTS_STAGE_BUILD="mdl-agent.md gate-agent.md test-agent.md review-agent.md"
+MXTK_AGENTS_STAGE_BUILD="mdl-agent.md gate-agent.md test-agent.md review-agent.md check-agent.md"
 
 # Scripts copied from toolkit project-bin/ into <project>/bin/, in three groups:
 #   1-7  the crash net            snapshot / restore / guarded exec / SP handling
@@ -482,3 +482,21 @@ _mxtk_manifest_check_walkthroughs() {
   return 1
 }
 _mxtk_manifest_check_walkthroughs
+
+# --- toolkit-owned stubs (check-agent.md) ----------------------------------------------------
+# A template carrying MXTK_OWN_MARKER has no slots a person fills, so is_pure_stub (which keys on
+# an unfilled {{SLOT}}) can never match it and every template edit would stop at "Kept … completed".
+# "Unchanged since install" is recorded, not guessed: the installer writes `<name> <cksum>` into
+# <project>/.claude/agents/.toolkit-owned (a dotfile — Claude Code loads only *.md). sync-project.sh
+# refreshes a marked file only while its cksum still equals the recorded one; any hand edit —
+# including a changed `model:` line — makes it differ, and the file is kept and reported.
+MXTK_OWN_MARKER="TOOLKIT-OWNED"
+mxtk_sum() { cksum < "$1" | awk '{print $1 "-" $2}'; }
+mxtk_own_record() {   # <agents-dir> <file-name>
+  local f="$1/.toolkit-owned"
+  { grep -v "^$2 " "$f" 2>/dev/null || true; echo "$2 $(mxtk_sum "$1/$2")"; } > "$f.tmp" && mv "$f.tmp" "$f"
+}
+mxtk_own_unchanged() {   # <agents-dir> <file-name> — true when the file still matches its record
+  local rec; rec="$(grep "^$2 " "$1/.toolkit-owned" 2>/dev/null | cut -d' ' -f2)"
+  [ -n "$rec" ] && [ "$rec" = "$(mxtk_sum "$1/$2")" ]
+}

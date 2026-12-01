@@ -59,8 +59,8 @@
 # --bundle [PATH] writes ONE markdown file (default <project>/toolkit-bugs-<date>.md, never overwritten,
 # /toolkit-bugs-*.md added to .gitignore in a git repo) holding every clean open row, title and body exactly
 # as --json gives them; a row the scan holds back is left out, as for posting. It needs the deny list like
-# --json. Header: format mxtk-bug-bundle/1, toolkit version, count, ids (the bugs.jsonl row ids), reporter
-# (blank; the sender may add a name). Top line: "Mail this file to <$MXTK_BUG_EMAIL, else MXTK_BUG_EMAIL= or
+# --json. Header: format mxtk-bug-bundle/1, toolkit version, count, ids (the bugs.jsonl row ids), project
+# (blank; the sender may add the project's name, never a person's; an old bundle's `reporter:` is dropped on import). Top line: "Mail this file to <$MXTK_BUG_EMAIL, else MXTK_BUG_EMAIL= or
 # `Bug email:` in <project>/.claude/toolkit.env or ~/.mxcli-toolkit.env, else a `Bug email:` line in the README.md
 # of the company brain wired in CLAUDE.local.md>", else "send this file to whoever gave you the toolkit". Bundled
 # rows get status=bundled + bundled=<date>: the dry run and --auto skip them, --file/--all/--links/--json still
@@ -73,7 +73,7 @@
 # and every # before a digit, after GH- and before the number of a github.com issue/PR URL in the reporter's text
 # (no @mention, team ping or #N / owner/repo#N / GH-N / URL cross-reference); files
 # with gh and the labels auto-filed / via-email only where the repo already has them (never created), footer
-# "Reported by: <reporter or 'toolkit user'> via email bundle". --dry-run files nothing.
+# "Reported from: <project> (via email bundle)", or "Reported via email bundle" when project is blank. --dry-run files nothing.
 # Row fields: id date target title repro expected actual versions{mxcli,mendix,toolkit}
 # workaround status(open|filed|bundled|fixed) issue_url [log] [duplicate] [bundled]. Dry run, --links, --json
 # and --bundle post nothing.

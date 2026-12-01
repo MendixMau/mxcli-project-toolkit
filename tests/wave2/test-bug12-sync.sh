@@ -583,7 +583,7 @@ OUT="$("$SYNC" "$P" 2>&1)"
 case "$OUT" in *'Kept: .claude/agents/check-agent.md'*) ok "hand-edited check-agent: Kept" ;; *) bad "hand-edited check-agent not reported Kept" "$(printf '%s' "$OUT" | grep -i check-agent)" ;; esac
 grep -q "MY OWN RULE" "$AD/check-agent.md" && ok "the person's edit survived sync" || bad "sync overwrote a hand-edited check-agent"
 # A changed model: line is an edit too.
-P2="$(mkproj ownedmodel)"; sed -i 's/^model: haiku/model: sonnet/' "$P2/.claude/agents/check-agent.md"
+P2="$(mkproj ownedmodel)"; f="$P2/.claude/agents/check-agent.md"; sed 's/^model: haiku/model: sonnet/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 "$SYNC" "$P2" >/dev/null 2>&1
 grep -q '^model: sonnet' "$P2/.claude/agents/check-agent.md" && ok "a project's own model: line is kept" || bad "sync reset a project's model: line"
 

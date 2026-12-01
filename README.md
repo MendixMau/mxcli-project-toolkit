@@ -130,7 +130,7 @@ Then open your agent in the project folder and say where you start:
    must add `--yes`, or nothing is downloaded). Windows and Linux: read
    [Platform support](#platform-support) first.
 2. **`init-project.sh`** scaffolds the project folder: `intake.md`, `PROJECT.md`,
-   `CLAUDE.local.md` (the wiring every session reads), the six agent stubs, `bin/` instruments
+   `CLAUDE.local.md` (the wiring every session reads), the seven agent stubs, `bin/` instruments
    and the `index.html` dashboard. It is idempotent and never overwrites. Optional on Claude
    Code: copy `commands/toolkit-init.md` to `~/.claude/commands/` and type `/toolkit-init` in any
    project instead.
@@ -593,7 +593,7 @@ mxcli-project-toolkit/
     lib/                  ← manifests: skill-routing.tsv, obligations.tsv, artifact-manifest.tsv, install manifest
   project-bin/            ← instruments copied into each project as bin/ (exec.sh, verify-module.sh, lint-gate.sh, …)
   project-tests/e2e/      ← journey runner and Playwright/OQL harness copied into each project
-  agents/                 ← the six agent stub templates (ba/architect/mdl/gate/test/review)
+  agents/                 ← the seven agent stub templates (ba/architect/mdl/gate/test/review/check)
   lint-rules/             ← toolkit Starlark lint rules + README (options, how to turn one off)
   pipelines/              ← source-specific extractors (OutSystems, Java/Angular, Node/React)
   templates/              ← templates/company-brain/ (private-tier template), manual-steps.md

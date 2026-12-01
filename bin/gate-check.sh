@@ -2518,16 +2518,16 @@ check_build_ready() {
     fails=$((fails+1))
   fi
 
-  # 3. All 6 agents present with no unfilled placeholders
+  # 3. All 7 agents present (check-agent, the mechanical haiku tier, added 2026-12-01) with no unfilled placeholders
   #
   # review-agent was missing from this list until 2026-08-20, and so was every count that
   # said "five". It owns module-review.md stage 4 — the LOOK, the one pass that assesses
   # rendered pages — so a project could pass build-ready with the reviewer an inert stub,
   # then run a module review with no configured owner for the stage that finds the escaped
   # defects. Measured: an end-to-end run that executed journeys, DB/OQL assertions and a
-  # monkey pass, reported all three, and never looked at a page. The count is six.
+  # monkey pass, reported all three, and never looked at a page. The count is seven (check-agent, the mechanical haiku tier, joined 2026-12-01).
   local agents_dir="$PROJECT_DIR/.claude/agents" missing_agents="" a
-  for a in ba-agent architect-agent mdl-agent gate-agent test-agent review-agent; do
+  for a in ba-agent architect-agent mdl-agent gate-agent test-agent review-agent check-agent; do
     [ -f "$agents_dir/$a.md" ] || missing_agents="$missing_agents $a"
   done
   # {{DOUBLE_BRACE}} is EXCLUDED, and the exclusion is load-bearing. Every agent
@@ -2551,7 +2551,7 @@ check_build_ready() {
                    | awk '{ if (length($0) > 80) { n=$0; sub(/^\{\{/, "", n); sub(/[^A-Za-z0-9_].*$/, "", n); print "{{" n "…}}" } else print }' \
                    | tr '\n' ' ')
   if [ -n "$missing_agents" ]; then
-    echo "  ✗ missing agent(s):$missing_agents — run bin/init-agents.sh"
+    echo "  ✗ missing agent(s):$missing_agents — run bin/sync-project.sh <project-root> (adds it; keeps every completed stub)"
     fails=$((fails+1))
   elif [ -n "$remaining" ]; then
     # Name them. "still have placeholders" sends you grepping five files by hand.
@@ -2574,7 +2574,7 @@ check_build_ready() {
       echo "  ✗ agent(s) still have unfilled multi-line placeholders: ${multi}— complete them (agent-roles.md)"
       fails=$((fails+1))
     else
-      echo "  ✓ all 6 agents present, no unfilled placeholders"
+      echo "  ✓ all 7 agents present, no unfilled placeholders"
     fi
   fi
 

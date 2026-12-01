@@ -97,6 +97,9 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 <!-- ROUTING:END -->
 
 ## Gates to run (in order)
+
+*Mechanical hand-off:* running a gate command and returning its lines verbatim may go to `check-agent` (haiku; brief = the exact command). Reading the lines, naming what rose, and every verdict stay yours.
+
 1. **Model check**: {{MODEL_CHECK_COMMAND}}. Expect 0 CE errors.
 2. **Compile gate** (if applicable): {{COMPILE_GATE_COMMAND}}.
 3. **Coverage checklist** (Gate 3, `iterative-build-loop.md`): walk the module's confirmed

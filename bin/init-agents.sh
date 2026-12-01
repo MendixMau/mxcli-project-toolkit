@@ -57,6 +57,7 @@ for a in $AGENTS; do
     continue
   fi
   sed "s/{{PROJECT}}/$PROJECT_NAME/g" "$src" > "$dst"
+  grep -q "$MXTK_OWN_MARKER" "$dst" && mxtk_own_record "$TARGET/.claude/agents" "$a.md"
   echo "Created: .claude/agents/$a.md"
   created=$((created + 1))
 done
@@ -66,5 +67,5 @@ if [ "$created" -gt 0 ]; then
   echo "⚠️  These are stubs — inert until completed. Fill each agent's {{PLACEHOLDER}}s per"
   echo "   skills/agent-roles.md WHEN ITS STAGE STARTS (ba/architect at Stage P kickoff;"
   echo "   mdl/gate/test/review at Stage 5 kickoff). Until completed each agent refuses to"
-  echo "   run, by design — so having all six scaffolded up front is safe."
+  echo "   run, by design — so having all seven scaffolded up front is safe."
 fi

@@ -26,7 +26,7 @@ shows up in the bill:
    nothing and silently runs at the lead's price. Pick the tier from §1c's tier table and write
    it on the call. Read-only planning, judging, root-cause reading and drafting a PR or report
    are **mid**: their output is checked by the lead or a gate. Transcriptions and `SHOW` dumps
-   followed by a check are **cheap**. Only §1c's strong rows get the most capable model. Running a named gate or fixture and returning its lines verbatim is a haiku brief — rule in §1c, "Claude Code names for the three tiers".
+   followed by a check are **cheap**. Only §1c's strong rows get the most capable model. Running a named gate or fixture and returning its lines verbatim is a `check-agent` (haiku) brief — rule in §1c, "Claude Code names for the three tiers".
 2. **Scans start fresh, with a written brief — never as a fork.** A fork carries everything the
    lead has read; a scan needs a question, the paths to read and the file to write. The brief
    says: the question, the files or globs, the output file and its shape, the model, and "you are

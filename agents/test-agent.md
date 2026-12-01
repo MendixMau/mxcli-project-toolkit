@@ -179,6 +179,9 @@ that silently falls back to an admin user on failure invalidates every spec that
 assert *which* user you are logged in as, not merely that login succeeded.
 
 ## Workflow
+
+*Mechanical hand-off:* re-running a named spec or fixture and returning its lines verbatim may go to `check-agent` (haiku; brief = the exact command). Writing specs, grounding names and reporting failures stay yours.
+
 1. Take the module/scenario you were given (or the BRD/brief, if none was specified).
 2. Ground every selector, microflow and entity name per "Grounding a new spec" above.
 3. Write or extend the spec under {{TEST_DIR}}, following the established rung shape; a journey

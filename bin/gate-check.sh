@@ -2518,7 +2518,7 @@ check_build_ready() {
     fails=$((fails+1))
   fi
 
-  # 3. All 6 agents present with no unfilled placeholders
+  # 3. All 7 agents present (check-agent, the mechanical haiku tier, added 2026-12-01) with no unfilled placeholders
   #
   # review-agent was missing from this list until 2026-08-20, and so was every count that
   # said "five". It owns module-review.md stage 4 — the LOOK, the one pass that assesses
@@ -2527,7 +2527,7 @@ check_build_ready() {
   # defects. Measured: an end-to-end run that executed journeys, DB/OQL assertions and a
   # monkey pass, reported all three, and never looked at a page. The count is six.
   local agents_dir="$PROJECT_DIR/.claude/agents" missing_agents="" a
-  for a in ba-agent architect-agent mdl-agent gate-agent test-agent review-agent; do
+  for a in ba-agent architect-agent mdl-agent gate-agent test-agent review-agent check-agent; do
     [ -f "$agents_dir/$a.md" ] || missing_agents="$missing_agents $a"
   done
   # {{DOUBLE_BRACE}} is EXCLUDED, and the exclusion is load-bearing. Every agent
@@ -2574,7 +2574,7 @@ check_build_ready() {
       echo "  ✗ agent(s) still have unfilled multi-line placeholders: ${multi}— complete them (agent-roles.md)"
       fails=$((fails+1))
     else
-      echo "  ✓ all 6 agents present, no unfilled placeholders"
+      echo "  ✓ all 7 agents present, no unfilled placeholders"
     fi
   fi
 

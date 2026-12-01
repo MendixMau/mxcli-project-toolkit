@@ -21,13 +21,13 @@
 # Agents installed into <project>/.claude/agents/. Explicit, NOT a glob over agents/*.md —
 # a glob installs any doc that happens to sit in agents/ as an extra agent, and one without
 # YAML frontmatter is silently broken in the target project.
-MXTK_AGENTS="ba-agent.md architect-agent.md mdl-agent.md gate-agent.md test-agent.md review-agent.md"
+MXTK_AGENTS="ba-agent.md architect-agent.md mdl-agent.md gate-agent.md test-agent.md review-agent.md check-agent.md"
 
 # Stage subsets for init-agents.sh. Their union MUST equal MXTK_AGENTS — asserted below,
 # so a new agent added to MXTK_AGENTS and forgotten here fails loudly at source time
 # instead of quietly never being scaffolded (the exact failure this file was written for).
 MXTK_AGENTS_STAGE_P="ba-agent.md architect-agent.md"
-MXTK_AGENTS_STAGE_BUILD="mdl-agent.md gate-agent.md test-agent.md review-agent.md"
+MXTK_AGENTS_STAGE_BUILD="mdl-agent.md gate-agent.md test-agent.md review-agent.md check-agent.md"
 
 # Scripts copied from toolkit project-bin/ into <project>/bin/, in three groups:
 #   1-7  the crash net            snapshot / restore / guarded exec / SP handling

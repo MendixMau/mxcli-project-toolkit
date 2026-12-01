@@ -2,8 +2,8 @@
 
 Entries retested on 2026-12-01 against mxcli **v0.33.1** on Mendix **11.12.0** (Linux, a
 scaffolded test project; every build verdict from `mx check` or `docker check` on that project).
-The retest covered 68 priority entries: 53 are archived here, the other 15 stay in
-[mxcli-bugs.md](mxcli-bugs.md) with a "Retested 2026-12-01" line because a gap or a changed
+The retest covered 68 priority entries: 47 are archived here, the other 21 stay in
+[mxcli-bugs.md](mxcli-bugs.md) with a "Retested 2026-12-01" line because a gap, an untested sub-case or a changed
 behaviour remains. Each archived entry carries the retest's evidence line and note under its heading.
 
 Version attribution: "FIXED on v0.33.1" means the probe passed on v0.33.1; the fixing release is
@@ -545,55 +545,6 @@ free-text outcomes are unaffected; only the enumeration path is wrong.
 
 ---
 
-## BUG-110: `DESCRIBE WORKFLOW` emits MDL it cannot re-parse when a targeting XPath contains quotes
-
-> **RESOLVED (FIXED on v0.33.1) — retested 2026-12-01 on mxcli v0.33.1 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: describe workflow with targeting users xpath [System.UserRoles = '[%UserRole_User%]'] -> check of describe output passes; mx check 0 errors. Note: Annotation emit (MDL-WF04) not tested.
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: `describe workflow` output with a quoted targeting XPath re-parses. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-**Severity:** Medium — breaks the documented round-trip; an agent using DESCRIBE as ground truth gets un-executable output
-**mxcli version:** v0.20.0 (2026-08-28)
-**Mendix version:** 11.14.0
-**Discovered:** 2026-09-03, workflow construct probe on a blank scratch app
-**Reproducible:** yes, 100%
-
-Written (correctly, with doubled quotes):
-
-```sql
-TARGETING XPATH '[System.UserRoles = ''[%UserRole_User%]'']'
-```
-
-`DESCRIBE WORKFLOW` emits it with the inner escaping dropped:
-
-```
-targeting users xpath '[System.UserRoles = '[%UserRole_User%]']'
-```
-
-Feeding that back to `mxcli check` fails:
-
-```
-- line 9:48 mismatched input '[%UserRole_User%]' expecting ';'
-```
-
-`DESCRIBE` is documented as round-trippable and is the toolkit's recommended way to read
-current state before editing (`query-the-model.md`), so this silently produces a script that
-looks authoritative and cannot run.
-
-**Filed:** [mxcli#1006](https://github.com/mendixlabs/mxcli/issues/1006) (2026-08-31, from an
-earlier v0.20.0 / Mendix 11.13.0 observation of the same emitter defect — the draft in
-`pending-github-issues/` already records the dedupe). **Also observed, same probe, second
-emitter defect filed separately as [mxcli#1007](https://github.com/mendixlabs/mxcli/issues/1007)
-because the fix lives elsewhere:** `DESCRIBE WORKFLOW` emits canvas annotations as `annotation`
-statements that mxcli's own checker rejects with `MDL-WF04` — a real 23-activity workflow
-produced 13 of them from unmodified describe output. Requested fix: emit them as MDL comments,
-which is MDL-WF04's own remediation advice. Same family as #619 (unquoted reserved-word
-identifiers) and #978 (`DESCRIBE PAGE` rejected by mxcli's own check) — the emitter is not held
-to the parser's grammar by any test. Practical consequence: `describe → exec` needs three hand
-fixes before it runs — double the XPath quotes, strip the annotations, repoint the jumps
-(BUG-109 / #1005). The ritual is `learned-workflow-patterns.md` §21.
-
----
-
 ## BUG-111: `mxcli syntax` drill-down rejects the example printed in its own help text
 
 > **RESOLVED (FIXED on v0.33.1) — retested 2026-12-01 on mxcli v0.33.1 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: mxcli syntax workflow user-task targeting / workflow user-task / workflow parallel-split -> all exit 0 with content.
@@ -615,119 +566,6 @@ Running it returns `Unknown topic: workflow user-task targeting`. So do
 `mxcli syntax workflow user-task` and `mxcli syntax workflow parallel-split`, although
 `mxcli syntax workflow` lists all of those as sub-topics. Only `mxcli syntax workflow --json`
 returns the per-construct syntax and examples.
-
----
-
-## BUG-115: the file-upload widget cannot be authored in MDL at all, and a page carrying one is permanently non-round-trippable
-
-> **RESOLVED (FIXED on v0.33.1) — retested 2026-12-01 on mxcli v0.33.1 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: filemanager fm1 (Label, Type: Upload, MaxFileSize, AllowedExtensions) in dataview on FileDocument entity: check+exec ok, describe round-trips and re-checks, mx check 0 errors. Note: Pluggable FileUploader spelling not tested.
-
-**Severity:** High — blocks the primary journey of any app that accepts a file, and forces Studio Pro into an otherwise headless pipeline
-**Reproducible:** Yes, consistently
-**Mendix version:** 11.12.1
-**mxcli version:** v0.20.0 (2026-08-28) — re-verified on this version, not carried forward from an earlier note
-
-### Symptom
-
-There is no way to place a file-upload control on a page from MDL. Both available spellings fail,
-for two different reasons:
-
-**1. The built-in `Forms$FileManager` has no MDL keyword.**
-
-```mdl
-create or replace page Mod."ProbeFM" (Title: 'p') {
-  filemanager fm1 (Attribute: Contents)
-}
-```
-```
-line 2:2 missing '}' at 'filemanager'
-```
-
-That is a *parse* error, not an unknown-property error — the grammar has no such widget, so there
-is nothing to misconfigure. `mxcli syntax page.widgets` lists the full keyword set and contains no
-file-shaped entry.
-
-**2. The pluggable `com.mendix.widget.web.fileuploader.FileUploader` parses but fails at exec:**
-
-```
-no definition for widget com.mendix.widget.web.fileuploader.FileUploader
-```
-
-`mxcli widget init` extracts widget definitions from the project's own `widgets/*.mpk` and found 42;
-FileUploader is not among them, because it is **Studio-Pro-bundled rather than shipped as an
-`.mpk`** — it appears in that command's `9 skipped (built-in)` count, and its only trace anywhere
-in the project tree is an Atlas locale file. So the definition mxcli needs to serialise it does not
-exist on disk to be extracted.
-
-### Consequence: the page is permanently un-round-trippable
-
-Once a human adds the widget in Studio Pro (which is the only way to unblock the app), `DESCRIBE
-PAGE` emits this in its place:
-
-```
-container ctnFileGap (Class: 'field') {
-  -- Forms$FileManager (fileManager1)  -- NOT re-executable: mxcli cannot author this widget, so re-running this script would drop it
-}
-```
-
-**Credit where it is due: mxcli warns loudly rather than dropping it silently**, which is the right
-behaviour and much better than the alternative. But the effect is that `DESCRIBE PAGE` output for
-this page is no longer round-trippable, which is the property the command is otherwise relied on
-for, and any `create or replace page` regenerated from it deletes a widget a human added by hand.
-
-On the project where this was found that forced a standing house rule — *ALTER PAGE only, never
-`create or replace page`, on the page carrying the file widget* — which then has to be remembered
-by every future session and every agent, forever, with silent data loss as the failure mode if it
-is not. That rule is the actual cost of this bug, more than the initial block.
-
-### Impact measured
-
-Uploading a version was the app's central action, so this blocked the primary end-to-end journey in
-the browser until a human opened Studio Pro. Everything behind the widget — the upload action, the
-validation microflow including a content sniff, the version-number allocator, the parent rollup, and
-the write grant on `Contents` — was built and gate-clean the whole time. A headless build reached
-100% of the feature except the one control that lets a user reach it.
-
-### Ask
-
-Author support for `Forms$FileManager` in MDL, and more generally for the Studio-Pro-bundled
-built-in widget family that `widget init` currently reports as `skipped (built-in)`. These widgets
-cannot be supplied by the project (there is no `.mpk` to add), so unlike a marketplace widget there
-is no user-side workaround at all — the definition has to come from mxcli or from Studio Pro.
-
-### One loose end, NOT verified
-
-`ALTER PAGE ... SET Caption = 'x' ON fileManager1` **passes** `mxcli check -p ... --references`,
-including `Expression types OK`, against the real model. It was not executed, so whether an
-`ALTER PAGE SET` against a widget mxcli cannot author actually works, silently no-ops, or corrupts
-the unit is **unknown**. Worth establishing, because a check that passes on an unauthorable widget
-is the `learned-detection-gaps` shape.
-
-### Addendum (2026-09-05, a sales-coaching build, mxcli v0.19.0-nightly.c836f01 / Mendix 11.14.0): the describe → replace round trip drops an existing File Manager, and `check` reports clean
-
-Re-found independently on a second project, with two additions to the entry above. Upstream
-draft: `pending-github-issues/bug115-file-manager-widget-not-authorable.md`.
-
-**Six spellings, one parser error.** `filemanager`, `fileuploader`, `fileupload`, `filedropzone`,
-`filedocument` and `fileinput` all fail identically: `mismatched input '<spelling>' expecting '}'`.
-`SHOW WIDGETS` lists `Forms$FileManager` and `DESCRIBE PAGE` reaches it — the gap is purely the
-absence of a production to write one.
-
-**The costly half is the round trip, and it passes every gate.** `DESCRIBE PAGE` of a page
-containing one emits the `-- NOT re-executable` comment shown above — and **that script passes
-`mxcli check --references` clean**, so describe → edit → `CREATE OR REPLACE PAGE` removes the
-widget with no error at any gate. Verified on `AgentCommons.AgentImportExportFile_NewEdit`
-(AgentCommons v4.2.0), which ships one. The comment itself is good behaviour and should be kept —
-it names the widget and says what would be lost. The gap is that it is addressed to a human,
-while `check` is what a pipeline asks, and `check` says clean.
-
-**Workaround (restated for the pipeline case):** place the File Manager in Studio Pro, or through
-the MCP write path with Studio Pro on the same machine. Build everything else (entity,
-association, validation, list, form) from MDL, and never regenerate that page with `CREATE OR
-REPLACE PAGE` afterwards — use `ALTER PAGE` so the widget is never in the rewritten region. Grep a
-generated script for `NOT re-executable` before executing it; that string is the only signal
-there is. The draft's secondary ask — a `check` warning on the marker — would turn the silent drop
-into a caught one independently of whether the grammar production is ever added.
 
 ---
 
@@ -901,27 +739,6 @@ literal unquoted in the last position (`Mod.Enum.Value`).
 
 **Workaround.** Write the literal unquoted, or put another member last. Also, a warning printed
 under a passing check is not necessarily about your script's logic.
-
----
-
-## BUG-151: `rest call … body $Var` sends the literal text `$Var`, not the variable's value
-
-> **RESOLVED (FIXED on v0.33.1) — retested 2026-12-01 on mxcli v0.33.1 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: call rest service post ... Body: $Body -> describe 'Body: template {1} with ({1} = $Body)'; bson template Text '{1}' Expression '$Body'; mx check 0 errors. Note: Runtime payload not exercised.
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: statically: stored as `Body: template '{1}' with ({1} = $Body)`. The runtime was not retested. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-> **Upstream status 2026-10-30 (from the mxcli changelog/source; not yet retested):** FIXED in v0.29.0 source (ako/mxcli#1444, mendixlabs/mxcli#1546: an expression body or URL is sent as its value, template `{1}`), not named in the changelog. Retest, then archive.
-
-**Severity:** High. The payload is wrong and nothing says so: `check`, exec and mxbuild are green.
-**mxcli:** v0.24.0 · **Mendix:** 11.13.0 · **Not filed upstream.**
-**Discovered:** 2026-09-26, a card-disbursement requirements-driven build, on an outbound
-integration.
-**Reproducible:** yes. On a scratch copy, a BSON read of the `RestCallAction` body template after
-each form, plus `DESCRIBE`.
-
-The bare-expression body form writes a StringTemplate whose text is `$Var` and whose parameter
-list is empty. The endpoint therefore receives the characters `$Var`.
-`body '{1}' with ({1} = $Var)` round-trips correctly. **Write the template form only.**
 
 ---
 
@@ -1881,16 +1698,6 @@ The mxcli parser grammar does not allow dots inside `[]` attribute lists (treats
 
 ---
 
-## BUG-68: Snippet datagrid columns/sort bars cannot reference system (`autocreateddate`) or generalized (inherited) attributes — resolves fine in a PAGE datagrid, fails under native mxbuild in a SNIPPET datagrid
-
-> **RESOLVED (FIXED on v0.33.1) — retested 2026-12-01 on mxcli v0.33.1 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: snippet datagrid with AutoCreatedDate column + inherited attrs (child extends base): exec ok; docker check 0 errors. Note: sort bars not separately tested.
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: a snippet DG2 column on a system attribute builds at 0 errors. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-**NOT REPRODUCED (mxcli v0.21.0) — retested and archived 2026-09-14, see [archive-resolved-2026-09-14.md](archive-resolved-2026-09-14.md) and [mxlabs-v0.21.0-retest-2026-09-14.md](mxlabs-v0.21.0-retest-2026-09-14.md).**
-
----
-
 ## BUG-86: MDL044's new write barrier is microflow-only — the identical expression in a `create nanoflow` passes `check`, is written, and fails the build with `CE0117`
 
 > **RESOLVED (FIXED on v0.33.1) — retested 2026-12-01 on mxcli v0.33.1 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: check on create nanoflow with currentDeviceType()/currentDateTime(): MDL044 error for NF_Dev and NF_Dt; exec refuses 'Nothing was written'. Note: microflow case flagged too.
@@ -2073,16 +1880,6 @@ risking the silent-drop path.
 **Discovered:** 2026-08-20, a workflow-tracking project (`ProductNumberWorkflow.ProductNumberWorkflow_Overview`,
 `dgRuns` datagrid, `RunStatus` pill column), rehearsed before execution per
 `skills/learned-mdl-preflight.md`.
-
----
-
-## BUG-98: `calculated by` on an attribute is silently dropped at write time — the attribute is stored as a plain stored value, BSON-verified
-
-> **RESOLVED (FIXED on v0.33.1) — retested 2026-12-01 on mxcli v0.33.1 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: alter entity add attribute Lbl: String(50) calculated by ProbeMod.CalcLbl -> describe shows 'calculated by ProbeMod.CalcLbl'; docker check 0 errors. Note: runtime value not evaluated.
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: statically: `describe` shows `calculated by Shop.L98_Calc`, `show callers` lists the entity, 0 errors. The runtime value was not retested. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-**RESOLVED (≤v0.21.0) — retested and archived 2026-09-14, see [archive-resolved-2026-09-14.md](archive-resolved-2026-09-14.md) and [mxlabs-v0.21.0-retest-2026-09-14.md](mxlabs-v0.21.0-retest-2026-09-14.md).**
 
 ---
 
@@ -2329,49 +2126,6 @@ That is what `87b` does, and why a two-value edit is a 190-line script.
 **Related:** MDL-WIDGET16 (DataGrid 2 stores no column names). Same underlying cause: the DG2
 pluggable-widget property surface that mxcli exposes on create is not the surface it exposes on
 alter.
-
----
-
-## BUG-126: `ALTER PAGE … SET Label` reports success and discards the value
-
-> **RESOLVED (FIXED on v0.33.1) — retested 2026-12-01 on mxcli v0.33.1 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: alter page set (Label:'New Label') on tbName -> describe shows Label: 'New Label'. Note: textbox only.
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: `set Label` persists (`Label: 'Order name'` read back). On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-> **CONFIRMED STILL OPEN on v0.21.0 — verified 2026-09-14: `ALTER PAGE { SET Label = 'New Label' ON widget; }` still prints `Altered page`, and `DESCRIBE PAGE` immediately afterward shows the old Label unchanged.** See [mxlabs-v0.21.0-retest-2026-09-14.md](mxlabs-v0.21.0-retest-2026-09-14.md).
-
-**Found:** 2026-09-07, script `88c`, mxcli against Mendix 11.13.0.
-
-`88c` added a required-field marker to one combobox label. mxcli printed `Altered page
-Approval.Approval_StationTask`, `mxbuild` returned 0 errors, the commit went in — and the
-rendered page still showed the old label. `DESCRIBE PAGE` confirmed the model was unchanged.
-
-Probed on a throwaway copy of the `.mpr`, same page, same session:
-
-```
-set Label   = '…' on cb100Ind     (combobox)  → "Altered page", model unchanged
-set Label   = '…' on tb010Phase   (textbox)   → "Altered page", model unchanged
-set Class   = 'probe-class' on cb100Ind       → applied correctly
-set Caption = '…' on cb100Ind                 → Error: failed to set Caption on cb100Ind:
-                                                widget has no Caption property
-```
-
-The `Caption` result is what makes this a bug rather than an unsupported property: the setter
-**does** resolve the widget and **does** know its property list — it rejects `Caption` by name.
-It accepts `Label`, reports success, and drops it on the floor.
-
-This is worse than BUG-122, which at least fails loudly. Here every gate in the pipeline passes:
-`mxcli check --references` passes, exec prints success, `mxbuild` returns 0 errors, and the only
-way to find out is to open the page in a browser and read it. A script whose whole purpose is a
-label change is silently inert, and a UI review that trusts the exec output will not look.
-
-**Workaround:** `replace <widget> with { <the widget re-declared with the new label> }`, which
-applies correctly. Re-declare every property from `DESCRIBE PAGE` verbatim so the replace cannot
-quietly drop one.
-
-**Related:** BUG-122 (`SET PageSize` rejected on a widget `CREATE` accepts). Same underlying
-theme — the `ALTER PAGE` property surface disagrees with the `CREATE` one — but the failure mode
-is the opposite and much more dangerous.
 
 ---
 

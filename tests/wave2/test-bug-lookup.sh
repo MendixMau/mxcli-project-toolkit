@@ -7,9 +7,9 @@
 # is a real error string — mxcli's public source and test data, or raw tool output quoted in the
 # ledger — with module/widget names swapped. Columns: id, query, expected header keys
 # (|-separated; NONE = no entry should match confidently), source.
-#   dev.tsv      40 queries (9 set aside 2026-12-01: expected entry archived) the ranker was tuned on (IDF, boosts, the 40% floor, the
+#   dev.tsv      40 queries the ranker was tuned on (IDF, boosts, the 40% floor, the
 #                unknown-CE rule were all chosen after seeing them) — a regression floor only
-#   heldout.tsv  18 queries (5 set aside 2026-12-01, same reason) written before the ranker ever ran on them — the honest number
+#   heldout.tsv  18 queries written before the ranker ever ran on them — the honest number
 # A no-match row carrying a CE code passes mainly because no entry mentions that code. Once
 # the ledger gains an entry for it the row is stale: it is skipped with a printed note and
 # the floors are computed over the remaining rows. Rows with no CE code (dev q43, held-out
@@ -45,9 +45,7 @@ trap 'rm -rf "$WORK"' EXIT
 # of the 4 no-match rows without a CE code (q43, h16-h18 all answered confidently); coverage
 # does not separate them from correct answers (32-68% vs 45-67%). A fix needs a new held-out set.
 DEV_TOP1=80;  DEV_TOP3=88;  DEV_CW=12
-# HO_CW 22 -> 24 on 2026-12-01: the held-out set shrank 18 -> 13 when its archived-entry rows were set aside, so the
-# same 3 known-gap no-match rows (h16-h18, above) now read 23% (3/13); no ranking changed.
-HO_TOP1=75;   HO_TOP3=80;   HO_CW=24
+HO_TOP1=75;   HO_TOP3=80;   HO_CW=22
 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
@@ -161,11 +159,11 @@ second=$(bash "$SUBJ" "$q" | grep '^2\. \[' | sed 's/^2\. \[[0-9.]*\] //' | cut 
 
 echo "== P: project drafts"
 PX="$FX/project-drafts"
-o="$(MXTK_PROJECT_DIR="$PX" bash "$SUBJ" rewire)"; rc=$?
+o="$(MXTK_PROJECT_DIR="$PX" bash "$SUBJ" rewired)"; rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -q '^(project draft: bug-logs/2026-01-02-order-flow.md:[0-9]*)$' \
   && printf '%s\n' "$o" | grep -q 'Shop.ACT_Order cannot be rewired' \
   && ok "one word: ledger says nothing, the draft entry follows in full, marked, exit 0" || bad "one word: exit $rc: $(printf '%s\n' "$o" | head -3)"
-bash "$SUBJ" rewire >/dev/null 2>&1; [ $? = 1 ] && ok "drafts off (MXTK_PROJECT_DIR empty): the same word exits 1" || bad "drafts off: wrong exit"
+bash "$SUBJ" rewired >/dev/null 2>&1; [ $? = 1 ] && ok "drafts off (MXTK_PROJECT_DIR empty): the same word exits 1" || bad "drafts off: wrong exit"
 o="$(MXTK_PROJECT_DIR="$PX" bash "$SUBJ" 'Shop.ACT_Order cannot be rewired')"; rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -q '^Project drafts (not in the ledger):$' \
   && printf '%s\n' "$o" | grep -q '^1\. \[[0-9.]*\] BUG-DRAFT-rewire-refusal:.*(project draft: bug-logs/2026-01-02-order-flow.md:[0-9]*)$' \
@@ -185,10 +183,10 @@ q='[error] [CE0710] "The main flow cannot join an error flow or end in an error 
 # Found from the working directory the way a session runs it: inside a wired project.
 PRJ="$WORK/proj"; mkdir -p "$PRJ/.claude" "$PRJ/bug-logs" "$PRJ/deep/er"; : > "$PRJ/PROJECT.md"
 cp "$PX"/bug-logs/*.md "$PRJ/bug-logs/"
-o="$(cd "$PRJ/deep/er" && env -u MXTK_PROJECT_DIR bash "$SUBJ" rewire)"; rc=$?
+o="$(cd "$PRJ/deep/er" && env -u MXTK_PROJECT_DIR bash "$SUBJ" rewired)"; rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -q '^(project draft: bug-logs/2026-01-02-order-flow.md:' \
   && ok "found from a subfolder of the wired project (no variable set)" || bad "cwd discovery: exit $rc: $(printf '%s\n' "$o" | head -2)"
-o="$(cd "$TOOLKIT" && env -u MXTK_PROJECT_DIR bash "$SUBJ" rewire 2>&1)"; rc=$?
+o="$(cd "$TOOLKIT" && env -u MXTK_PROJECT_DIR bash "$SUBJ" rewired 2>&1)"; rc=$?
 [ "$rc" = 1 ] && ok "outside any project (the toolkit itself): no drafts, exit 1" || bad "outside a project: exit $rc: $(printf '%s\n' "$o" | head -2)"
 
 echo "== U: usage"

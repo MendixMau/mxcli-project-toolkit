@@ -2145,6 +2145,8 @@ fi
 # too. Nothing goes unbuilt: that state file is what arms the pre-push hook and module-close.sh,
 # and the hook builds in full when no prepush-build.last exists ("no full build recorded on this
 # machine"). A state file with only one of its two lines is damaged, not fresh: still full.
+# Trade-off: a Java compile error already present in a fresh clone is not seen until the backstop,
+# module close or the push build, because its fingerprint becomes the starting point.
 _GK_STATE="$PROJECT_ROOT/.claude/loop/gate-kind.state"
 gate_kind_decide() {
   GATE_KIND=full; GATE_KIND_WHY=""

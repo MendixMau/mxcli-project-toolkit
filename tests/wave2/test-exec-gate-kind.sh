@@ -130,6 +130,18 @@ mv "$T/mx" "$T/mx.off"
 out=$(decide "$WORK/add.mdl"); case "$out" in "full|no mx tool"*) ok "K6i: no mx beside mxbuild → full" ;; *) bad "K6i" "$out" ;; esac
 mv "$T/mx.off" "$T/mx"
 
+# K6n: the bookkeeping block of exec.sh, run on its own: a passing check-only gate with no prior
+# state file must CREATE it (checks + java lines): that file is what arms the pre-push hook.
+bk="$WORK/bk.sh"
+sed -n '/^if \[ "\$GATE_STATE" = "pass" \] && \[ "\${_gk_mode:-}" = "check" \]; then/,/^fi$/p' "$EXEC" > "$bk"
+rm -rf "$WORK/bkp"; mkdir -p "$WORK/bkp"
+( PROJECT_ROOT="$WORK/bkp"; _GK_STATE="$WORK/bkp/.claude/loop/gate-kind.state"; GATE_STATE=pass; _gk_mode=check
+  GATE_KIND=check; _gk_checks=0; _gk_java=12345; _gk_java_fp() { echo 12345; }; . "$bk" )
+if grep -q '^checks 1$' "$WORK/bkp/.claude/loop/gate-kind.state" 2>/dev/null \
+   && grep -q '^java 12345$' "$WORK/bkp/.claude/loop/gate-kind.state" 2>/dev/null; then
+  ok "K6n: a check-only pass with no state file creates it (checks 1, java line)"
+else bad "K6n" "$(cat "$WORK/bkp/.claude/loop/gate-kind.state" 2>&1)"; fi
+
 echo "K7 stamp kind"
 S="$WORK/stamp"; mkdir -p "$S/bin" "$S/.claude"; cp "$TK/project-bin/model-stamp.sh" "$TK/project-bin/_common.sh" "$S/bin/"
 ( cd "$S" && git init -q && git config user.email tester && git config user.name t && printf 'm' > App.mpr \

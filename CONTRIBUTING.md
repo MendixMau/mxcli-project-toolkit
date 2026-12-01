@@ -87,7 +87,7 @@ follow `README.md` → "How to add a new skill" including the routing-table row.
 - A maintainer (human or a toolkit Claude session) reviews; inbox items get triaged into their
   real home, tested, and released by merge to `master` — consuming projects pick the change up
   on their next `git pull` + `bin/sync-project.sh`.
-- The merge commit appends a `CHANGELOG.md` line **crediting you or your project by name**.
+- The merge commit appends a `CHANGELOG.md` line **crediting your project** (a project or team name, never a person's name).
   That line is the record of which projects feed the toolkit.
 
 ## What a reviewer does before merging

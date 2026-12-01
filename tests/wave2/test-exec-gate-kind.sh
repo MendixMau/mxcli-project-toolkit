@@ -11,8 +11,9 @@
 #   K3  on the clean capture: 0
 #   K4  mx writes no JSON: "?" with the reason, never 0
 #   K5  mxtk_gate_mxbuild with MXTK_GATE_KIND=check runs mx, not mxbuild
-#   K6  gate_kind_decide: default full; check mode → full until a full build is recorded, then
-#       check; full again after MXTK_CHECK_MAX (10) checks, on a Java change, on a real drop with
+#   K6  gate_kind_decide: default check; a clone with no state file → check too (fresh start, the
+#       Java fingerprint recorded as the baseline of later changes); a half-written state → full;
+#       full again after MXTK_CHECK_MAX (10) checks, on a Java change, on a real drop with
 #       Java actions, on --patch
 #   K7  model-stamp kind: a check stamp passes `check` but not `check --full`; no kind line = full
 #   K8  pre-push hook: full build only when the stamp says mx check; refuses on errors
@@ -91,11 +92,21 @@ decide() {  # $1 script, $2 patch mode → "<kind>|<why>"
     && . "$fn" && gate_kind_decide && echo "$GATE_KIND|$GATE_KIND_WHY" ) 2>&1
 }
 rm -f "$P/.claude/loop/gate-kind.state"
-out=$(decide "$WORK/add.mdl"); case "$out" in "full|no full build recorded yet") ok "K6a: no Gate mode line → check mode (first exec builds full)" ;; *) bad "K6a" "$out" ;; esac
+out=$(decide "$WORK/add.mdl"); case "$out" in check\|*) ok "K6a: no Gate mode line, no state file → check (first exec does not build full)" ;; *) bad "K6a" "$out" ;; esac
 printf '# P\n\nGate mode: full\n' > "$P/PROJECT.md"
 out=$(decide "$WORK/add.mdl"); [ "$out" = "full|" ] && ok "K6a2: Gate mode: full → full build, silent" || bad "K6a2" "$out"
 printf '# P\n\nGate mode: check\n' > "$P/PROJECT.md"
-out=$(decide "$WORK/add.mdl"); case "$out" in "full|no full build recorded yet") ok "K6b: check mode, no state → full" ;; *) bad "K6b" "$out" ;; esac
+out=$(decide "$WORK/add.mdl"); case "$out" in check\|*) ok "K6b: check mode, no state file → check" ;; *) bad "K6b" "$out" ;; esac
+# After that first check-only apply exec.sh records "checks 1" + the Java fingerprint of that moment;
+# a later Java edit must differ from it and force the full build.
+JFP0=$( cd "$P" && . "$TK/project-bin/_common.sh" && PROJECT_ROOT="$P" SCRIPT=/dev/null PATCH_MODE=0 MXBUILD="$T/mxbuild" && . "$fn" && gate_kind_decide && _gk_java_fp )
+printf 'checks 1\njava %s\n' "$JFP0" > "$P/.claude/loop/gate-kind.state"
+echo 'class A { int fresh; }' > "$P/javasource/Mod/actions/A.java"
+out=$(decide "$WORK/add.mdl"); case "$out" in "full|Java/JavaScript"*) ok "K6l: no state → check, then a Java change → full" ;; *) bad "K6l" "$out" ;; esac
+( cd "$P" && git checkout -q -- javasource )
+printf 'checks 3\n' > "$P/.claude/loop/gate-kind.state"
+out=$(decide "$WORK/add.mdl"); case "$out" in "full|gate-kind state is incomplete"*) ok "K6m: half-written state → full" ;; *) bad "K6m" "$out" ;; esac
+rm -f "$P/.claude/loop/gate-kind.state"
 JFP=$( cd "$P" && . "$TK/project-bin/_common.sh" && PROJECT_ROOT="$P" SCRIPT=/dev/null PATCH_MODE=0 MXBUILD="$T/mxbuild" && . "$fn" && gate_kind_decide && _gk_java_fp )
 printf 'checks 1\njava %s\n' "$JFP" > "$P/.claude/loop/gate-kind.state"
 out=$(decide "$WORK/add.mdl"); case "$out" in check\|*) ok "K6c: state recorded → check ($out)" ;; *) bad "K6c" "$out" ;; esac
@@ -118,6 +129,19 @@ out=$(MXTK_GATE_MODE=full decide "$WORK/add.mdl"); [ "$out" = "full|" ] && ok "K
 mv "$T/mx" "$T/mx.off"
 out=$(decide "$WORK/add.mdl"); case "$out" in "full|no mx tool"*) ok "K6i: no mx beside mxbuild → full" ;; *) bad "K6i" "$out" ;; esac
 mv "$T/mx.off" "$T/mx"
+
+# K6n: the bookkeeping block of exec.sh, run on its own: a passing check-only gate with no prior
+# state file must CREATE it (checks + java lines): that file is what arms the pre-push hook. The
+# fresh-clone placeholder (_gk_java=pending, _gk_fresh=1) must be replaced by the real fingerprint.
+bk="$WORK/bk.sh"
+sed -n '/^if \[ "\$GATE_STATE" = "pass" \] && \[ "\${_gk_mode:-}" = "check" \]; then/,/^fi$/p' "$EXEC" > "$bk"
+rm -rf "$WORK/bkp"; mkdir -p "$WORK/bkp"
+( PROJECT_ROOT="$WORK/bkp"; _GK_STATE="$WORK/bkp/.claude/loop/gate-kind.state"; GATE_STATE=pass; _gk_mode=check
+  GATE_KIND=check; _gk_checks=0; _gk_java=pending; _gk_fresh=1; _gk_java_fp() { echo 12345; }; . "$bk" )
+if grep -q '^checks 1$' "$WORK/bkp/.claude/loop/gate-kind.state" 2>/dev/null \
+   && grep -q '^java 12345$' "$WORK/bkp/.claude/loop/gate-kind.state" 2>/dev/null; then
+  ok "K6n: a check-only pass with no state file creates it (checks 1, java line)"
+else bad "K6n" "$(cat "$WORK/bkp/.claude/loop/gate-kind.state" 2>&1)"; fi
 
 echo "K7 stamp kind"
 S="$WORK/stamp"; mkdir -p "$S/bin" "$S/.claude"; cp "$TK/project-bin/model-stamp.sh" "$TK/project-bin/_common.sh" "$S/bin/"

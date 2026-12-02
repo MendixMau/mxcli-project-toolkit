@@ -572,7 +572,7 @@ PYX'
 chk "--bundle: no raw name, host, user or email in the file" '! grep -q "Quuxmod\|Widgetron\|$U@\|build-srv" "$BF" && grep -q "Module1" "$BF"'
 chk "--bundle: the held-back row is excluded, says so, stays open" '! grep -qi "opaque\|A8f3\|PBUG-02" "$BF" && echo "$OUT" | grep -q "PBUG-02  held back" && grep "\"PBUG-02\"" "$PR/docs/bugs.jsonl" | grep -q "\"status\":\"open\""'
 chk "--bundle: a filed row is not bundled" '[ -f "$BF" ] && ! grep -q "PBUG-04" "$BF"'
-chk "--bundle: header carries format, toolkit version, count 2, the row ids, a blank reporter" 'grep -q "^format: mxtk-bug-bundle/1$" "$BF" && grep -qE "^toolkit: [0-9a-zA-Z.-]+$" "$BF" && grep -q "^count: 2$" "$BF" && grep -q "^ids: PBUG-01 PBUG-03$" "$BF" && grep -q "^reporter:$" "$BF"'
+chk "--bundle: header carries format, toolkit version, count 2, the row ids, a blank project" 'grep -q "^format: mxtk-bug-bundle/1$" "$BF" && grep -qE "^toolkit: [0-9a-zA-Z.-]+$" "$BF" && grep -q "^count: 2$" "$BF" && grep -q "^ids: PBUG-01 PBUG-03$" "$BF" && grep -q "^project:$" "$BF" && ! grep -q "^reporter:" "$BF"'
 chk "--bundle without an address: send it to whoever gave you the toolkit" 'grep -q "^\*\*Send this file to whoever gave you the toolkit.\*\*" "$BF"'
 chk "--bundle: rows marked bundled with the date, the held-back row untouched" 'grep "\"PBUG-01\"" "$PR/docs/bugs.jsonl" | grep -q "\"status\": \"bundled\".*\"bundled\": \"$D\"" && grep "\"PBUG-03\"" "$PR/docs/bugs.jsonl" | grep -q "\"status\": \"bundled\""'
 chk "--bundle: the file is gitignored" 'git -C "$PR" check-ignore -q "$BF"'
@@ -625,7 +625,7 @@ OUT="$(rr --auto 2>&1)"
 chk "--auto, gh ready: checks repo access, then posts as before (no bundle, no fallback note)" 'grep -q "^api repos/MendixMau/mxcli-project-toolkit --jq .has_issues" "$GHLOG" && grep -q "issue create" "$GHLOG" && ! echo "$OUT" | grep -q "cannot post\|Fastest:" && [ ! -f "$BF" ]'
 # --- import, on the maintainer's side
 cp "$W/pr.before" "$PR/docs/bugs.jsonl"; rr --bundle "$W/mail.md" >/dev/null 2>&1
-sed -i.bak 's/^reporter:$/reporter: Jane Tester/' "$W/mail.md"
+sed -i.bak 's/^project:$/project: Demo Project/' "$W/mail.md"
 : > "$GHLOG"; OUT="$(rr --import "$W/mail.md" --dry-run 2>&1)"; RC=$?
 chk "--import --dry-run: parses both bugs, files nothing, exit 0" '[ $RC = 0 ] && echo "$OUT" | grep -q "^PBUG-01 -> MendixMau/mxcli-project-toolkit   \[dry run" && ! grep -q "issue create\|label" "$GHLOG" && echo "$OUT" | grep -q "would file 1, skipped duplicates 1"'
 "$PY" -I - "$W/mail.md" <<'PYX'
@@ -638,9 +638,9 @@ chk "--import re-redacts: an address and host added to the bundle never reach gh
 chk "--import dedupes: the exact-title bug is skipped and its link listed" '! grep "issue create" "$GHLOG" | grep -q "Similar widget" && echo "$OUT" | grep -q "skipped duplicates 1 (https://github.com/MendixMau/mxcli-project-toolkit/issues/77)"'
 chk "--import files the rest with auto-filed and via-email (labels that exist), never creates one" 'echo "$OUT" | grep -q "filed 1," && grep "issue create" "$GHLOG" | grep -q -- "--label=auto-filed --label=via-email" && ! grep -q "label create" "$GHLOG"'
 chk "--import: the duplicate search ran before the create" '[ "$(grep -n "issue list" "$GHLOG" | head -1 | cut -d: -f1)" -lt "$(grep -n "issue create" "$GHLOG" | cut -d: -f1)" ]'
-chk "--import footer names the reporter, via email bundle" 'grep -q "^Reported by: Jane Tester via email bundle$" "$GHLOG.all"'
-: > "$GHLOG"; : > "$GHLOG.all"; sed -i.bak 's/^reporter: Jane Tester$/reporter:/' "$W/mail.md"; rr --import "$W/mail.md" >/dev/null 2>&1
-chk "--import: no reporter -> toolkit user; no such labels -> no --label" 'grep -q "^Reported by: toolkit user via email bundle$" "$GHLOG.all" && ! grep -q -- "--label" "$GHLOG"'
+chk "--import footer credits the project, never writes Reported by" 'grep -q "^Reported from: Demo Project (via email bundle)$" "$GHLOG.all" && ! grep -q "Reported by:" "$GHLOG.all"'
+: > "$GHLOG"; : > "$GHLOG.all"; sed -i.bak 's/^project: Demo Project$/reporter: Jane Tester/' "$W/mail.md"; OUT="$(rr --import "$W/mail.md" 2>&1)"
+chk "--import: old reporter: bundle still works, value dropped (noted), no project line, no --label" 'echo "$OUT" | grep -q "old .reporter:. value; it is dropped" && grep -q "^Reported via email bundle$" "$GHLOG.all" && ! grep -q "Jane\|Tester\|Reported by:\|Reported from:" "$GHLOG.all" "$GHLOG" && ! grep -q -- "--label" "$GHLOG"'
 : > "$GHLOG"; OUT="$(rr --import "$PR/docs/bugs.jsonl" 2>&1)"; RC=$?
 chk "--import refuses a file without the bundle header" '[ $RC -ne 0 ] && echo "$OUT" | grep -q "is not a bug bundle" && [ ! -s "$GHLOG" ]'
 sed 's/^count: 2$/count: 3/' "$W/mail.md" > "$W/bad.md"; OUT="$(rr --import "$W/bad.md" 2>&1)"; RC=$?

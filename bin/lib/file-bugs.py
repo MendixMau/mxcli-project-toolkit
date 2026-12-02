@@ -953,10 +953,10 @@ def write_bundle(r, project, path, todo, dest, a):
     who = ("**Mail this file to %s.**" % addr) if addr else "**Send this file to whoever gave you the toolkit.**"
     out = ["# Toolkit bug reports (%d)" % len(items), "",
            who + " It holds %d bug report(s) from `bin/file-bugs.sh --bundle`, redacted exactly as a GitHub issue "
-           "would be. No GitHub account is needed. Optional: put your name after `reporter:` below so the "
-           "maintainer can credit you." % len(items), "",
+           "would be. No GitHub account is needed. Optional: put the project's name after `project:` below so the "
+           "maintainer can credit the project (never a person)." % len(items), "",
            FENCE + "mxtk-bug-bundle", "format: " + BUNDLE_FMT, "toolkit: " + bundle_toolkit(project),
-           "created: " + today, "count: %d" % len(items), "ids: " + " ".join(i[0] for i in items), "reporter:", FENCE, ""]
+           "created: " + today, "count: %d" % len(items), "ids: " + " ".join(i[0] for i in items), "project:", FENCE, ""]
     for bid, target, title, body in items:
         out += ["<!-- mxtk-bug id=%s target=%s -->" % (bid, target), "## %s -> %s" % (bid, TARGETS[target]), "",
                 "Title: " + title, "", body, BUNDLE_END, ""]
@@ -1056,9 +1056,12 @@ def import_bundle(fp, project, names, dry, cap):
         if not dry:
             sys.exit("file-bugs: --import needs a working deny list to re-redact: %s; nothing filed" % msg)
         print("NOTE: %s; a real import is refused until it is fixed.\n" % msg)
-    reporter = re.sub(r"[^A-Za-z .'-]", "", head.get("reporter", "")).strip()[:60]
-    if not reporter or r.scan(reporter) or r.redact(reporter) != reporter:
-        reporter = "toolkit user"
+    srcproj = re.sub(r"[^A-Za-z0-9 ._-]", "", head.get("project", "")).strip()[:60]
+    if srcproj and (r.scan(srcproj) or r.redact(srcproj) != srcproj):
+        srcproj = ""
+    if head.get("reporter", "").strip():
+        print("NOTE: this bundle has an old `reporter:` value; it is dropped, never written to a public issue "
+              "(credit is the source project, `project:`).")
     repos = {TARGETS["toolkit"]}
     gh = None
     if not dry:
@@ -1095,7 +1098,7 @@ def import_bundle(fp, project, names, dry, cap):
         if target != "toolkit":
             body += "The reporter marked this as an %s bug; filed here for triage, not upstream.\n" % \
                     re.sub(r"[^a-z]", "", target)[:20]
-        body += "Reported by: %s via email bundle" % reporter
+        body += ("Reported from: %s (via email bundle)" % srcproj) if srcproj else "Reported via email bundle"
         if rel:
             body += "\nPossibly related: " + ", ".join("#%s" % n for n in rel) + "."
         again = r.scan(title + "\n" + body)

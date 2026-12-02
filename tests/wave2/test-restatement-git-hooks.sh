@@ -9,6 +9,8 @@
 # Real git (merge, fast-forward pull, branch checkout, file checkout), both layouts (.mpr at the
 # root, and two-tree app/App.mpr), a pre-existing foreign hook chained. No mxcli, no mxbuild.
 set -uo pipefail
+# These check the plain git hooks: keep pre-commit out of the run, even where it is installed.
+export MXTK_INSTALL_PRECOMMIT=0 MXTK_PRECOMMIT_BIN=none
 TK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SUBJECT="${1:-$TK/project-bin/install-project-hooks.sh}"
 case "$SUBJECT" in /*) ;; *) SUBJECT="$PWD/$SUBJECT" ;; esac

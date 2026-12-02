@@ -15,6 +15,8 @@
 # Every repo here sets HEAD to main explicitly, so the result does not depend on init.defaultBranch;
 # run it under both:  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0=master
 set -uo pipefail
+# These check the plain git hooks: keep pre-commit out of the run, even where it is installed.
+export MXTK_INSTALL_PRECOMMIT=0 MXTK_PRECOMMIT_BIN=none
 TK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FX="$TK/tests/wave2/fixtures/mx-metadata-note"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/mx-metadata-note.XXXXXX")"

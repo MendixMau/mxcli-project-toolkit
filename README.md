@@ -1,9 +1,6 @@
 # mxcli-project-toolkit
 
 [![Release](https://img.shields.io/github/v/release/MendixMau/mxcli-project-toolkit?label=release)](https://github.com/MendixMau/mxcli-project-toolkit/releases/latest) [![Checks](https://github.com/MendixMau/mxcli-project-toolkit/actions/workflows/checks.yml/badge.svg?branch=master)](https://github.com/MendixMau/mxcli-project-toolkit/actions/workflows/checks.yml)
-[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
-
-
 
 > **Agents: this README is orientation, not the spec.** For any pipeline work, the executable authority is `skills/conversion-runbook.md` (stages, gates, interview protocol) plus each stage's owning skill — load those before producing anything. Stage summaries here and in `toolkit-guide.html` are routing, not deliverable lists.
 
@@ -218,6 +215,17 @@ CI on every PR, every instrument proven to fail where it must, every merge indep
   wireframes; the LOOK pass opens every page.
 - **Behaviour:** Playwright journeys plus OQL database assertions (`skills/testing-shape.md`,
   `skills/journey-proof.md`), and `bin/verify-module.sh` to run every instrument at module close.
+- **Git hooks:** `bin/install-project-hooks.sh` (run by `init-project.sh` and every
+  `sync-project.sh`) refuses an unverified model commit, runs the full build before a push, writes
+  Studio Pro revision notes and marks the restatement ledger. They run through
+  [pre-commit](https://pre-commit.com): the script installs it (brew, pipx, uv or `pip --user`,
+  never `sudo`; it asks first in a terminal) and writes a `# mxtk-managed` block into the project's
+  `.pre-commit-config.yaml` (example: `templates/pre-commit-config.yaml`). Put your own hooks in that
+  file, outside the block; a hook already in `.git/hooks` keeps running as pre-commit's `.legacy`.
+  `MXTK_INSTALL_PRECOMMIT=0` (environment or `toolkit.env`) skips the install; where pre-commit
+  cannot be installed, plain git hooks do the same work. Once a clone uses pre-commit it needs it:
+  without it, every commit is refused until it is reinstalled. pre-commit stashes unstaged changes
+  while hooks run, so save in Studio Pro and stage the model before you commit from the command line.
 
 </details>
 

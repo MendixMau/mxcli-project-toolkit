@@ -10,6 +10,8 @@
 # as exec.sh / verify-model.sh write it. What mxbuild sees is verify-model.sh's job and is
 # field-run, not fixtured.
 set -uo pipefail
+# These check the plain git hooks: keep pre-commit out of the run, even where it is installed.
+export MXTK_INSTALL_PRECOMMIT=0 MXTK_PRECOMMIT_BIN=none
 TK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/model-stamp.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT

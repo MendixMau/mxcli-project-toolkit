@@ -596,7 +596,6 @@ if [ "${1:-}" = "--check" ]; then
   rc_all=0
   if fw_active; then
     fw_check || rc_all=1
-    if ! pc_find; then rc_all=0; fi
   else
     plain_check || rc_all=1
   fi

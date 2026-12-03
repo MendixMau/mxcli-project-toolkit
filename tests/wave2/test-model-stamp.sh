@@ -246,6 +246,17 @@ MXTK_INSTALL_PRECOMMIT=1 MXTK_PRECOMMIT_BIN="$S/pre-commit" ./bin/install-projec
 grep -q 'mxtk-managed begin' "$P/.pre-commit-config.yaml" && ok "managed block splices at a four-space repo indent" \
   || bad "four-space repo indent was not preserved"
 
+MXTK_PRECOMMIT_BIN=none ./bin/install-project-hooks.sh --check >/dev/null 2>&1 \
+  && ok "--check passes when pre-commit alone is missing" \
+  || bad "--check failed only because pre-commit is missing"
+rm -f "$P/.git/hooks/post-checkout"
+if MXTK_PRECOMMIT_BIN=none ./bin/install-project-hooks.sh --check >/dev/null 2>&1; then
+  bad "--check passed with a managed hook missing and pre-commit unavailable"
+else
+  ok "--check still fails when a managed hook is missing and pre-commit is unavailable"
+fi
+MXTK_INSTALL_PRECOMMIT=1 MXTK_PRECOMMIT_BIN="$S/pre-commit" ./bin/install-project-hooks.sh >/dev/null
+
 cat > "$P/.pre-commit-config.yaml" <<'YAML'
 repos:
   - repo: local

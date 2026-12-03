@@ -223,7 +223,9 @@ CI on every PR, every instrument proven to fail where it must, every merge indep
   The script then writes a `# mxtk-managed` block into the
   project's `.pre-commit-config.yaml` (example: `templates/pre-commit-config.yaml`). Put team hooks
   outside the block; existing plain hooks keep running as `.legacy`. Plain hooks remain the fallback
-  if pre-commit is unavailable or an existing config cannot validate.
+  if pre-commit is unavailable or an existing config cannot validate. pre-commit temporarily stashes
+  unstaged changes while hooks run, including model files: save in Studio Pro and stage the model
+  before committing from the command line, and avoid editing the model in Studio Pro during a commit.
 
 </details>
 

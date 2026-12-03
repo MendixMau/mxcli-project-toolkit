@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # install-project-hooks.sh — the commit-time backstop for the mxbuild gate.
 #
-#   ./bin/install-project-hooks.sh           # install/refresh the pre-commit, pre-push + revision-note hooks
+#   ./bin/install-project-hooks.sh           # install/refresh plain hooks (or opt in to pre-commit)
 #   ./bin/install-project-hooks.sh --check   # exit 1 if any is missing or stale
 #   ./bin/install-project-hooks.sh --run <hook-type>   # a hook body, as .pre-commit-config.yaml calls it
 #   ./bin/install-project-hooks.sh --print-config      # the config this script writes when none exists
 #
-# Two modes, the same hook bodies (emit_* below). With pre-commit (found, or installed here unless
-# MXTK_INSTALL_PRECOMMIT=0) the hooks are a "# mxtk-managed" block of local entries in the
+# Two modes, the same hook bodies (emit_* below). Pre-commit is opt-in with
+# MXTK_INSTALL_PRECOMMIT=1; the hooks are then a "# mxtk-managed" block of local entries in the
 # repo's .pre-commit-config.yaml, and pre-commit owns .git/hooks: a team's own hook becomes
 # pre-commit's <type>.legacy. post-rewrite with a team hook stays plain, because pre-commit passes
-# a legacy post-rewrite hook no input. pre-commit does not pass git's input on, so --run rebuilds
-# it: pre-push gets every local branch (a superset of the push, so a due full build is never
-# skipped), post-rewrite after a rebase gets the commits in ORIG_HEAD..HEAD with no revision note.
-# Without pre-commit, the plain hooks below are written as before. A clone on pre-commit stays on
-# it: when pre-commit goes missing, --check fails and says so, and nothing switches back.
+# a legacy post-rewrite hook no input. pre-commit passes pushed refs through stdin to --run,
+# and post-rewrite after a rebase gets the commits in ORIG_HEAD..HEAD with no revision note.
+# Without pre-commit, the plain hooks below are written as before. A clone on pre-commit keeps
+# that mode if possible; if pre-commit goes missing, install-project-hooks.sh restores plain hooks.
 #
 # Three jobs. (1) pre-commit: the mxbuild-gate backstop below. (2) post-commit + post-rewrite: the
 # Studio Pro revision note (2026-10-12, field project). Studio Pro's History pane lists a commit's
@@ -433,30 +432,8 @@ pc_find() {
   return 1
 }
 
-pc_try() { echo "  installing pre-commit: $*"; "$@" >/dev/null 2>&1 && pc_find; }
-
-# Never sudo. With a terminal: ask once per run; without one (agents, CI): install.
-pc_install() {
-  if [ "${MXTK_INSTALL_PRECOMMIT:-1}" = 0 ]; then PC_WHY="MXTK_INSTALL_PRECOMMIT=0"; return 1; fi
-  if [ -t 0 ] && [ -t 2 ]; then
-    printf "Install pre-commit, so this project's git hooks run through it? [Y/n] " >&2
-    read -r _a || _a=""
-    case "$_a" in [Nn]*) PC_WHY="declined; MXTK_INSTALL_PRECOMMIT=0 in ~/.mxcli-toolkit.env stops the question"; return 1 ;; esac
-  fi
-  local py
-  if [ "$(mxtk_platform)" = macos ] && command -v brew >/dev/null 2>&1; then pc_try brew install pre-commit && return 0; fi
-  if command -v pipx >/dev/null 2>&1; then pc_try pipx install pre-commit && return 0; fi
-  if command -v uv >/dev/null 2>&1; then pc_try uv tool install pre-commit && return 0; fi
-  if py="$(resolve_py 2>/dev/null)"; then
-    # PEP 668 (Debian/Ubuntu, Homebrew Python): pip refuses, and --break-system-packages is not ours to pass.
-    if "$py" -c 'import os,sys,sysconfig; sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")) else 1)' 2>/dev/null; then
-      PC_WHY="no brew/pipx/uv, and $py is externally managed (PEP 668)"; return 1
-    fi
-    pc_try "$py" -m pip install --user --quiet pre-commit && return 0
-  fi
-  PC_WHY="none of brew, pipx, uv or pip --user could install it"
-  return 1
-}
+# Pre-commit is opt-in and never installed or installed through a package manager here.
+# Install it yourself (for example with pipx or uv), then set MXTK_INSTALL_PRECOMMIT=1.
 
 cfg_name() {
   case "$1" in
@@ -545,7 +522,7 @@ fw_install() {
       rm -f "$f"
       if [ -f "$f.pre-mxtk" ] && [ ! -e "$f.legacy" ]; then mv "$f.pre-mxtk" "$f"; fi
     fi
-    if ! "${PC[@]}" install --allow-missing-config --hook-type "$t" >/dev/null 2>&1; then
+    if ! "${PC[@]}" install --hook-type "$t" >/dev/null 2>&1; then
       echo "  ✗ pre-commit install --hook-type $t failed"; return 1
     fi
     if [ -f "$f.legacy" ]; then echo "  – your own $t hook still runs first, as $t.legacy (pre-commit's migration mode)"; fi
@@ -576,7 +553,7 @@ fw_check() {
   if grep -q "^[[:space:]]*$CFG_MARK" "$CFG" 2>/dev/null; then echo "  ✓ $(basename "$CFG") has the current mxtk-managed block"
   else echo "  ✗ $(basename "$CFG") has no current mxtk-managed block — run ./bin/install-project-hooks.sh"; rc=1; fi
   if ! pc_find; then
-    echo "  ✗ pre-commit is missing: this clone's git hooks run through it, so every commit is refused until it is reinstalled (e.g. pipx install pre-commit)"; rc=1
+    echo "  – pre-commit is missing; plain hooks are restored by ./bin/install-project-hooks.sh"
   fi
   return $rc
 }
@@ -588,7 +565,7 @@ run_hook() {
   case "$t" in
     pre-commit)    body="$(emit_pre_commit)"; set -- ;;
     pre-push)      body="$(emit_pre_push)"
-                   input="$(git for-each-ref --format='%(refname) %(objectname) %(refname) 0000000000000000000000000000000000000000' refs/heads)"
+                   input="$(cat)"
                    set -- "${PRE_COMMIT_REMOTE_NAME:-}" "${PRE_COMMIT_REMOTE_URL:-}" ;;
     post-commit)   body="$(emit_note post-commit)"; set -- ;;
     post-rewrite)  body="$(emit_note post-rewrite)"
@@ -619,10 +596,9 @@ if [ "${1:-}" = "--check" ]; then
   rc_all=0
   if fw_active; then
     fw_check || rc_all=1
+    if ! pc_find; then rc_all=0; fi
   else
     plain_check || rc_all=1
-    if pc_find; then echo "  ✗ pre-commit is installed — run ./bin/install-project-hooks.sh to move these hooks to it"; rc_all=1
-    elif [ "${MXTK_INSTALL_PRECOMMIT:-1}" != 0 ]; then echo "  ✗ pre-commit is not installed — ./bin/install-project-hooks.sh installs it (MXTK_INSTALL_PRECOMMIT=0 opts out)"; rc_all=1; fi
   fi
   remotes_check || rc_all=1
   exit $rc_all
@@ -631,11 +607,13 @@ fi
 mkdir -p "$HOOKS"
 if fw_active; then
   if ! pc_find; then
-    echo "✗ this clone's git hooks run through pre-commit, which is missing — every commit is refused until it is reinstalled (e.g. pipx install pre-commit), then re-run ./bin/install-project-hooks.sh"
-    exit 1
+    echo "  – pre-commit is missing; restoring plain git hooks"
+    fw_undo
+    plain_all
+    exit $?
   fi
   fw_install || { echo "  plain git hooks written instead"; fw_undo; plain_all; }
-elif pc_find || pc_install; then
+elif [ "${MXTK_INSTALL_PRECOMMIT:-0}" = 1 ] && pc_find; then
   fw_install || { echo "  plain git hooks written instead"; fw_undo; plain_all; }
 else
   plain_all

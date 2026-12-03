@@ -217,15 +217,13 @@ CI on every PR, every instrument proven to fail where it must, every merge indep
   `skills/journey-proof.md`), and `bin/verify-module.sh` to run every instrument at module close.
 - **Git hooks:** `bin/install-project-hooks.sh` (run by `init-project.sh` and every
   `sync-project.sh`) refuses an unverified model commit, runs the full build before a push, writes
-  Studio Pro revision notes and marks the restatement ledger. They run through
-  [pre-commit](https://pre-commit.com): the script installs it (brew, pipx, uv or `pip --user`,
-  never `sudo`; it asks first in a terminal) and writes a `# mxtk-managed` block into the project's
-  `.pre-commit-config.yaml` (example: `templates/pre-commit-config.yaml`). Put your own hooks in that
-  file, outside the block; a hook already in `.git/hooks` keeps running as pre-commit's `.legacy`.
-  `MXTK_INSTALL_PRECOMMIT=0` (environment or `toolkit.env`) skips the install; where pre-commit
-  cannot be installed, plain git hooks do the same work. Once a clone uses pre-commit it needs it:
-  without it, every commit is refused until it is reinstalled. pre-commit stashes unstaged changes
-  while hooks run, so save in Studio Pro and stage the model before you commit from the command line.
+  Studio Pro revision notes and marks the restatement ledger. Plain git hooks are the default.
+  [pre-commit](https://pre-commit.com) is opt-in: install it yourself (for example with pipx or uv),
+  then set `MXTK_INSTALL_PRECOMMIT=1`. The installer never downloads or installs pre-commit.
+  The script then writes a `# mxtk-managed` block into the
+  project's `.pre-commit-config.yaml` (example: `templates/pre-commit-config.yaml`). Put team hooks
+  outside the block; existing plain hooks keep running as `.legacy`. Plain hooks remain the fallback
+  if pre-commit is unavailable or an existing config cannot validate.
 
 </details>
 

@@ -2405,7 +2405,7 @@ spelling; (2) give `DECISION` an expression clause.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
-Codes: CE0117. Old error text: `[CE0117] the '"<Attr>' part is incomplete`
+Codes: CE0117. Old error text: `CE0117 "the '"<Attr>' part is incomplete"`
 
 ## BUG-78: CE0161 on a reference-set-to-string-literal retrieve WHERE clause (`where [Assoc = 'Value']`) — fixed by comparing the association to a retrieved object instead
 
@@ -4625,7 +4625,7 @@ Codes: CE0117.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
-Codes: E007. Old error text: `Unrecognised tokens at this position. The parser skipped to the next safe boundary so the rest of the expression could be parsed [E007]`
+Codes: E007. Old error text: `Unrecognised tokens at this position. The parser skipped to the next safe boundary so the rest of the expression could be parsed … [E007]`
 
 ---
 

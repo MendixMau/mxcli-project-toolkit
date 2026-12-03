@@ -136,11 +136,15 @@ set $OrderDetail/OrderRegistration.OrderAreaData_OrderDetail = $OrderAreaData;
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Old error text: `Error: property "content" not found (widget has no pluggable Object)`
+
 ---
 
 ## BUG-08: `ALTER PAGE REPLACE widgetName WITH { widgetName }` fails with duplicate name
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Old error text: `Error: duplicate widget name 'myWidget': widget names must be unique within a page`
 
 ---
 
@@ -312,6 +316,8 @@ When Studio Pro manually sets Type = Context and traverses via the association t
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Old error text: `System.InvalidOperationException: Type Mendix.Modeler.WebUI.Forms.Widgets.FormCalls.LayoutCallArgument`
+
 ---
 
 ## BUG-15: `retrieve $X from $ObjVar/Module.AssocName limit 1` generates broken "Retrieve by Association" BSON
@@ -321,6 +327,8 @@ When Studio Pro manually sets Type = Context and traverses via the association t
 ## BUG-16: `datagrid` (DataGrid 2) with `ShowContentAs: customContent` columns corrupts pluggable widget BSON
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Old error text: `System.NullReferenceException: Object reference not set to an instance of an object.`
 
 ---
 
@@ -503,6 +511,8 @@ Studio Pro itself cannot open the MPR. Gate 2 (javac) still passes because it do
 ## BUG-19: `ALTER PAGE` — REPLACE wrapping existing widget in CONTAINER corrupts BSON (DivContainer/WidgetObject type clash)
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Old error text: `System.InvalidCastException: Unable to cast object of type`
 
 ---
 
@@ -765,6 +775,8 @@ trigger is not covered by that existing guard because it is a different code pat
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: CE0463.
+
 ---
 
 ## Studio Pro Git integration crashes on project open (Team Server repo) — detach .git to open
@@ -970,6 +982,8 @@ Confirmed from the engalar/mxcli fork's `24-workflow-examples.mdl`: workflow `CA
 ## BUG-25: `CREATE WORKFLOW` writes null ContentsBlob in SQLite — mx check crashes with InvalidCastException
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Old error text: `System.InvalidCastException: Unable to cast object of type 'System.DBNull' to type 'System.Byte[]'.`
 
 ---
 
@@ -2238,6 +2252,8 @@ semantics from generated MDL should use the Java-action-throw workaround above i
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: CE0117. Old error text: `CE0117 "Error(s) in expression."`
+
 ## BUG-76: `DECISION` activities in a native `WORKFLOW` are unconditionally storage-corrupted — mxcli writes the outcome label as a raw string into a field that must be a real `EnumerationValueIdentifier`, on every DECISION regardless of the underlying expression's type
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED on the default path only: a string-labelled decision outcome is refused at `check` (MDL-WF03/MDL-WF06); a qualified-enumeration decision and a Boolean decision create the workflow, `docker check` 0 errors, and `describe` reads them back. Still holds: `exec --no-check` bypasses the guard and still writes an unloadable project (`StorageLoadException`, `docker check` exit 1). Keep the STOP rule for any path that skips `check`; use qualified outcomes otherwise.
@@ -2389,6 +2405,8 @@ spelling; (2) give `DECISION` an expression clause.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: CE0117. Old error text: `[CE0117] the '"<Attr>' part is incomplete`
+
 ## BUG-78: CE0161 on a reference-set-to-string-literal retrieve WHERE clause (`where [Assoc = 'Value']`) — fixed by comparing the association to a retrieved object instead
 
 > **Still reproduces on v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: `retrieve … where [Assoc = 'literal']` passes `check` and `exec`, then `mx check` CE0161 "Error(s) in XPath constraint." Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
@@ -2477,6 +2495,8 @@ time, not to rewrite it into something else.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: CE7007. Old error text: `[CE7007] Selected value is not valid for entity 'Customer'`
+
 ---
 
 ## BUG-85: `ALTER ENTITY … DROP ATTRIBUTE` never deletes the attribute's validation rule — orphaned rule (`CE1613`), resurrected constraints, and a total silent no-op on a single-attribute entity
@@ -2486,6 +2506,8 @@ time, not to rewrite it into something else.
 ## BUG-86: MDL044's new write barrier is microflow-only — the identical expression in a `create nanoflow` passes `check`, is written, and fails the build with `CE0117`
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE0117.
 
 ---
 
@@ -2581,6 +2603,8 @@ refuses elsewhere.
 ## BUG-92: `ALTER PAGE INSERT` silently no-ops against a wrong-but-plausible anchor, and drops the whole INSERT on an empty caption — both can leave invisible orphaned duplicate widgets
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE0495. Old error text: `[error] [CE0495] "Duplicate name 'btnStartSigning'."`
 
 ---
 
@@ -2995,6 +3019,8 @@ widget names.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Old error text: `panic: runtime error: invalid memory address or nil pointer dereference`
+
 ## BUG-108 (**SUPERSEDED BY BUG-76** — keep as an addendum, do not file separately): enumeration `DECISION` outcomes — mxcli accepts only the form that writes an unloadable `.mpr`, and rejects both forms Mendix accepts (CRITICAL)
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
@@ -3004,6 +3030,8 @@ widget names.
 ## BUG-109: `JUMP TO` inside a boundary-event body writes a Jump with no Target, named after its own target
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE0495, CE6680, CE0105, CE6681. Old error text: `[error] [CE0495] "Duplicate name 'A'."`
 
 ---
 
@@ -3143,6 +3171,8 @@ trusting either comparison's row count on its own.
 ## BUG-114: `ALTER PAGE ... REPLACE widget WITH {...}` re-scopes an inherited `ContentParams` reference to the page's OUTER data context — reproduced twice, independently, same project
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE1613, MDL044, CE0117, CE0402. Old error text: `CE1613 "The selected attribute 'Module.A.SomeAttrOfB' no longer exists."`
 
 ---
 
@@ -3576,6 +3606,8 @@ and a running-app screenshot before/after the `update widgets` workaround.
 ## BUG-118: `ALTER PAGE ... REPLACE` targeting a widget nested inside a GALLERY template's child slot drops the new widget's ContentParams/attribute binding
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE1613, CE0402. Old error text: `[error] [CE0402] "No value specified."`
 
 ---
 
@@ -4076,6 +4108,8 @@ at load, BUG-121 fails silently at run, which makes it the worse of the two.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: MDL-WIDGET16. Old error text: `Error: failed to set: failed to set PageSize on dgApprovalRuns: pluggable property "PageSize" not found`
+
 ---
 
 ## BUG-123: `SHOW CALLERS OF` indexes neither page button actions nor `show page` targets
@@ -4142,6 +4176,8 @@ is the opposite and much more dangerous.
 ## BUG-140: full page regeneration never wires a parameterized microflow datasource on a top-level `dataview` — only implicit binding through nesting works
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE1571. Old error text: `CE1571 "No argument has been selected for parameter '...' and no default is available."`
 
 ---
 
@@ -4581,11 +4617,15 @@ denied, grant the member explicitly and update this entry.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: CE0117.
+
 ---
 
 ## BUG-148: a quoted enumeration literal as the LAST member of a `create` member list draws E007 at `check`
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: E007. Old error text: `Unrecognised tokens at this position. The parser skipped to the next safe boundary so the rest of the expression could be parsed [E007]`
 
 ---
 
@@ -4811,11 +4851,15 @@ applies. The planning rule is row 28 there.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: E004, CE0117. Old error text: `[error] [CE0117] "Error(s) in expression."`
+
 ---
 
 ## BUG-DRAFT-nested-aggregate-over-filter: `COUNT(FILTER(...))` writes an Aggregate activity with no List, passing `check` and failing the build with CE0012 (2026-09-15)
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE0012. Old error text: `[error] [CE0012] "The ‘List’ property is required."`
 
 ---
 
@@ -4823,9 +4867,13 @@ applies. The planning rule is row 28 there.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: CE1613. Old error text: `[error] [CE1613] "The selected enumeration value 'System.WorkflowActivityExecutionState.Finished' no longer exists."`
+
 ## BUG-DRAFT-stale-init-claude-md-declare-object: a project `CLAUDE.md` written by an older `mxcli init` still teaches `DECLARE $Var Module.Entity;`, which v0.22 `check` rejects (MDL043/CE0053) — and the generated file carries no version stamp, so nothing flags it after an upgrade (2026-09-17)
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE0053, MDL043.
 
 ---
 
@@ -4942,9 +4990,13 @@ So the rule's premise, "the only client on 11", does not hold for this project.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: CE0161, MDL047. Old error text: `[CE0161] "Error(s) in XPath constraint." at Retrieve object(s) activity`
+
 ## BUG-DRAFT-association-owner-ignored: `create or modify association … owner Both` reports "Modified" and leaves the owner unchanged (2026-09-27)
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE0066.
 
 ## BUG-DRAFT-association-owner-both-cross-module-ce0066: drop + create with `owner Both` across modules leaves the other module's access rules stale → CE0066 (2026-09-27)
 
@@ -5023,6 +5075,8 @@ Find the affected units with `grep -rl 'ModuleA\.' mprcontents/` on the renamed 
 ## BUG-DRAFT-rename-page-renames-folder: `rename page` renames a same-named folder instead of the page, and reports success (2026-09-25)
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Codes: CE1613. Old error text: `CE1613 "page … no longer exists"`
 
 ## BUG-DRAFT-move-case-only-folder-twin: a case-only folder change by `move` leaves the old-case folder behind (2026-09-25)
 
@@ -5367,6 +5421,8 @@ the caption parameter (as BUG-23 / BUG-142 describe) before re-executing.
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
+Codes: CE1613.
+
 ## BUG-158: `mxcli lint` on a copy of the model outside the repository silently drops the project's Starlark rules (8 of 29 rules ran, no notice, exit 0)
 
 **Severity:** Medium. The result is wrong, not refused: a before/after diff over it is off by hundreds.
@@ -5423,6 +5479,8 @@ Three forms, as tried (placeholders are the reporter's):
 ## BUG-DRAFT-microflow-header-grammar: a microflow header without `()` fails `check` with three parse errors that point at `returns` and `List of`, not at the missing parentheses (2026-10-14)
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
+
+Old error text: `missing '(' at 'returns'`, `missing ':' at 'List of'`, `mismatched input 'in' expecting ')'`
 
 ## BUG-DRAFT-qual004-dg2-datasource: QUAL004 reports a `DS_` microflow as "not called from anywhere" when its only caller is a Data grid 2 datasource, and the lint ratchet fails a correct script (2026-10-14)
 

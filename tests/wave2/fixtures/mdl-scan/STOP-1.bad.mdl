@@ -1,4 +1,4 @@
--- STOP-1, bad form. captured: bug-logs/mxcli-bugs.md BUG-18 (Symptom). The entry names the shape,
+-- STOP-1, bad form. captured: bug-logs/archive-resolved-2026-12-01.md BUG-16 (Symptom). The entry names the shape,
 -- not a whole script; the page around it is the minimum that holds that shape.
 -- key: `container ctn (visible: [expr]) { ... }` widgets inside a `column (ShowContentAs: customContent)` datagrid column
 -- key: column colCustom (

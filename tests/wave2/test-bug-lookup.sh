@@ -128,17 +128,6 @@ echo "== L: one word keeps the full-entry path"
 o="$(bash "$SUBJ" BUG-102)"
 [ "$(printf '%s\n' "$o" | head -1 | cut -c1-11)" = "## BUG-102:" ] && [ "$(printf '%s\n' "$o" | grep -c '^## ')" = 1 ] \
   && [ "$(printf '%s\n' "$o" | wc -l)" -gt 10 ] && ok "BUG-102: that one entry, in full" || bad "BUG-102: $(printf '%s\n' "$o" | head -2)"
-# Kept entries that carry an old "see [archive-resolved-...]" line are live ledger entries, not
-# pointers: the lookup must show the live entry (with its 2026-12-01 retest line) first, never
-# hide it behind an archived copy.
-for b in BUG-68 BUG-82 BUG-98; do
-  o="$(bash "$SUBJ" "$b")"
-  [ "$(printf '%s\n' "$o" | sed -n 1p | cut -c1-$((${#b}+4)))" = "## $b:" ] && printf '%s\n' "$o" | sed -n '/^## /,/^## /p' | grep -q 'Retested 2026-12-01' \
-    && ok "$b: the live ledger entry comes first, with its retest line" || bad "$b: live entry hidden: $(printf '%s\n' "$o" | head -2)"
-done
-o="$(bash "$SUBJ" 'calculated by attribute silently dropped plain stored value')"
-printf '%s\n' "$o" | grep -E '^[0-9]\. \[[0-9.]+\] BUG-98:' | grep -vq 'archived' \
-  && ok "BUG-98 ranked: the live entry, not an archived copy" || bad "BUG-98 ranked: $(printf '%s\n' "$o" | head -3)"
 o="$(bash "$SUBJ" CE0053)"
 printf '%s\n' "$o" | grep -q '^## ' && ! printf '%s\n' "$o" | grep -qE '^[0-9]+\. \[' \
   && ok "CE0053: entries in full, not ranked" || bad "CE0053: $(printf '%s\n' "$o" | head -2)"
@@ -170,11 +159,11 @@ second=$(bash "$SUBJ" "$q" | grep '^2\. \[' | sed 's/^2\. \[[0-9.]*\] //' | cut 
 
 echo "== P: project drafts"
 PX="$FX/project-drafts"
-o="$(MXTK_PROJECT_DIR="$PX" bash "$SUBJ" rewired)"; rc=$?
+o="$(MXTK_PROJECT_DIR="$PX" bash "$SUBJ" rewire)"; rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -q '^(project draft: bug-logs/2026-01-02-order-flow.md:[0-9]*)$' \
   && printf '%s\n' "$o" | grep -q 'Shop.ACT_Order cannot be rewired' \
   && ok "one word: ledger says nothing, the draft entry follows in full, marked, exit 0" || bad "one word: exit $rc: $(printf '%s\n' "$o" | head -3)"
-bash "$SUBJ" rewired >/dev/null 2>&1; [ $? = 1 ] && ok "drafts off (MXTK_PROJECT_DIR empty): the same word exits 1" || bad "drafts off: wrong exit"
+bash "$SUBJ" rewire >/dev/null 2>&1; [ $? = 1 ] && ok "drafts off (MXTK_PROJECT_DIR empty): the same word exits 1" || bad "drafts off: wrong exit"
 o="$(MXTK_PROJECT_DIR="$PX" bash "$SUBJ" 'Shop.ACT_Order cannot be rewired')"; rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -q '^Project drafts (not in the ledger):$' \
   && printf '%s\n' "$o" | grep -q '^1\. \[[0-9.]*\] BUG-DRAFT-rewire-refusal:.*(project draft: bug-logs/2026-01-02-order-flow.md:[0-9]*)$' \
@@ -194,10 +183,10 @@ q='[error] [CE0710] "The main flow cannot join an error flow or end in an error 
 # Found from the working directory the way a session runs it: inside a wired project.
 PRJ="$WORK/proj"; mkdir -p "$PRJ/.claude" "$PRJ/bug-logs" "$PRJ/deep/er"; : > "$PRJ/PROJECT.md"
 cp "$PX"/bug-logs/*.md "$PRJ/bug-logs/"
-o="$(cd "$PRJ/deep/er" && env -u MXTK_PROJECT_DIR bash "$SUBJ" rewired)"; rc=$?
+o="$(cd "$PRJ/deep/er" && env -u MXTK_PROJECT_DIR bash "$SUBJ" rewire)"; rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -q '^(project draft: bug-logs/2026-01-02-order-flow.md:' \
   && ok "found from a subfolder of the wired project (no variable set)" || bad "cwd discovery: exit $rc: $(printf '%s\n' "$o" | head -2)"
-o="$(cd "$TOOLKIT" && env -u MXTK_PROJECT_DIR bash "$SUBJ" rewired 2>&1)"; rc=$?
+o="$(cd "$TOOLKIT" && env -u MXTK_PROJECT_DIR bash "$SUBJ" rewire 2>&1)"; rc=$?
 [ "$rc" = 1 ] && ok "outside any project (the toolkit itself): no drafts, exit 1" || bad "outside a project: exit $rc: $(printf '%s\n' "$o" | head -2)"
 
 echo "== U: usage"

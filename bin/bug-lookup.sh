@@ -30,12 +30,6 @@
 # The project is found as every toolkit script finds it (project-bin/_common.sh, mxtk_walk_root
 # from $PWD); MXTK_PROJECT_DIR=<dir> names it, MXTK_PROJECT_DIR= (empty) turns drafts off.
 # --full N and --index are ledger-only.
-# ARCHIVED ENTRIES. Fixed bugs move out of the ledger into bug-logs/archive-resolved-*.md and
-# leave a one-line pointer behind. An agent on an OLDER mxcli still meets the old error, so the
-# ranked path and the one-word path search the archives too (the pointers are dropped from the
-# ranking, so an entry is never counted twice). An archived hit is tagged
-# `(<status>; <archive file>:<line>)`, the status being the entry's own first words (RESOLVED, and the version), so the
-# reader learns both that it is fixed (and on which version) and which entry to read.
 # Exit: 0 entries printed (the "no confident match" banner too: it still lists the nearest 3;
 # a draft hit alone counts), 1 nothing matches or no query, 2 no ledger or a bad --full rank.
 # Bash 3.2 + POSIX awk (mawk, gawk, BWK awk); no gawk-isms.
@@ -63,10 +57,6 @@ while [ "$#" -gt 0 ]; do
 done
 Q="$*"
 [ -n "$Q" ] || usage
-
-# The archives beside the ledger: bug-logs/archive-resolved-*.md (none in a fixture's own dir).
-ARCHS=()
-for _a in "$(dirname "$LOG")"/archive-resolved-*.md; do [ -f "$_a" ] && ARCHS+=("$_a"); done
 
 # --- The project's own drafts: bug-logs/**.md beside the project, never the ledger itself ---
 DRAFTS=()
@@ -126,9 +116,7 @@ BEGIN {
 }
 /^## / { if ($0 ~ /^## Provenance/) { cur = 0; next }
          N++; cur = N; HDR[N] = substr($0, 4); START[N] = NR; SRC[N] = FILENAME; LNO[N] = FNR
-         ISARCH[N] = (DRAFT == 2) ? 1 : 0; NC[N] = (!DRAFT && FILENAME ~ /archive-resolved-[^\/]*\.md$/) ? 1 : 0
          delete H; toks(HDR[N], H); for (t in H) HT[N SUBSEP t] = 1 }
-cur && ISARCH[cur] && !(cur in ST) && $0 ~ /^>/ && $0 ~ /RESOLVED|FIXED|Fixed|REPRODUCED/ { ST[cur] = $0 }
 cur {
   delete L; toks($0, L)
   for (t in L) if (t in QT) {
@@ -144,95 +132,65 @@ END {
       s += w
       # excerpt: the rarest matched term; ties by term text, so every awk picks the same line
       if (((e SUBSEP t) in EX) && (IDF[t] > bw || (IDF[t] == bw && t < best))) { bw = IDF[t]; best = t } }
-    SC[e] = NC[e] ? 0 : s; BT[e] = best }
+    SC[e] = s; BT[e] = best }
   for (k = 1; k <= TOP; k++) { m = 0; mi = 0
     for (e = 1; e <= N; e++) if (!(e in USED) && SC[e] > m) { m = SC[e]; mi = e }
     if (!mi) break; USED[mi] = 1; R[k] = mi }
   if (!(1 in R)) { if (!DRAFT) print "bug-lookup: no ledger entry shares a term with the query — likely not a known tool quirk."; exit 1 }
-  if (FULL > 0) { if (FULL in R) { print "@" LNO[R[FULL]] " " SRC[R[FULL]]; exit 0 }
+  if (FULL > 0) { if (FULL in R) { print "@" START[R[FULL]]; exit 0 }
                   print "bug-lookup: fewer than " FULL " entries share a term with the query."; exit 1 }
   cov = (TOT > 0) ? SC[R[1]] / (TOT * 1.5) : 0; if (cov > 1) cov = 1
-  if (ENVIRON["BUGCOVF"] != "") { print cov > ENVIRON["BUGCOVF"]; close(ENVIRON["BUGCOVF"]) }
-  if (DRAFT && ((UNK != "" && DRAFT == 1) || cov < MINCOV)) exit 1
-  if (UNK != "" && DRAFT != 2) printf "bug-lookup: no ledger entry mentions%s — likely not a known tool quirk. Nearest by wording:\n", UNK
-  else if (cov < MINCOV && DRAFT != 2) printf "bug-lookup: no confident match (best covers %.0f%% of query weight) — likely not a known tool quirk. Nearest:\n", cov * 100
+  if (DRAFT && (UNK != "" || cov < MINCOV)) exit 1
+  if (UNK != "") printf "bug-lookup: no ledger entry mentions%s — likely not a known tool quirk. Nearest by wording:\n", UNK
+  else if (cov < MINCOV) printf "bug-lookup: no confident match (best covers %.0f%% of query weight) — likely not a known tool quirk. Nearest:\n", cov * 100
   for (k = 1; k <= TOP && (k in R); k++) { e = R[k]
     if (DRAFT && TOT > 0 && SC[e] / (TOT * 1.5) < MINCOV) break
     x = EX[e SUBSEP BT[e]]; gsub(/^[ \t>*`-]+/, "", x)
     if (length(x) > 160) { x = substr(x, 1, 157); sub(/[\300-\377][\200-\277]*$/, "", x); x = x "..." }
-    if (DRAFT == 1) { f = SRC[e]; if (index(f, PD) == 1) f = substr(f, length(PD) + 1)
+    if (DRAFT) { f = SRC[e]; if (index(f, PD) == 1) f = substr(f, length(PD) + 1)
                  printf "%d. [%.1f] %s  (project draft: %s:%d)\n     %s\n", k, SC[e], HDR[e], f, LNO[e], x }
-    else if (ISARCH[e]) { f = SRC[e]; sub(/.*\//, "", f); st = ST[e]; gsub(/^[ \t>*`-]+/, "", st); gsub(/\*\*/, "", st); sub(/ (—|--?) .*/, "", st); sub(/[.:] .*/, "", st)
-                 if (length(st) > 200) { st = substr(st, 1, 197); sub(/[\300-\377][\200-\277]*$/, "", st); st = st "..." }
-                 if (st == "") st = "RESOLVED"
-                 hd = HDR[e]; if (length(hd) > 60) { hd = substr(hd, 1, 57); sub(/[\300-\377][\200-\277]*$/, "", hd); hd = hd "..." }
-                 printf "%d. [%.1f] %s  (archived, %s; %s:%d)\n", k, SC[e], hd, st, f, LNO[e] }
     else printf "%d. [%.1f] %s\n     %s\n", k, SC[e], HDR[e], x }
   if (!DRAFT) print "(--full N with the same query prints entry N in full)"
 }'
   # rank <full-rank> <draft 0|1> <file>...: the ledger (draft 0) or the project drafts (draft 1)
   rank() { BUGQ="$Q" LC_ALL=C awk -v TOP="$TOP" -v MINCOV="${MXTK_BUG_MINCOV:-0.40}" -v FULL="$1" -v DRAFT="$2" -v PD="$PD/" "$RANK_AWK" "${@:3}"; }
-  C1="$(mktemp "${TMPDIR:-/tmp}/buglk.XXXXXX")"; C2="$(mktemp "${TMPDIR:-/tmp}/buglk.XXXXXX")"; trap 'rm -f "$C1" "$C2"' EXIT
-  RC=0; OUT="$(BUGCOVF="$C1" rank "${FULL:-0}" 0 "$LOG" ${ARCHS[@]+"${ARCHS[@]}"})" || RC=$?
+  RC=0; OUT="$(rank "${FULL:-0}" 0 "$LOG")" || RC=$?
   DOUT=""
   if [ -z "$FULL" ] && [ "${#DRAFTS[@]}" -gt 0 ]; then DOUT="$(rank 0 1 "${DRAFTS[@]}")" || DOUT=""; fi
-  # The archives are ranked in their own pass, never in the ledger's pool (they would move its
-  # IDF and let long-fixed entries outrank open ones). Their hits follow the ledger's, and only
-  # when they cover at least as much of the query as the ledger's best, or the ledger has none.
-  AOUT=""
-  if [ -z "$FULL" ] && [ "${#ARCHS[@]}" -gt 0 ]; then
-    AOUT="$(TOP=2 BUGCOVF="$C2" rank 0 2 "${ARCHS[@]}")" || AOUT=""
-  fi
-  # An archive goes first only when it is clearly the better answer: the ledger has no confident
-  # match (best coverage under MXTK_BUG_MINCOV), or the archive covers 0.15 more of the query.
-  AFIRST=0; if [ -n "$AOUT" ] && awk -v a="$(cat "$C2" 2>/dev/null)" -v l="$(cat "$C1" 2>/dev/null)" -v m="${MXTK_BUG_MINCOV:-0.40}" 'BEGIN { exit !(l + 0 < m || a + 0 >= l + 0.15) }'; then AFIRST=1; fi
-  [ "$AFIRST" = 0 ] || printf '%s\n' "$AOUT"
   if [ "$RC" -ne 0 ]; then
-    [ -n "$AOUT" ] || printf '%s\n' "$OUT"
-    [ -n "$DOUT" ] || [ -n "$AOUT" ] || exit 1
+    printf '%s\n' "$OUT"
+    [ -n "$DOUT" ] || exit 1
   else
     case "$OUT" in
-      @*) _r="${OUT#@}"; awk -v S="${_r%% *}" 'NR >= S { if (NR > S && /^## /) exit; print }' "${_r#* }" ;;
+      @*) awk -v S="${OUT#@}" 'NR >= S { if (NR > S && /^## /) exit; print }' "$LOG" ;;
       *)  printf '%s\n' "$OUT" ;;
     esac
   fi
-  [ -z "$AOUT" ] || [ "$AFIRST" = 1 ] || printf '%s\n' "$AOUT" | sed -n 1p | sed 's/^[0-9]*\. /also, archived: /'
   [ -z "$DOUT" ] || printf 'Project drafts (not in the ledger):\n%s\n' "$DOUT"
   exit 0
 fi
 
 # --- One word, or --exact: literal case-insensitive match, entries in full ----------------
-# Entry boundaries: line numbers of every `## ` header, in the ledger and then each archive.
-# MATCH lines are "file<TAB>start<TAB>end<TAB>archived(0|1)".
-MATCH=()
-scan_file() { # $1 = file, $2 = 1 when it is an archive
-  local f="$1" total h a b i n hdrs=()
-  total=$(wc -l < "$f")
-  while IFS= read -r h; do hdrs+=("$h"); done < <(grep -n '^## ' "$f" | cut -d: -f1)
-  n=${#hdrs[@]}
-  for ((i=0;i<n;i++)); do
-    a=${hdrs[$i]}; b=$total; [ $((i+1)) -lt "$n" ] && b=$((hdrs[i+1]-1))
-    if sed -n "${a},${b}p" "$f" | grep -qiF -- "$Q"; then MATCH+=("$f	$a	$b	$2"); fi   # tab-separated
-  done
+# Entry boundaries: line numbers of every `## ` header.
+HDR=()   # no mapfile: macOS ships bash 3.2 (bin/lib/portable.sh)
+while IFS= read -r _n; do HDR+=("$_n"); done < <(grep -n '^## ' "$LOG" | cut -d: -f1)
+TOTAL=$(wc -l < "$LOG")
+entry_range() { # $1 = header line no → prints "start end"
+  local i n=${#HDR[@]} start=$1 end=$TOTAL
+  for ((i=0;i<n;i++)); do if [ "${HDR[$i]}" -gt "$start" ]; then end=$((HDR[$i]-1)); break; fi; done
+  echo "$start $end"
 }
-scan_file "$LOG" 0
-for _a in ${ARCHS[@]+"${ARCHS[@]}"}; do scan_file "$_a" 1; done
-if [ "${#MATCH[@]}" -eq 0 ]; then echo "bug-lookup: nothing in the ledger mentions '$Q' — it may be a modelling mistake, not a tool quirk. Try a shorter keyword or the CE code."; draft_word && exit 0; exit 1; fi
-tag() { # $1 = file, $2 = archived, $3 = line: the archive hint printed with an entry
-  [ "$2" = 1 ] || return 0
-  printf '(RESOLVED, archived: bug-logs/%s:%s; the entry below carries its own status line)\n' "${1##*/}" "$3"
-}
-if [ "${#MATCH[@]}" -gt 6 ]; then
-  echo "bug-lookup: ${#MATCH[@]} entries mention '$Q' — headers only; narrow the query to read one:"
-  for m in "${MATCH[@]}"; do IFS='	' read -r f a _b ar <<EOF
-$m
-EOF
-    printf '  %s' "$(sed -n "${a}p" "$f" | sed 's/^## //')"
-    [ "$ar" = 1 ] && printf '  (RESOLVED, archived: bug-logs/%s:%s)' "${f##*/}" "$a"; echo; done
-  draft_word || true; exit 0
+# Which entries match: header match first, then body match.
+matches=""
+for h in "${HDR[@]}"; do
+  read -r a b < <(entry_range "$h")
+  if sed -n "${a},${b}p" "$LOG" | grep -qiF -- "$Q"; then matches="$matches $h"; fi
+done
+set -- $matches
+if [ "$#" -eq 0 ]; then echo "bug-lookup: nothing in the ledger mentions '$Q' — it may be a modelling mistake, not a tool quirk. Try a shorter keyword or the CE code."; draft_word && exit 0; exit 1; fi
+if [ "$#" -gt 6 ]; then
+  echo "bug-lookup: $# entries mention '$Q' — headers only; narrow the query to read one:"
+  for h in "$@"; do sed -n "${h}p" "$LOG" | sed 's/^## /  /'; done; draft_word || true; exit 0
 fi
-for m in "${MATCH[@]}"; do IFS='	' read -r f a b ar <<EOF
-$m
-EOF
-  tag "$f" "$ar" "$a"; sed -n "${a},${b}p" "$f"; echo; done
+for h in "$@"; do read -r a b < <(entry_range "$h"); sed -n "${a},${b}p" "$LOG"; echo; done
 draft_word || true

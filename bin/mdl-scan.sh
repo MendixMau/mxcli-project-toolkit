@@ -32,7 +32,7 @@
 # scanner, not a parser: a one-line column whose body opens and holds the conditional on the
 # header line itself is not seen as inside the column.
 #
-# Golden input: the bad MDL captured in bug-logs/mxcli-bugs.md for each rule, and the
+# Golden input: the bad MDL captured in bug-logs/mxcli-bugs.md (or, once an entry is archived, bug-logs/archive-resolved-*.md) for each rule, and the
 # StyleGallery example (applied, 0 errors in mx check) as the clean corpus —
 # tests/wave2/test-mdl-scan.sh, tests/wave2/bench-mdl-scan.sh. Plain bash 3.2 + POSIX awk.
 set -u

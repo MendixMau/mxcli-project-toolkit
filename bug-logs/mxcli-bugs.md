@@ -1173,7 +1173,7 @@ Engalar `26f2866`, whose grammar/lexer never wired up these three token types (o
 
 ## BUG-37: COMBOBOX in association mode rejected by mxcli despite Studio Pro requiring it
 
-**RESOLVED (FIXED in ≤v0.35.0) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md). v0.33.1 still warns MDL-WIDGET56; v0.35 requires `Association:` and refuses `Attribute:` (MDL-WIDGET57).**
 
 Codes: CE0642, MDL-WIDGET01, MDL-WIDGET56.
 
@@ -1985,7 +1985,7 @@ strip quotes the same way page param resolution already does).
 
 ## BUG-68: Snippet datagrid columns/sort bars cannot reference system (`autocreateddate`) or generalized (inherited) attributes — resolves fine in a PAGE datagrid, fails under native mxbuild in a SNIPPET datagrid
 
-**RESOLVED (FIXED in ≤v0.35.0) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
 ## BUG-69: `ALTER ENTITY ... DROP ATTRIBUTE "RefID";` silently no-ops — prints a success line but the attribute is never actually removed, specific to the attribute name "RefID"
 
@@ -2445,7 +2445,7 @@ reference-set association to a scalar in a bracket-predicate retrieve, not an ID
 
 ## BUG-82: neither `create or modify entity` (full redeclare) nor `ALTER ENTITY MODIFY ATTRIBUTE` can clear an existing "not null error" validation rule — silent no-op with a misleading success message
 
-**RESOLVED (FIXED in ≤v0.35.0) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
 ## BUG-83: reverse cross-module association traversal is silently mis-qualified — the target entity is inserted regardless of direction, leaving a dangling four-step path
 
@@ -2811,7 +2811,9 @@ before trusting any session that used this construct.
 
 ## BUG-98: `calculated by` on an attribute is silently dropped at write time — the attribute is stored as a plain stored value, BSON-verified
 
-**RESOLVED (FIXED in ≤v0.35.0) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+
+---
 
 ## BUG-99: `create import mapping` array-to-child-entity binding — child association observed empty at runtime ⚠️ SEVERITY NOT ESTABLISHED
 
@@ -4097,6 +4099,8 @@ built in Studio Pro by hand" — is withdrawn: a scripted split plus this pass r
 *structure* writers producing models the runtime will not execute as written; BUG-76 fails loudly
 at load, BUG-121 fails silently at run, which makes it the worse of the two.
 
+---
+
 ## BUG-122: `ALTER PAGE … SET PageSize` fails on a DataGrid 2 that `CREATE` accepted
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
@@ -4125,9 +4129,11 @@ Codes: MDL-WIDGET16. Old error text: `Error: failed to set: failed to set PageSi
 
 ## BUG-126: `ALTER PAGE … SET Label` reports success and discards the value
 
-**RESOLVED (FIXED in ≤v0.35.0) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
 Old error text: `Error: failed to set Caption on cb100Ind: widget has no Caption property`
+
+---
 
 ## BUG-140: full page regeneration never wires a parameterized microflow datasource on a top-level `dataview` — only implicit binding through nesting works
 
@@ -4479,6 +4485,8 @@ Until upstream ships the fix, plan for it:
 
 Detection-gap register: `skills/learned-detection-gaps.md` (the row that cites BUG-141).
 
+---
+
 ## BUG-142: `ContentParams` on v0.24.0 — any value other than a bare attribute or a quoted literal is stored as an attribute path (CE1613 at mxbuild); `check` refuses the parenthesised forms and passes `if … then … else`
 
 > **Changed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: an expression builds when every attribute in it is written `$currentObject/Attr` — `$currentObject/Name`, `toString($currentObject/Status)` and `if $currentObject/Name = '' then 'none' else $currentObject/Name`, in a data view and in a customContent column: stored as an expression, `mx check` 0 errors. A bare attribute inside a function, `toString(Status)` (also in the `[ … ]` list spelling), still passes `check` and `exec` and fails `mx check`: `CE0117 | Page 'F12a_Bare' | Expression of text template parameter {1} of text 'txtA' | Error(s) in expression.` On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
@@ -4670,7 +4678,9 @@ grid 2 for the StyleGallery.
 
 ## BUG-151: `rest call … body $Var` sends the literal text `$Var`, not the variable's value
 
-**RESOLVED (FIXED in ≤v0.35.0) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+
+---
 
 ## BUG-152: published REST services, mappings and Java actions on v0.24.0 — an auth property that is ignored, a resource list that is replaced, doc comments that never land, and a `check` crash
 
@@ -4737,7 +4747,7 @@ With `--json`, the array goes to stdout and the alpha banner to stderr, so parse
 
 ## BUG-154: MDL surface gaps on v0.24.0 — missing `if exists` forms, and spellings the syntax reference does not state
 
-**RESOLVED (FIXED in ≤v0.35.0) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
 Old error text: `Provide 2 argument(s) for max()`, `variable is not declared`
 
@@ -5830,7 +5840,7 @@ Created snippet ProbeMod.SnipPlain
 The app contains: 1 errors.
 ```
 
-**Check gap.** The rename is warned about, but the widget column that binds the declared name is not flagged by `mxcli check` or exec, so the warning does not stop a build-red project. With the column bound to `CreatedDate`, `mx check` reports 0 errors.
+**Check gap.** (Register row: `skills/learned-detection-gaps.md`, the `AutoCreatedDate` / `AutoOwner` row.) The rename is warned about, but the widget column that binds the declared name is not flagged by `mxcli check` or exec, so the warning does not stop a build-red project. With the column bound to `CreatedDate`, `mx check` reports 0 errors.
 
 **Workaround.** Declare the attribute as `CreatedDate: AutoCreatedDate` and bind `CreatedDate`. To show a value the user can set, use a plain attribute (`Created: DateTime`) and set it yourself.
 

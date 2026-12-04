@@ -9,7 +9,7 @@ Each archived entry carries the retest's evidence line under its heading. Earlie
 Binary: mxcli v0.35.0 (published 2026-12-03), `mxcli-linux-amd64`, sha256 `f781abf05142144999dda97fc75a41af4c98c379d7b4adcd1f235de7607f195b`
 (no published checksum file to compare against; the digest is of the downloaded binary).
 
-Version attribution: "FIXED on v0.35.0" means every sub-case passed on v0.35.0 and on v0.34.0; the fixing
+Version attribution: "FIXED on v0.34.0 and v0.35.0" means every sub-case passed on both (the ledger pointers say so; no older version is claimed); the fixing
 release is not bisected (earlier retests, where present, are in each entry's own banners). The sub-cases
 that 2026-12-01 listed as "not retested" (sort bars, runtime values, combobox label, runtime payload, loop and `Url` rows) were exercised this time; anything still not
 exercised stays in the ledger instead of here.
@@ -18,7 +18,7 @@ exercised stays in the ledger instead of here.
 
 ## BUG-37: COMBOBOX in association mode rejected by mxcli despite Studio Pro requiring it
 
-> **RESOLVED (FIXED on v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `combobox cbItem (Association: ProbeMod.Prod_Item, DataSource: database ProbeMod.Item, CaptionAttribute: Name)` execs, `describe` keeps `Association: Prod_Item`, `mx check` 0 errors (v0.35.0; v0.34.0 with `Attribute:`). On v0.35.0 the wrong spelling `Attribute: <association>` is refused at `check` (MDL-WIDGET57); the correct form raises no MDL-WIDGET56 warning (only the unrelated layout note MPR010), so the earlier "spurious warning" gap no longer holds.
+> **RESOLVED (FIXED on v0.34.0 and v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `combobox cbItem (Association: ProbeMod.Prod_Item, DataSource: database ProbeMod.Item, CaptionAttribute: Name)` execs, `describe` keeps `Association: Prod_Item`, `mx check` 0 errors (v0.35.0; v0.34.0 with `Attribute:`). On v0.35.0 the wrong spelling `Attribute: <association>` is refused at `check` (MDL-WIDGET57); the correct form raises no MDL-WIDGET56 warning (only the unrelated layout note MPR010), so the earlier "spurious warning" gap no longer holds.
 
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for the build: `combobox cbItem (Attribute: Mod.Assoc, DataSource: database Mod.Ent, CaptionAttribute: Name)` execs, `describe` keeps `Attribute`, `mx check` 0 errors. Remaining gap: `mxcli check` emits a spurious warning MDL-WIDGET56 (`attributeAssociation required and not set (CE0642)`) on that form although the build is clean; trust `mx check`.
@@ -39,7 +39,7 @@ Rejected with internal tag `MDL-WIDGET01`, for a configuration Studio Pro itself
 
 ## BUG-68: Snippet datagrid columns/sort bars cannot reference system (`autocreateddate`) or generalized (inherited) attributes — resolves fine in a PAGE datagrid, fails under native mxbuild in a SNIPPET datagrid
 
-> **RESOLVED (FIXED on v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: snippet DG2 over a child entity with inherited `Name` plus a `CreatedDate: AutoCreatedDate` column, both columns `Sortable`, and a gallery filter `dropdownsort` in a snippet: exec ok, `mx check` 0 errors on v0.34.0 and v0.35.0. Sort bars, not retested on 2026-12-01, now pass. Separate defect, not part of this entry: an attribute declared `Created: AutoCreatedDate` is renamed to `CreatedDate` and a DG2 column bound to `Created` fails CE1613 (BUG-DRAFT-created-autocreateddate-dg2-ce1613).
+> **RESOLVED (FIXED on v0.34.0 and v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: snippet DG2 over a child entity with inherited `Name` plus a `CreatedDate: AutoCreatedDate` column, both columns `Sortable`, and a gallery filter `dropdownsort` in a snippet: exec ok, `mx check` 0 errors on v0.34.0 and v0.35.0. Sort bars, not retested on 2026-12-01, now pass. Separate defect, not part of this entry: an attribute declared `Created: AutoCreatedDate` is renamed to `CreatedDate` and a DG2 column bound to `Created` fails CE1613 (BUG-DRAFT-created-autocreateddate-dg2-ce1613).
 
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED: a snippet datagrid with an `AutoCreatedDate` column and inherited attributes (child extends base) execs, `docker check` 0 errors. (not retested: sort bars.)
@@ -52,7 +52,7 @@ Rejected with internal tag `MDL-WIDGET01`, for a configuration Studio Pro itself
 
 ## BUG-82: neither `create or modify entity` (full redeclare) nor `ALTER ENTITY MODIFY ATTRIBUTE` can clear an existing "not null error" validation rule — silent no-op with a misleading success message
 
-> **RESOLVED (FIXED on v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `create or modify entity` redeclare gives `Name: String(50)` in `describe`; `alter entity ... modify attribute Name String(50)` reports `Unchanged attribute`, exit 0; `mx check` 0 errors (v0.34.0 and v0.35.0). The `nullable` spelling the entry suggests is not valid; the redeclare is the removal route.
+> **RESOLVED (FIXED on v0.34.0 and v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `create or modify entity` redeclare gives `Name: String(50)` in `describe`; `alter entity ... modify attribute Name String(50)` reports `Unchanged attribute`, exit 0; `mx check` 0 errors (v0.34.0 and v0.35.0). The `nullable` spelling the entry suggests is not valid; the redeclare is the removal route.
 
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED: redeclaring the attribute in `create or modify entity` without `not null error` clears the rule (`describe` shows `Name: String(50)`), and `MODIFY ATTRIBUTE` with the same type reports `Unchanged attribute`. The spelling suggested in this entry, `modify attribute X nullable`, is not valid (the error lists the expected forms); the redeclare is the removal route.
@@ -65,7 +65,7 @@ Rejected with internal tag `MDL-WIDGET01`, for a configuration Studio Pro itself
 
 ## BUG-98: `calculated by` on an attribute is silently dropped at write time — the attribute is stored as a plain stored value, BSON-verified
 
-> **RESOLVED (FIXED on v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `calculated by ProbeMod.CalcLbl` shows in `describe`, `mx check` 0 errors; runtime sub-case, not retested on 2026-12-01, now passes: a `mxcli run --local` after-startup microflow created a row and the log read `LBLVAL=L-N1` (v0.34.0 and v0.35.0).
+> **RESOLVED (FIXED on v0.34.0 and v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `calculated by ProbeMod.CalcLbl` shows in `describe`, `mx check` 0 errors; runtime sub-case, not retested on 2026-12-01, now passes: a `mxcli run --local` after-startup microflow created a row and the log read `LBLVAL=L-N1` (v0.34.0 and v0.35.0).
 
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED statically: `alter entity add attribute Lbl: String(50) calculated by Mod.CalcLbl` shows `calculated by Mod.CalcLbl` in `describe`, `docker check` 0 errors. (not retested: the runtime value.)
@@ -78,7 +78,7 @@ Rejected with internal tag `MDL-WIDGET01`, for a configuration Studio Pro itself
 
 ## BUG-126: `ALTER PAGE … SET Label` reports success and discards the value
 
-> **RESOLVED (FIXED on v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `alter page ... set (Label: 'New Label') on tbName` and `set (Label: 'Item NEW') on cbItem` (combobox, the field case, not retested on 2026-12-01) both show in `describe`, `mx check` 0 errors (v0.34.0 and v0.35.0).
+> **RESOLVED (FIXED on v0.34.0 and v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `alter page ... set (Label: 'New Label') on tbName` and `set (Label: 'Item NEW') on cbItem` (combobox, the field case, not retested on 2026-12-01) both show in `describe`, `mx check` 0 errors (v0.34.0 and v0.35.0).
 
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED on a textbox: `alter page ... set (Label: 'New Label') on tbName` shows the new label in `describe`. (not retested: the combobox label, which was the field case.)
@@ -124,7 +124,7 @@ is the opposite and much more dangerous.
 
 ## BUG-151: `rest call … body $Var` sends the literal text `$Var`, not the variable's value
 
-> **RESOLVED (FIXED on v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `Body: $Body` describes as `Body: template {1} with ({1} = $Body)`; runtime sub-case, not retested on 2026-12-01, now passes: an after-startup microflow POST with `Body: $Body` reached a local listener as `BODY=[PAYLOAD-123]` (v0.34.0 and v0.35.0).
+> **RESOLVED (FIXED on v0.34.0 and v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: `Body: $Body` describes as `Body: template {1} with ({1} = $Body)`; runtime sub-case, not retested on 2026-12-01, now passes: an after-startup microflow POST with `Body: $Body` reached a local listener as `BODY=[PAYLOAD-123]` (v0.34.0 and v0.35.0).
 
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED statically: `call rest service post ... Body: $Body` describes as `Body: template {1} with ({1} = $Body)`, the BSON template has Text `{1}` and Expression `$Body`, `mx check` 0 errors. (not retested: the runtime payload.)
@@ -148,7 +148,7 @@ list is empty. The endpoint therefore receives the characters `$Var`.
 
 ## BUG-154: MDL surface gaps on v0.24.0 — missing `if exists` forms, and spellings the syntax reference does not state
 
-> **RESOLVED (FIXED on v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: all 8 `drop ... if exists` report `skipped (if exists)`; `max($a, $b, $c)` passes; `DataSource: microflow Mod.DS()` parses and execs; a backslash literal is stored as typed under `mdl 1`; a variable declared inside a `while` body works inside the loop; `alter page set Url` works and is listed in `syntax page.alter`; `mx check` 0 errors (v0.34.0 and v0.35.0). Using a loop-declared variable after the loop is a different defect (BUG-DRAFT-loop-variable-out-of-scope-mxcli-check-gap).
+> **RESOLVED (FIXED on v0.34.0 and v0.35.0) — retested 2026-12-04 on mxcli v0.34.0 and v0.35.0 / Mendix 11.12.0 (Linux, scaffolded test project).** Evidence: all 8 `drop ... if exists` report `skipped (if exists)`; `max($a, $b, $c)` passes; `DataSource: microflow Mod.DS()` parses and execs; a backslash literal is stored as typed under `mdl 1`; a variable declared inside a `while` body works inside the loop; `alter page set Url` works and is listed in `syntax page.alter`; `mx check` 0 errors (v0.34.0 and v0.35.0). Using a loop-declared variable after the loop is a different defect (BUG-DRAFT-loop-variable-out-of-scope-mxcli-check-gap).
 
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for the drop rows: `drop enumeration | snippet | import mapping | microflow | page | entity | association | workflow if exists` all report `skipped (if exists)`, and `max($a, $b, $c)` passes `check`. Not retested, so those rows stay as written: `DataSource: MICROFLOW Mod.DS_Name()`, the backslash literal, the variable first assigned in a `while` loop, and the `Url` row.

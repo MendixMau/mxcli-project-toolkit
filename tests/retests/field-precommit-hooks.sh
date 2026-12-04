@@ -33,7 +33,9 @@ PCB="${MXTK_PRECOMMIT_BIN:-$(command -v pre-commit 2>/dev/null)}"
 [ -n "$PCB" ] && "$PCB" --version >/dev/null 2>&1 || { echo "pre-commit not found: install it (pipx install pre-commit) or set MXTK_PRECOMMIT_BIN"; exit 2; }
 step "environment"
 echo "  os: $(uname -a)"; echo "  git: $(git --version)"; echo "  bash: $BASH_VERSION"; echo "  pre-commit: $("$PCB" --version) ($PCB)"
-echo "  toolkit: $(git -C "$TK" rev-parse --short HEAD 2>/dev/null) ($(git -C "$TK" branch --show-current 2>/dev/null))"
+tk_sha="$(git -C "$TK" rev-parse --short HEAD 2>/dev/null)"
+echo "  toolkit: ${tk_sha:-UNKNOWN — git cannot read $TK (a copied folder?); write the commit you ran by hand} ($(git -C "$TK" branch --show-current 2>/dev/null))"
+[ -n "$(git -C "$TK" status --porcelain -- bin project-bin tests 2>/dev/null)" ] && echo "  toolkit: has local changes under bin/ project-bin/ tests/ — this run is not of a clean commit"
 
 # ------------------------------------------------------------------------------------------------
 if [ "${1:-}" = --studio-pro ]; then

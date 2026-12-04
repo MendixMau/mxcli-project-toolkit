@@ -1,0 +1,57 @@
+# Example only: bin/install-project-hooks.sh writes this into a project (--print-config shows it),
+# or appends the mxtk-managed block to a .pre-commit-config.yaml the project already has.
+# pre-commit config (https://pre-commit.com). Add your own hooks outside the mxtk-managed block.
+minimum_pre_commit_version: "3.2.0"
+repos:
+  # mxtk-managed begin v1 — written by bin/install-project-hooks.sh (mxcli-project-toolkit); re-run it rather than editing
+  - repo: local
+    hooks:
+      - id: mxtk-pre-commit
+        name: mxtk model verification (model-stamp)
+        entry: bash bin/install-project-hooks.sh --run pre-commit
+        language: system
+        stages: [pre-commit]
+        always_run: true
+        pass_filenames: false
+        verbose: true
+      - id: mxtk-pre-push
+        name: mxtk full build before push
+        entry: bash bin/install-project-hooks.sh --run pre-push
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+        verbose: true
+      - id: mxtk-post-commit
+        name: mxtk Studio Pro revision note
+        entry: bash bin/install-project-hooks.sh --run post-commit
+        language: system
+        stages: [post-commit]
+        always_run: true
+        pass_filenames: false
+        verbose: true
+      - id: mxtk-post-rewrite
+        name: mxtk Studio Pro revision note
+        entry: bash bin/install-project-hooks.sh --run post-rewrite
+        language: system
+        stages: [post-rewrite]
+        always_run: true
+        pass_filenames: false
+        verbose: true
+      - id: mxtk-post-merge
+        name: mxtk restatement-ledger marker
+        entry: bash bin/install-project-hooks.sh --run post-merge
+        language: system
+        stages: [post-merge]
+        always_run: true
+        pass_filenames: false
+        verbose: true
+      - id: mxtk-post-checkout
+        name: mxtk restatement-ledger marker
+        entry: bash bin/install-project-hooks.sh --run post-checkout
+        language: system
+        stages: [post-checkout]
+        always_run: true
+        pass_filenames: false
+        verbose: true
+  # mxtk-managed end

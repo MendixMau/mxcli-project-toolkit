@@ -1,0 +1,8 @@
+
+==> File invalid.yaml
+==> At Config()
+==> At key: repos
+==> At Repository(repo='local')
+==> At key: hooks
+==> At Hook(id='broken')
+=====> Missing required key: name

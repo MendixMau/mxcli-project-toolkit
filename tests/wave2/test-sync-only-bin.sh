@@ -27,6 +27,8 @@
 export MXTK_LEAKGUARD_DENYFILE="${TMPDIR:-/tmp}/mxtk-fixture-denylist.$$"
 export MXTK_SYNC_SKIP_CLONE_CHECK=1
 set -uo pipefail
+# The hook files are compared byte for byte: keep pre-commit out of the run, even where it is installed.
+export MXTK_INSTALL_PRECOMMIT=0 MXTK_PRECOMMIT_BIN=none
 
 SYNC="${1:?usage: test-sync-only-bin.sh /path/to/sync-project.sh}"
 case "$SYNC" in /*) ;; *) SYNC="$PWD/$SYNC" ;; esac

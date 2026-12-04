@@ -215,6 +215,26 @@ CI on every PR, every instrument proven to fail where it must, every merge indep
   wireframes; the LOOK pass opens every page.
 - **Behaviour:** Playwright journeys plus OQL database assertions (`skills/testing-shape.md`,
   `skills/journey-proof.md`), and `bin/verify-module.sh` to run every instrument at module close.
+- **Git hooks:** `bin/install-project-hooks.sh` (run by `init-project.sh` and every
+  `sync-project.sh`) refuses an unverified model commit, runs the full build before a push, writes
+  Studio Pro revision notes and marks the restatement ledger. Plain git hooks are the default.
+  [pre-commit](https://pre-commit.com) is opt-in: install it yourself (for example with pipx or uv),
+  then set `MXTK_INSTALL_PRECOMMIT=1`. The installer never downloads or installs pre-commit.
+  `MXTK_INSTALL_PRECOMMIT=0` switches a clone back to plain hooks and keeps the config file.
+  - **Config.** The script writes a `# mxtk-managed` block into the project's
+    `.pre-commit-config.yaml` (example: `templates/pre-commit-config.yaml`). Put team hooks
+    outside the block. A team's own git hook is kept as `<type>.pre-mxtk` and runs first.
+  - **Never locked out.** Each `.git/hooks/<type>` is a small toolkit wrapper. With no
+    pre-commit, no config on the branch, or no managed block, it runs the plain toolkit hook
+    and prints one warning. `--check` fails when pre-commit is missing, so `sync-project.sh`
+    restores plain hooks.
+  - **Skipping a hook, once.** `SKIP=mxtk-pre-commit git commit ...` skips the model check
+    (any `mxtk-<type>` id works the same way). `MODEL_UNVERIFIED_OK=1` is the toolkit's own
+    override, and also works with plain hooks.
+  - **Unstaged model files.** pre-commit sets unstaged changes aside while hooks run, in every
+    hook stage, and puts them back afterwards. The wrapper compares your unstaged `.mpr` /
+    `mprcontents/` changes before and after. If they differ, it prints a ✗ with the
+    `git apply` command that restores them. A commit or push is then stopped.
 
 </details>
 

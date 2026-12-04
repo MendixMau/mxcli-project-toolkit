@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 # install-project-hooks.sh — the commit-time backstop for the mxbuild gate.
 #
-#   ./bin/install-project-hooks.sh           # install/refresh the pre-commit, pre-push + revision-note hooks
+#   ./bin/install-project-hooks.sh           # install/refresh plain hooks (or opt in to pre-commit)
 #   ./bin/install-project-hooks.sh --check   # exit 1 if any is missing or stale
+#   ./bin/install-project-hooks.sh --run <hook-type> [git hook args]   # a hook body (wrapper, pre-commit entry)
+#   ./bin/install-project-hooks.sh --print-config      # the config this script writes when none exists
+#
+# Two modes, the same hook bodies (emit_* below). Plain git hooks are the default. Pre-commit is
+# opt-in with MXTK_INSTALL_PRECOMMIT=1 (and back out with =0): the hooks are then a "# mxtk-managed"
+# block of local entries in the repo's .pre-commit-config.yaml, and each .git/hooks/<type> is a
+# small toolkit wrapper that hands git's own input on and falls back to the plain hook when
+# pre-commit or the config is missing (see "pre-commit framework" below). A team's own hook is
+# <type>.pre-mxtk in both modes. --check fails when the clone uses pre-commit and pre-commit is
+# missing, so sync-project.sh re-runs this script, which then restores plain hooks.
 #
 # Three jobs. (1) pre-commit: the mxbuild-gate backstop below. (2) post-commit + post-rewrite: the
 # Studio Pro revision note (2026-10-12, field project). Studio Pro's History pane lists a commit's
@@ -51,9 +61,14 @@
 # pre-commit.pre-mxtk, called first). A repo with core.hooksPath set is reported, not
 # edited — its hooks live somewhere this script must not write to.
 set -e
-. "$(dirname "$0")/_common.sh"
-
-cd "$PROJECT_ROOT"
+if [ "${1:-}" = --run ]; then
+  # A hook call (every commit, checkout, pull): the bodies source _common.sh themselves where they
+  # need it, so skip its ~100 ms here. bin/'s parent gives the same BIN_REL the install wrote.
+  cd "$(dirname "$0")/.."
+else
+  . "$(dirname "$0")/_common.sh"
+  cd "$PROJECT_ROOT"
+fi
 git rev-parse --show-toplevel >/dev/null 2>&1 || { echo "install-project-hooks.sh: $PROJECT_ROOT is not in a git repository"; exit 2; }
 HOOKS="$(git rev-parse --git-path hooks)"
 HOOK="$HOOKS/pre-commit"
@@ -83,7 +98,8 @@ leftover() {   # ours | foreign | none
   else echo none; fi
 }
 
-if [ -n "$(git config --get core.hooksPath 2>/dev/null)" ]; then
+hookspath_refuse() {
+  [ -n "$(git config --get core.hooksPath 2>/dev/null)" ] || return 0
   echo "⚠ core.hooksPath is set ($(git config --get core.hooksPath)) — add this to that pre-commit yourself:"
   echo "    \"\$(git rev-parse --show-toplevel)/$BIN_REL/model-stamp.sh\" check --staged || exit 1"
   echo "  and this to its post-commit (revision notes for Studio Pro History; python via resolve_py, never the shebang):"  # portability-ok: advice text
@@ -93,9 +109,9 @@ if [ -n "$(git config --get core.hooksPath 2>/dev/null)" ]; then
   echo "    l=\"\$(git rev-parse --show-toplevel)/$BIN_REL/../.claude/loop/script-owners/written.tsv\"; [ -f \"\$l\" ] && git diff --name-only ORIG_HEAD HEAD | grep -qE '(\\.mpr\$|(^|/)mprcontents/)' \\"
   echo "      && printf '%s\\tRESTORE\\tgit-hook:%s\\n' \"\$(date +%s)\" \"\$(git rev-parse --short HEAD)\" >> \"\$l\"; true"
   exit 1
-fi
+}
 
-if [ "${1:-}" = "--check" ]; then
+plain_check() {
   rc=0
   if [ -f "$HOOK" ] && grep -q "^$MARK" "$HOOK"; then echo "  ✓ pre-commit hook installed ($HOOK)"
   else echo "  ✗ pre-commit model-verification hook missing — run ./bin/install-project-hooks.sh"; rc=1; fi
@@ -113,21 +129,22 @@ if [ "${1:-}" = "--check" ]; then
     if [ -f "$HOOKS/$h" ] && grep -q "^$RESTATE_MARK" "$HOOKS/$h"; then echo "  ✓ $h restatement-ledger hook installed"
     else echo "  ✗ $h restatement-ledger hook missing — run ./bin/install-project-hooks.sh"; rc=1; fi
   done
+  return $rc
+}
+
+remotes_check() {
+  rc=0
   for r in $(ts_remotes); do
     case "$(leftover "$r")" in
       ours)    echo "  ✗ remote.$r.push still holds the HEAD + notes refspecs an earlier toolkit revision added — run ./bin/install-project-hooks.sh to remove them"; rc=1 ;;
       foreign) echo "  – remote.$r.push names refs/notes/mx_metadata beside other entries; not ours to remove (see 'git config --get-all remote.$r.push')" ;;
     esac
   done
-  exit $rc
-fi
+  return $rc
+}
 
-mkdir -p "$HOOKS"
-if [ -f "$HOOK" ] && ! grep -q "^$MARK" "$HOOK"; then
-  mv "$HOOK" "$HOOK.pre-mxtk"
-  echo "  existing pre-commit hook kept as $(basename "$HOOK").pre-mxtk and chained first"
-fi
-cat > "$HOOK" <<HOOKEOF
+emit_pre_commit() {
+cat <<HOOKEOF
 #!/usr/bin/env bash
 $MARK — written by bin/install-project-hooks.sh (mxcli-project-toolkit). Re-run it to refresh.
 top="\$(git rev-parse --show-toplevel)"
@@ -165,9 +182,18 @@ if ! "\$stamp" check --staged; then
 fi
 exit 0
 HOOKEOF
-chmod +x "$HOOK"
-echo "  ✓ pre-commit hook installed -> $HOOK"
-echo "    (refuses to commit .mpr/mprcontents changes that have no mxbuild-gate PASS stamp; ./bin/verify-model.sh writes one)"
+}
+
+plain_pre_commit() {
+  if [ -f "$HOOK" ] && ! grep -q "^$MARK" "$HOOK"; then
+    mv "$HOOK" "$HOOK.pre-mxtk"
+    echo "  existing pre-commit hook kept as $(basename "$HOOK").pre-mxtk and chained first"
+  fi
+  emit_pre_commit > "$HOOK"
+  chmod +x "$HOOK"
+  echo "  ✓ pre-commit hook installed -> $HOOK"
+  echo "    (refuses to commit .mpr/mprcontents changes that have no mxbuild-gate PASS stamp; ./bin/verify-model.sh writes one)"
+}
 
 # --- pre-push: the full build `Gate mode: check` defers (exec.sh "Gate kind") ------------------------
 # Under `Gate mode: check` (the default) exec.sh runs `mx check` per script, which compiles no Java. A push is where
@@ -191,12 +217,8 @@ echo "    (refuses to commit .mpr/mprcontents changes that have no mxbuild-gate 
 # be read, the hook builds: unsure means the safe side (PR #700 review).
 PP="$HOOKS/pre-push"
 PP_MARK="# mxtk-pre-push full-build hook v3"
-# Any version of our own hook is replaced in place; only a foreign hook is kept and chained.
-if [ -f "$PP" ] && ! grep -q "^# mxtk-pre-push full-build hook v" "$PP"; then
-  mv "$PP" "$PP.pre-mxtk"
-  echo "  existing pre-push hook kept as pre-push.pre-mxtk and chained first"
-fi
-cat > "$PP" <<HOOKEOF
+emit_pre_push() {
+cat <<HOOKEOF
 #!/usr/bin/env bash
 $PP_MARK — written by bin/install-project-hooks.sh (mxcli-project-toolkit). Re-run it to refresh.
 input="\$(cat)"
@@ -258,18 +280,24 @@ elif [ "\$vrc" != 0 ]; then
 fi
 exit 0
 HOOKEOF
-chmod +x "$PP"
-echo "  ✓ pre-push hook installed (full build once per module; every push under Pipeline mode: high-quality)"
+}
+
+plain_pre_push() {
+  # Any version of our own hook is replaced in place; only a foreign hook is kept and chained.
+  if [ -f "$PP" ] && ! grep -q "^# mxtk-pre-push full-build hook v" "$PP"; then
+    mv "$PP" "$PP.pre-mxtk"
+    echo "  existing pre-push hook kept as pre-push.pre-mxtk and chained first"
+  fi
+  emit_pre_push > "$PP"
+  chmod +x "$PP"
+  echo "  ✓ pre-push hook installed (full build once per module; every push under Pipeline mode: high-quality)"
+}
 
 # --- revision notes for Studio Pro History (post-commit + post-rewrite) -------------------------
 # Both hooks find Python through bin/_common.sh's resolve_py (executes each candidate, skips the
 # Windows Store alias stub). No Python, or no _common.sh: one warning, the commit stands.
-for h in post-commit post-rewrite; do
-  HF="$HOOKS/$h"
-  if [ -f "$HF" ] && ! grep -q "^$NOTE_MARK" "$HF"; then
-    mv "$HF" "$HF.pre-mxtk"
-    echo "  existing $h hook kept as $h.pre-mxtk and chained first"
-  fi
+emit_note() {
+  h="$1"
   if [ "$h" = post-commit ]; then
     RUN='note_one HEAD'
     CHAIN='[ -x "$(dirname "$0")/post-commit.pre-mxtk" ] && "$(dirname "$0")/post-commit.pre-mxtk"'
@@ -278,7 +306,7 @@ for h in post-commit post-rewrite; do
     RUN='printf "%s\n" "$input" | while read -r _old new _rest; do [ -n "$new" ] && note_one "$new"; done'
     CHAIN='[ -x "$(dirname "$0")/post-rewrite.pre-mxtk" ] && printf "%s\n" "$input" | "$(dirname "$0")/post-rewrite.pre-mxtk" "$@"'
   fi
-  cat > "$HF" <<HOOKEOF
+  cat <<HOOKEOF
 #!/usr/bin/env bash
 $NOTE_MARK — written by bin/install-project-hooks.sh (mxcli-project-toolkit). Re-run it to refresh.
 # Writes the Studio Pro revision note (refs/notes/mx_metadata, with ModelChanges) for model commits.
@@ -303,23 +331,27 @@ fi
 $RUN
 exit 0
 HOOKEOF
+}
+
+plain_note() {
+  h="$1"; HF="$HOOKS/$h"
+  if [ -f "$HF" ] && ! grep -q "^$NOTE_MARK" "$HF"; then
+    mv "$HF" "$HF.pre-mxtk"
+    echo "  existing $h hook kept as $h.pre-mxtk and chained first"
+  fi
+  emit_note "$h" > "$HF"
   chmod +x "$HF"
-done
-echo "  ✓ post-commit + post-rewrite revision-note hooks installed (Studio Pro History lists each commit's changed documents)"
+}
 
 # --- restatement-guard ledger marker (post-merge + post-checkout), #504 --------------------------
 # post-merge: $1 = 1 for a squash merge (HEAD unmoved: always mark), else the range ORIG_HEAD..HEAD.
 # post-checkout: $1 prev, $2 new, $3 = 1 for a branch checkout, 0 for a file checkout (no paths
 # given to the hook: always mark).
-for h in post-merge post-checkout; do
-  HF="$HOOKS/$h"
-  if [ -f "$HF" ] && ! grep -q "^$RESTATE_MARK" "$HF"; then
-    mv "$HF" "$HF.pre-mxtk"
-    echo "  existing $h hook kept as $h.pre-mxtk and chained first"
-  fi
+emit_restate() {
+  h="$1"
   if [ "$h" = post-merge ]; then RANGE='ORIG_HEAD HEAD'; FILEMODE='[ "${1:-0}" = 1 ]'
   else RANGE='"$1" "$2"'; FILEMODE='[ "${3:-1}" = 0 ]'; fi
-  cat > "$HF" <<HOOKEOF
+  cat <<HOOKEOF
 #!/usr/bin/env bash
 $RESTATE_MARK — written by bin/install-project-hooks.sh (mxcli-project-toolkit). Re-run it to refresh.
 # Marks the restatement guard's last-writer ledger when this $h changed the model (.mpr or
@@ -336,10 +368,28 @@ fi
 printf '%s\tRESTORE\tgit-$h:%s\n' "\$(date +%s)" "\$why" >> "\$ledger" 2>/dev/null || true
 exit 0
 HOOKEOF
-  chmod +x "$HF"
-done
-echo "  ✓ post-merge + post-checkout restatement-ledger hooks installed (a pull/checkout that changes the model resets the last-writer ledger)"
+}
 
+plain_restate() {
+  h="$1"; HF="$HOOKS/$h"
+  if [ -f "$HF" ] && ! grep -q "^$RESTATE_MARK" "$HF"; then
+    mv "$HF" "$HF.pre-mxtk"
+    echo "  existing $h hook kept as $h.pre-mxtk and chained first"
+  fi
+  emit_restate "$h" > "$HF"
+  chmod +x "$HF"
+}
+
+plain_all() {
+  plain_pre_commit
+  plain_pre_push
+  plain_note post-commit; plain_note post-rewrite
+  echo "  ✓ post-commit + post-rewrite revision-note hooks installed (Studio Pro History lists each commit's changed documents)"
+  plain_restate post-merge; plain_restate post-checkout
+  echo "  ✓ post-merge + post-checkout restatement-ledger hooks installed (a pull/checkout that changes the model resets the last-writer ledger)"
+}
+
+remotes_install() {
 for r in $(ts_remotes); do
   if ! has_notes && GIT_TERMINAL_PROMPT=0 git fetch -q "$r" refs/notes/mx_metadata:refs/notes/mx_metadata >/dev/null 2>&1; then
     echo "  ✓ $r: fetched its refs/notes/mx_metadata (non-forced; Studio Pro's notes, so ours merge onto them)"
@@ -351,3 +401,342 @@ for r in $(ts_remotes); do
   esac
 done
 echo "  Publish the History notes after pushing a branch:  \"\$PY\" bin/mx-metadata-note.py sync <remote>   (PY from resolve_py)"
+}
+
+# --- pre-commit framework (opt-in: MXTK_INSTALL_PRECOMMIT=1) -------------------------------------
+# .git/hooks/<type> is a toolkit wrapper (emit_wrapper), never pre-commit's generated file, because
+# git hands its input to the hook file and pre-commit does not pass all of it on (#857 review): it
+# reads pre-push's ref list itself and gives hooks only the first ref, and gives post-rewrite no
+# old/new list at all. The wrapper:
+#   * runs a team's own hook first (<type>.pre-mxtk, the name the plain hooks use) with git's input;
+#   * runs the plain toolkit hook (--run) when pre-commit or the branch's config is missing, or the
+#     config has no mxtk-managed block: never locked out, never silently unchecked (guard rule 7);
+#   * saves git's stdin to a file named in MXTK_HOOK_INPUT, which --run reads back, so the toolkit's
+#     pre-push and post-rewrite hooks see every ref and every rewritten commit;
+#   * hashes the unstaged model diff (.mpr, mprcontents/) before and after pre-commit runs:
+#     pre-commit sets unstaged changes aside in every hook stage, not only pre-commit, and never
+#     deletes its patch files (staged_files_only.py, 4.6). A difference is a loud ✗ with the
+#     restore command; pre-commit and pre-push are stopped, post-* only report (git is done).
+#     No refusal up front (maintainer decision): Studio Pro open during a stash is field-run.
+FW_TYPES="pre-commit pre-push post-commit post-rewrite post-merge post-checkout"
+CFG_MARK="# mxtk-managed begin v1"
+WRAP_MARK="# mxtk-precommit-wrapper v1"
+CFG="$(git rev-parse --show-toplevel)/.pre-commit-config.yaml"
+PC=(); PC_WHY=""
+
+is_pc_hook()   { [ -f "$1" ] && grep -q '^# File generated by pre-commit' "$1"; }  # pre-commit's own file: replaced on install
+is_wrapper()   { [ -f "$1" ] && grep -q "^$WRAP_MARK" "$1"; }
+is_mxtk_hook() { [ -f "$1" ] && grep -q '^# mxtk-' "$1"; }
+fw_active() { local t; for t in $FW_TYPES; do { is_wrapper "$HOOKS/$t" || is_pc_hook "$HOOKS/$t"; } && return 0; done; return 1; }
+
+# Sets PC to a runnable pre-commit command. MXTK_PRECOMMIT_BIN: a path to use, or "none" (the fixtures).
+pc_find() {
+  PC=(); PC_WHY="not found on PATH, in ~/.local/bin, pipx or uv"
+  case "${MXTK_PRECOMMIT_BIN:-}" in
+    none) PC_WHY="MXTK_PRECOMMIT_BIN=none"; return 1 ;;
+    '') ;;
+    *) if "$MXTK_PRECOMMIT_BIN" --version >/dev/null 2>&1; then PC=("$MXTK_PRECOMMIT_BIN"); return 0; fi
+       PC_WHY="MXTK_PRECOMMIT_BIN=$MXTK_PRECOMMIT_BIN does not run"; return 1 ;;
+  esac
+  local c d n py rec
+  if c="$(command -v pre-commit 2>/dev/null)" && "$c" --version >/dev/null 2>&1; then PC=("$c"); return 0; fi
+  # The pre-commit an earlier install recorded in the wrapper (a venv that is not on PATH here).
+  rec="$(sed -n 's/^# mxtk-pc: //p' "$HOOKS/pre-commit" 2>/dev/null | head -1)"
+  case "$rec" in
+    "bin "*) c="${rec#bin }"; if "$c" --version >/dev/null 2>&1; then PC=("$c"); return 0; fi ;;
+    "py "*)  py="${rec#py }"; if "$py" -m pre_commit --version >/dev/null 2>&1; then PC=("$py" -m pre_commit); return 0; fi ;;
+  esac
+  # pipx / uv / pip --user put it where PATH often does not look (Windows: %APPDATA%\Python\...\Scripts).
+  for d in "${HOME:-/nonexistent}/.local/bin" "$(pipx environment --value PIPX_BIN_DIR 2>/dev/null)" "$(uv tool dir --bin 2>/dev/null)"; do
+    for n in pre-commit pre-commit.exe; do
+      if [ -n "$d" ] && [ -x "$d/$n" ] && "$d/$n" --version >/dev/null 2>&1; then PC=("$d/$n"); return 0; fi
+    done
+  done
+  if py="$(resolve_py 2>/dev/null)" && "$py" -m pre_commit --version >/dev/null 2>&1; then PC=("$py" -m pre_commit); return 0; fi
+  return 1
+}
+
+# Pre-commit is opt-in and never downloaded or installed here.
+# Install it yourself (for example with pipx or uv), then set MXTK_INSTALL_PRECOMMIT=1.
+
+cfg_name() {
+  case "$1" in
+    pre-commit)               echo "mxtk model verification (model-stamp)" ;;
+    pre-push)                 echo "mxtk full build before push" ;;
+    post-commit|post-rewrite) echo "mxtk Studio Pro revision note" ;;
+    *)                        echo "mxtk restatement-ledger marker" ;;
+  esac
+}
+
+cfg_block() {  # $1 = the indent of the file's "- repo:" lines
+  local i="$1" e="bash $BIN_REL/install-project-hooks.sh --run" t
+  case "$BIN_REL" in *[[:space:]]*) e="bash '$BIN_REL/install-project-hooks.sh' --run" ;; esac
+  echo "$i$CFG_MARK — written by bin/install-project-hooks.sh (mxcli-project-toolkit); re-run it rather than editing"
+  echo "$i- repo: local"
+  echo "$i  hooks:"
+  for t in $FW_TYPES; do
+    echo "$i    - id: mxtk-$t"
+    echo "$i      name: $(cfg_name "$t")"
+    echo "$i      entry: $e $t"
+    echo "$i      language: system"
+    echo "$i      stages: [$t]"
+    echo "$i      always_run: true"
+    echo "$i      pass_filenames: false"
+    echo "$i      verbose: true"
+  done
+  echo "$i# mxtk-managed end"
+}
+
+cfg_full() {
+  echo "# pre-commit config (https://pre-commit.com). Add your own hooks outside the mxtk-managed block."
+  echo 'minimum_pre_commit_version: "3.2.0"'
+  echo "repos:"
+  cfg_block "  "
+}
+
+# Writes the config, or replaces the managed block in an existing one. Every result is checked
+# with pre-commit validate-config; a result that fails it is never written.
+cfg_merge() {
+  local new="$CFG.mxtk-new" ind
+  if [ ! -f "$CFG" ]; then
+    cfg_full > "$new"
+  else
+    awk '/^[[:space:]]*# mxtk-managed begin/{skip=1} !skip{print} /^[[:space:]]*# mxtk-managed end/{skip=0}' "$CFG" > "$new.base"
+    if ! grep -q '^repos:' "$new.base"; then
+      rm -f "$new.base"
+      echo "  ✗ $(basename "$CFG") has no top-level 'repos:' — not edited. Add this under its repos:, then re-run:"
+      cfg_block "  " | sed 's/^/      /'
+      return 1
+    fi
+    ind="$(sed -n 's/^\( *\)- repo:.*/[\1]/p' "$new.base" | head -1)"; ind="${ind#\[}"; ind="${ind%\]}"
+    [ -n "$(sed -n '/- repo:/p' "$new.base" | head -1)" ] || ind="  "
+    cfg_block "$ind" > "$new.block"
+    awk -v bf="$new.block" '
+      BEGIN { while ((getline l < bf) > 0) blk = blk l "\n" }
+      /^repos:/ { inrepos = 1; print; next }
+      inrepos && !done && /^[^[:space:]#-]/ { printf "%s", blk; done = 1; inrepos = 0 }
+      { print }
+      END { if (!done) printf "%s", blk }' "$new.base" > "$new"
+    rm -f "$new.base" "$new.block"
+    if cmp -s "$new" "$CFG"; then rm -f "$new"; return 0; fi
+  fi
+  if ! "${PC[@]}" validate-config "$new" >/dev/null 2>&1; then
+    rm -f "$new"
+    echo "  ✗ adding the mxtk-managed block would make $(basename "$CFG") invalid — not edited. Add this under its repos:, then re-run:"
+    cfg_block "  " | sed 's/^/      /'
+    return 1
+  fi
+  [ -f "$CFG" ] && _verb=updated || _verb=wrote
+  mv "$new" "$CFG"
+  echo "  ✓ $_verb $(basename "$CFG") (# mxtk-managed block) — commit it, so teammates' clones run the same hooks"
+}
+
+# The hook file git runs in pre-commit mode. $1 = hook type; PC_REC = "bin <path>" | "py <python>".
+emit_wrapper() {
+  local t="$1" stdin=0 chain
+  case "$t" in pre-push|post-rewrite) stdin=1 ;; esac
+  case "$t" in
+    pre-commit|pre-push) chain="|| exit 1" ;;   # a team's failing pre-commit/pre-push stops git, as in plain mode
+    *)                   chain="|| true" ;;     # post-* never fail the git operation
+  esac
+  cat <<WRAPEOF
+#!/usr/bin/env bash
+$WRAP_MARK ($t) — written by bin/install-project-hooks.sh (mxcli-project-toolkit). Re-run it to refresh.
+# mxtk-pc: $PC_REC
+# Runs the $t hooks through pre-commit (.pre-commit-config.yaml). Without pre-commit, without that
+# config on this branch, or without its mxtk-managed block, the toolkit's plain $t hook runs instead.
+here="\$(cd "\$(dirname "\$0")" && pwd)"
+top="\$(git rev-parse --show-toplevel)" || exit 1
+run="\$top/$BIN_REL/install-project-hooks.sh"
+cfg="\$top/.pre-commit-config.yaml"
+WRAPEOF
+  # pre-commit's own stash checkout sets this; it skips post-checkout the same way (pre-commit #1418).
+  [ "$t" = post-checkout ] && echo '[ -n "${_PRE_COMMIT_SKIP_POST_CHECKOUT:-}" ] && exit 0'
+  if [ "$stdin" = 1 ]; then cat <<WRAPEOF
+# git's input (one line per ref / rewritten commit), kept for the team hook, --run and pre-commit.
+tmp_in="\$(mktemp "\${TMPDIR:-/tmp}/mxtk-$t.XXXXXX")" || exit 1
+trap 'rm -f "\$tmp_in" "\${mark:-}"' EXIT
+cat > "\$tmp_in"; in="\$tmp_in"
+WRAPEOF
+  else echo 'in=/dev/null; trap '"'"'rm -f "${mark:-}"'"'"' EXIT'; fi
+  cat <<WRAPEOF
+[ -x "\$here/$t.pre-mxtk" ] && { "\$here/$t.pre-mxtk" "\$@" < "\$in" $chain; }
+plain() {
+  [ -f "\$run" ] || { echo "⚠ $BIN_REL/install-project-hooks.sh is missing — the toolkit's $t hook did not run (re-run the toolkit's sync-project.sh)" >&2; return 0; }
+  MXTK_HOOK_INPUT="\$in" MXTK_HOOK_INPUT_TYPE=$t bash "\$run" --run $t "\$@" < /dev/null
+}
+rec="\$(sed -n 's/^# mxtk-pc: //p' "\$0" | head -1)"; pc=()
+case "\$rec" in
+  "bin "*) [ -x "\${rec#bin }" ] && pc=("\${rec#bin }") ;;
+  "py "*)  [ -x "\${rec#py }" ] && pc=("\${rec#py }" -m pre_commit) ;;
+esac
+[ \${#pc[@]} -gt 0 ] || { c="\$(command -v pre-commit 2>/dev/null)" && pc=("\$c"); }
+[ "\${MXTK_PRECOMMIT_BIN:-}" = none ] && pc=()
+if [ \${#pc[@]} -eq 0 ]; then
+  echo "⚠ pre-commit not found — the toolkit's plain $t hook ran instead; your team's pre-commit hooks did not. Install pre-commit, or run ./bin/install-project-hooks.sh to go back to plain hooks." >&2
+  plain "\$@"; exit \$?
+fi
+if [ ! -f "\$cfg" ]; then
+  echo "⚠ no .pre-commit-config.yaml on this branch — the toolkit's plain $t hook ran instead" >&2
+  plain "\$@"; exit \$?
+fi
+if ! grep -q '^[[:space:]]*$CFG_MARK' "\$cfg"; then
+  echo "⚠ .pre-commit-config.yaml has no current mxtk-managed block — the toolkit's $t hook runs outside pre-commit (./bin/install-project-hooks.sh adds the block back)" >&2
+  plain "\$@" || exit \$?
+fi
+export MXTK_HOOK_INPUT="\$in" MXTK_HOOK_INPUT_TYPE=$t
+WRAPEOF
+  case "$t" in
+    pre-commit) stopped="commit stopped" ;;
+    pre-push)   stopped="push stopped" ;;
+    *)          stopped="the git $t step is done, but look before you continue" ;;
+  esac
+  cat <<WRAPEOF
+# pre-commit sets unstaged changes aside while the hooks run (every hook type, the model included)
+# and puts them back afterwards. If the unstaged model diff is not the same afterwards, say so loudly.
+mhash() { git diff --binary --no-ext-diff -- ':(glob)**/*.mpr' ':(glob)**/mprcontents/**' 2>/dev/null | git hash-object --stdin; }
+before="\$(mhash)"
+mark="\$(mktemp "\${TMPDIR:-/tmp}/mxtk-mark.XXXXXX")"
+"\${pc[@]}" hook-impl --config=.pre-commit-config.yaml --hook-type=$t --hook-dir "\$here" -- "\$@" < "\$in"; rc=\$?
+[ "\$(mhash)" = "\$before" ] && exit \$rc
+pd="\${PRE_COMMIT_HOME:-\${XDG_CACHE_HOME:-\$HOME/.cache}/pre-commit}"
+patch="\$(find "\$pd" -maxdepth 1 -name 'patch*' -newer "\$mark" 2>/dev/null | sort | tail -1)"
+{
+  echo ""
+  echo "✗ $stopped: your unstaged model changes (.mpr / mprcontents/) are not the same as before the $t hooks ran."
+  echo "  pre-commit set them aside while the hooks ran and did not put them back exactly (or the model was saved meanwhile)."
+  if [ -n "\$patch" ]; then
+    echo "  Your unstaged changes, as pre-commit saved them:  \$patch"
+    echo "  Close the app in Studio Pro, then restore them:   git apply \"\$patch\""
+  else
+    echo "  No pre-commit stash patch from this run was found under \$pd — check 'git diff' before doing anything else."
+  fi
+  echo "  Then open the app in Studio Pro and check the model before you commit, push or switch branches again."
+} >&2
+exit 1
+WRAPEOF
+}
+
+fw_install() {
+  cfg_merge || return 1
+  if [ "${#PC[@]}" -gt 1 ]; then PC_REC="py ${PC[0]}"; else PC_REC="bin ${PC[0]}"; fi
+  local t f
+  for t in $FW_TYPES; do
+    f="$HOOKS/$t"
+    if is_pc_hook "$f"; then
+      rm -f "$f"
+      if [ -f "$f.legacy" ] && [ ! -e "$f.pre-mxtk" ]; then mv "$f.legacy" "$f.pre-mxtk"; fi
+    elif is_mxtk_hook "$f"; then
+      rm -f "$f"
+    elif [ -f "$f" ]; then
+      mv "$f" "$f.pre-mxtk"
+      echo "  existing $t hook kept as $t.pre-mxtk; it still runs first, with git's own input"
+    fi
+    emit_wrapper "$t" > "$f"
+    chmod +x "$f"
+  done
+  echo "  ✓ git hooks run through pre-commit (${PC[*]}): model verification, pre-push full build, revision notes, restatement-ledger marker"
+}
+
+fw_undo() {
+  local t f
+  for t in $FW_TYPES; do
+    f="$HOOKS/$t"
+    if is_wrapper "$f" || is_pc_hook "$f"; then
+      rm -f "$f"
+      if [ -f "$f.legacy" ] && [ ! -e "$f.pre-mxtk" ]; then mv "$f.legacy" "$f.pre-mxtk"; fi
+    fi
+  done
+}
+
+fw_check() {
+  rc=0
+  local t f
+  for t in $FW_TYPES; do
+    f="$HOOKS/$t"
+    if is_wrapper "$f"; then echo "  ✓ $t runs through pre-commit"
+    else echo "  ✗ $t hook is not the toolkit's pre-commit wrapper — run ./bin/install-project-hooks.sh"; rc=1; fi
+  done
+  if grep -q "^[[:space:]]*$CFG_MARK" "$CFG" 2>/dev/null; then echo "  ✓ $(basename "$CFG") has the current mxtk-managed block"
+  else echo "  ✗ $(basename "$CFG") has no current mxtk-managed block — run ./bin/install-project-hooks.sh"; rc=1; fi
+  if ! pc_find; then
+    echo "  ✗ the hooks use pre-commit, but pre-commit is missing ($PC_WHY) — run ./bin/install-project-hooks.sh to go back to plain hooks"; rc=1
+  fi
+  return $rc
+}
+
+# git's stdin for hook $1, as the wrapper saved it. Fails when there is none (pre-commit run by hand).
+hook_input() {
+  [ -n "${MXTK_HOOK_INPUT:-}" ] && [ "${MXTK_HOOK_INPUT_TYPE:-}" = "$1" ] && [ -f "$MXTK_HOOK_INPUT" ] || return 1
+  cat "$MXTK_HOOK_INPUT"
+}
+
+# A hook body, run by the wrapper (git's hook arguments after the type) or by a pre-commit entry
+# (no arguments: they come from pre-commit's PRE_COMMIT_* variables). $0 of the body is
+# /dev/null/<type>, so it chains no .pre-mxtk: the wrapper has already run the team's own hook.
+run_hook() {
+  local t="${1:-}" body input="" z=0000000000000000000000000000000000000000
+  shift || true
+  case "$t" in
+    pre-commit)    body="$(emit_pre_commit)"; set -- ;;
+    pre-push)      body="$(emit_pre_push)"
+                   if ! input="$(hook_input pre-push)"; then
+                     echo "⚠ pre-push: git's list of pushed refs did not reach this hook (pre-commit run outside the git hook?) — checking the unpushed commits of every local branch instead" >&2
+                     input="$(git for-each-ref --format="%(refname) %(objectname) %(refname) $z" refs/heads)"
+                   fi
+                   [ $# -gt 0 ] || set -- "${PRE_COMMIT_REMOTE_NAME:-}" "${PRE_COMMIT_REMOTE_URL:-}" ;;
+    post-commit)   body="$(emit_note post-commit)"; set -- ;;
+    post-rewrite)  body="$(emit_note post-rewrite)"
+                   if ! input="$(hook_input post-rewrite)"; then
+                     echo "⚠ post-rewrite: git's list of rewritten commits did not reach this hook — noting HEAD only" >&2
+                     input="x $(git rev-parse HEAD)"
+                   fi
+                   [ $# -gt 0 ] || set -- "${PRE_COMMIT_REWRITE_COMMAND:-amend}" ;;
+    post-merge)    body="$(emit_restate post-merge)"; [ $# -gt 0 ] || set -- "${PRE_COMMIT_IS_SQUASH_MERGE:-0}" ;;
+    post-checkout) body="$(emit_restate post-checkout)"
+                   [ $# -gt 0 ] || set -- "${PRE_COMMIT_FROM_REF:-}" "${PRE_COMMIT_TO_REF:-}" "${PRE_COMMIT_CHECKOUT_TYPE:-1}" ;;
+    *) echo "install-project-hooks.sh --run: unknown hook type '$t'" >&2; return 2 ;;
+  esac
+  printf '%s\n' "$input" | bash -c "$body" "/dev/null/$t" "$@"
+}
+
+# --- main ---------------------------------------------------------------------------------------
+case "${1:-}" in
+  --run)          shift; run_hook "$@"; exit $? ;;
+  --print-config) cfg_full; exit 0 ;;
+esac
+
+hookspath_refuse
+
+if [ "${1:-}" = "--check" ]; then
+  rc_all=0
+  if fw_active; then
+    fw_check || rc_all=1
+  else
+    plain_check || rc_all=1
+  fi
+  remotes_check || rc_all=1
+  exit $rc_all
+fi
+
+mkdir -p "$HOOKS"
+# MXTK_INSTALL_PRECOMMIT: 1 = switch to pre-commit, 0 = back to plain hooks, unset = keep the mode.
+if fw_active && [ "${MXTK_INSTALL_PRECOMMIT:-}" = 0 ]; then
+  fw_undo; plain_all
+  echo "  – MXTK_INSTALL_PRECOMMIT=0: back to plain git hooks. $(basename "$CFG") is kept — it may hold your team's hooks."
+elif fw_active || [ "${MXTK_INSTALL_PRECOMMIT:-}" = 1 ]; then
+  if ! pc_find; then
+    if fw_active; then
+      fw_undo; plain_all
+      echo "  – pre-commit is missing ($PC_WHY); plain git hooks restored. Install pre-commit and re-run with MXTK_INSTALL_PRECOMMIT=1 to switch back."
+    else
+      plain_all
+      echo "  – MXTK_INSTALL_PRECOMMIT=1, but pre-commit is not available here ($PC_WHY); plain git hooks kept. Install it yourself (pipx or uv) and re-run."
+    fi
+  else
+    fw_install || { echo "  plain git hooks written instead"; fw_undo; plain_all; }
+  fi
+else
+  plain_all
+fi
+remotes_install

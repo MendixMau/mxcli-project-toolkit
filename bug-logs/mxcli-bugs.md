@@ -434,6 +434,8 @@ Find the correct mxunit by running `git diff --name-only` and reading each chang
 
 ## BUG-18: `visible: [expr]` on CONTAINER inside datagrid customContent column corrupts MPR
 
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** STILL OPEN for 18b. The datagrid `customContent` shape passes (`describe` keeps `Visible: $currentObject/Active = true`, `mx check` 0 errors). A parameterless snippet that uses `$currentObject` in `Visible` still passes `mxcli check` and exec and fails `mx check` CE0117 at the container; same on v0.34.0. Workaround: give the snippet a parameter, or put the condition on a widget inside a dataview/list. Grade with `mx check`.
+
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for the entry's shape: a datagrid `customContent` column with `container cV (visible: [Active = true])` keeps `Visible: $currentObject/Active = true` in `describe`, `mx check` 0 errors. Remaining gap: the BUG-18b variant (a snippet with no parameters that uses `$currentObject`) now fails as an ordinary `CE0117 Error(s) in expression` from `mx check`, not as a `StorageLoadException`, and `mxcli check` does not flag it, so grade with `mx check`. `alter page SET (Editable: [Name = ''])` on a plain textbox persisted, `mx check` 0 errors. Studio Pro's loader was not available; `mx check` is the only authority used.
 
 > **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: at rungs 1–4: same probe as BUG-16, `mx check` 0 errors; the stored `ConditionalVisibilitySettings` carries the expression. Studio Pro's loader was not retested, so preflight STOP #1 stays. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
@@ -528,7 +530,6 @@ Old error text: `System.InvalidCastException: Unable to cast object of type`
 
 **RESOLVED (FIXED in ≤v0.20.0; guest access newly scriptable in v0.19.0) — retested and archived 2026-08-31, see [archive-resolved-2026-08-31.md](archive-resolved-2026-08-31.md) and [mxlabs-v0.20.0-retest-2026-08-31.md](mxlabs-v0.20.0-retest-2026-08-31.md).**
 **Independently re-confirmed 2026-09-01 by a second retest, different method** — 18 executions via `tests/retests/retest-bug22-settings-writes.sh` (re-runnable), values round-tripped, full deploy build clean; preflight STOP rule 2 retired for ≥ v0.20.0 (old binaries keep it). That retest's full text is preserved in the archive alongside this entry's.
-
 
 ## BUG-23: `ContentParams` with an explicit `$currentObject/` prefix resolves as a literal (broken) attribute path → CE1613
 
@@ -1172,19 +1173,9 @@ Engalar `26f2866`, whose grammar/lexer never wired up these three token types (o
 
 ## BUG-37: COMBOBOX in association mode rejected by mxcli despite Studio Pro requiring it
 
-> **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for the build: `combobox cbItem (Attribute: Mod.Assoc, DataSource: database Mod.Ent, CaptionAttribute: Name)` execs, `describe` keeps `Attribute`, `mx check` 0 errors. Remaining gap: `mxcli check` emits a spurious warning MDL-WIDGET56 (`attributeAssociation required and not set (CE0642)`) on that form although the build is clean; trust `mx check`.
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md). v0.33.1 still warns MDL-WIDGET56; v0.35 requires `Association:` and refuses `Attribute:` (MDL-WIDGET57).**
 
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: a combobox in association mode (`attribute: Assoc` + `datasource:`) builds at 0 errors; the enumeration-mode spelling on an association is refused with guidance. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-**Status: ENGALAR-ONLY 2026-08-03** — RnD `504aec67` already fixed this (commit `240e7d2c`:
-reads the association ref from `Association:`/`attribute:`, adds an `MDL-WIDGET16`
-incomplete-binding check). Engalar `26f2866` has older, divergent combobox work that
-regresses it. Report to Engalar directly with a pointer to RnD's `240e7d2c` as the reference
-fix.
-**Reproducible:** Reported only
-**Discovered:** a WMS conversion project, `CLAUDE.md:155`
-
-Rejected with internal tag `MDL-WIDGET01`, for a configuration Studio Pro itself requires.
+Codes: CE0642, MDL-WIDGET01, MDL-WIDGET56.
 
 ## BUG-38: `DatagridDropdownFilter` in association/ref mode uncreatable via MDL
 
@@ -1994,11 +1985,7 @@ strip quotes the same way page param resolution already does).
 
 ## BUG-68: Snippet datagrid columns/sort bars cannot reference system (`autocreateddate`) or generalized (inherited) attributes — resolves fine in a PAGE datagrid, fails under native mxbuild in a SNIPPET datagrid
 
-> **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED: a snippet datagrid with an `AutoCreatedDate` column and inherited attributes (child extends base) execs, `docker check` 0 errors. (not retested: sort bars.)
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: a snippet DG2 column on a system attribute builds at 0 errors. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-**NOT REPRODUCED (mxcli v0.21.0) — retested and archived 2026-09-14, see [archive-resolved-2026-09-14.md](archive-resolved-2026-09-14.md) and [mxlabs-v0.21.0-retest-2026-09-14.md](mxlabs-v0.21.0-retest-2026-09-14.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
 ## BUG-69: `ALTER ENTITY ... DROP ATTRIBUTE "RefID";` silently no-ops — prints a success line but the attribute is never actually removed, specific to the attribute name "RefID"
 
@@ -2256,6 +2243,8 @@ Codes: CE0117. Old error text: `CE0117 "Error(s) in expression."`
 
 ## BUG-76: `DECISION` activities in a native `WORKFLOW` are unconditionally storage-corrupted — mxcli writes the outcome label as a raw string into a field that must be a real `EnumerationValueIdentifier`, on every DECISION regardless of the underlying expression's type
 
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** The default path is fixed (string-labelled decision refused, MDL-WF03; qualified enumeration and Boolean decisions create, `mx check` 0 errors). Still holds: `exec --no-check` writes an unloadable project (`mx check` StorageLoadException), same on v0.34.0. Workaround: never skip `check`; use qualified outcomes.
+
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED on the default path only: a string-labelled decision outcome is refused at `check` (MDL-WF03/MDL-WF06); a qualified-enumeration decision and a Boolean decision create the workflow, `docker check` 0 errors, and `describe` reads them back. Still holds: `exec --no-check` bypasses the guard and still writes an unloadable project (`StorageLoadException`, `docker check` exit 1). Keep the STOP rule for any path that skips `check`; use qualified outcomes otherwise.
 
 > **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: in the qualified spelling. A bare outcome is refused at `check`: `decision outcome 'Draft' is not fully qualified — Mendix cannot load a project whose EnumerationValueConditionOutcome.Value is not Module.Enumeration.Value` [MDL-WF03]; a missing empty outcome too [MDL-WF06]. Outcomes `'Shop.OrderStatus.Draft'`, `'Shop.OrderStatus.Closed'`, `''`: `mx check` 0 errors, `describe` reads them back; a Boolean decision builds too. Restart safety is BUG-141, not testable here. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
@@ -2456,11 +2445,7 @@ reference-set association to a scalar in a bracket-predicate retrieve, not an ID
 
 ## BUG-82: neither `create or modify entity` (full redeclare) nor `ALTER ENTITY MODIFY ATTRIBUTE` can clear an existing "not null error" validation rule — silent no-op with a misleading success message
 
-> **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED: redeclaring the attribute in `create or modify entity` without `not null error` clears the rule (`describe` shows `Name: String(50)`), and `MODIFY ATTRIBUTE` with the same type reports `Unchanged attribute`. The spelling suggested in this entry, `modify attribute X nullable`, is not valid (the error lists the expected forms); the redeclare is the removal route.
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: the not-null rule clears; `describe` shows no rule, 0 errors. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-**RESOLVED (FIXED in ≤v0.20.0 — the working removal spelling is `MODIFY ATTRIBUTE … NULLABLE`; redeclare-without-constraint now deliberately preserves) — retested and archived 2026-08-31, see [archive-resolved-2026-08-31.md](archive-resolved-2026-08-31.md) and [mxlabs-v0.20.0-retest-2026-08-31.md](mxlabs-v0.20.0-retest-2026-08-31.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
 ## BUG-83: reverse cross-module association traversal is silently mis-qualified — the target entity is inserted regardless of direction, leaving a dangling four-step path
 
@@ -2565,6 +2550,8 @@ in the Studio Pro GUI.
 
 ## BUG-89: v0.17.0 writes a DropdownFilter in attribute mode when association mode was asked for — silently, with a green build, producing a filter that does not filter
 
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** Association mode is fixed and the cosmetic residue is gone: `dropdownfilter (Association: Prod_Cat, DataSource: database from Cat, CaptionAttribute: Name)` stores `IndirectEntityRef` and a caption reference, `describe` prints `Association: Prod_Cat`, the describe-to-exec round trip builds at 0 errors; the wrong spelling `Attribute: Prod_Cat` is refused (MDL-WIDGET57). (not retested: runtime filtering, which needs a browser client.) Write `Association:`.
+
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** CHANGED. The wrong-mode write is gone: a `dropdownfilter` in association mode written by `create page` stores `IndirectEntityRef`, `baseType` and `refCaption`, and `docker check` reports 0 errors. Cosmetic residue: `describe` still prints `dropdownfilter fltCat (Attribute: Prod_Cat, ...)` for an association, so a describe round-trip does not show the mode. Write association mode with the `Association:` key. Runtime filtering was not exercised.
 
 **Severity:** High on v0.17.0 — silent wrong-mode write, no error, clean build
@@ -2613,6 +2600,8 @@ Codes: CE0495. Old error text: `[error] [CE0495] "Duplicate name 'btnStartSignin
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
 ## BUG-94: `hasRole('Module.Role')` is not a valid Mendix expression-language function — MDL has no syntax to set a widget's module-role-scoped `Visible` condition
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** STILL OPEN for the expression form. `set (Visible: roles (Mod.R))` persists, `mx check` 0 errors. `set Visible = [hasRole('Mod.R')]` still passes `mxcli check` and exec and fails `mx check` CE0117, and `roles (...)` applied after it leaves both Visible entries and the CE0117 (same on v0.34.0). Workaround: use `Visible: roles (...)` and never `hasRole()`; replace the widget to clear a bad one.
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for the role form: `SET (Visible: roles (Mod.Role)) ON widget` persists, `mx check` 0 errors. Still holds: `SET Visible = [hasRole('Mod.Role')]` is accepted by `mxcli check`/exec and fails `mx check` with CE0117, and applying `roles (...)` after a `hasRole` expression leaves both in `describe` and the CE0117 remains until the widget is replaced. Workaround now: `Visible: roles (...)`; never `hasRole()`.
 
@@ -2822,11 +2811,7 @@ before trusting any session that used this construct.
 
 ## BUG-98: `calculated by` on an attribute is silently dropped at write time — the attribute is stored as a plain stored value, BSON-verified
 
-> **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED statically: `alter entity add attribute Lbl: String(50) calculated by Mod.CalcLbl` shows `calculated by Mod.CalcLbl` in `describe`, `docker check` 0 errors. (not retested: the runtime value.)
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: statically: `describe` shows `calculated by Shop.L98_Calc`, `show callers` lists the entity, 0 errors. The runtime value was not retested. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-**RESOLVED (≤v0.21.0) — retested and archived 2026-09-14, see [archive-resolved-2026-09-14.md](archive-resolved-2026-09-14.md) and [mxlabs-v0.21.0-retest-2026-09-14.md](mxlabs-v0.21.0-retest-2026-09-14.md).**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
 ---
 
@@ -2883,6 +2868,8 @@ real array-binding defect; nothing populated = the activity never ran (cause 1).
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
 ## BUG-102: `ALTER PAGE … SET DataSource = … ON widget` silently no-ops on a native DataGrid — reports success, passes the mxbuild gate, XPath never changes
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** CHANGED, not fixed for the native grid. On a Data Grid 2, `set (DataSource: database ... where ...)` is refused ("not supported by set ... use replace"); `replace dgX with {datagrid ... where [Name != '']}` works, `mx check` 0 errors. (not retested: the native `Forms$DataGrid` shape: `legacydatagrid` is still "not yet implemented" on v0.35.0.) Workaround: use `replace` carrying the new `where`.
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** CHANGED. The silent no-op is gone: `alter page ... SET (DataSource: database from Mod.Ent where [Name != '']) ON dgX` on a Data Grid 2 is now refused ("setting a database datasource on dgX is not supported by set ... use replace"). Workaround: `alter page ... replace <widget> with { ... }` carrying the new `where`; it works and `describe` shows it. A legacy `Forms$DataGrid` cannot be constructed on this version, so the original native-grid shape was not retested.
 
@@ -2950,6 +2937,8 @@ discipline.
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
 ## BUG-104: quoting a microflow parameter as `"$Name"` silently keeps the `$` in the parameter name — CE1613 at mxbuild while `check --references` passes
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** CHANGED, not fixed. A body that reads a quoted `"$Stub"` parameter is refused at `check` (MDL098); with the parameter unused, `check` passes, `describe` shows `$$Stub` and `mx check` 0 errors, so the `$` is still stored in the name. Same on v0.34.0. Workaround: never quote a `$`-prefixed name; write the plain parameter name.
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** CHANGED. A microflow body that reads `$Stub` is now refused at `check` (MDL098: reads `$Stub` which nothing defines). With the parameter unused, `check` passes and `describe` shows `$$Stub`, so the quoted-`$` parameter name itself is still stored with the `$` and not refused. Workaround stands: never wrap a `$`-prefixed name in quotes; write the plain parameter name.
 
@@ -3036,6 +3025,8 @@ Codes: CE0495, CE6680, CE0105, CE6681. Old error text: `[error] [CE0495] "Duplic
 ---
 
 ## BUG-110: `DESCRIBE WORKFLOW` emits MDL it cannot re-parse when a targeting XPath contains quotes
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** The re-parse defect is fixed: `describe workflow` with a quoted targeting XPath re-execs, `mx check` 0 errors. (not retested: annotation emit; `annotation` in a workflow body is refused with MDL-WF04 and no workflow with annotations is available to describe.)
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for the re-parse defect: `describe workflow` with a targeting XPath `[System.UserRoles = '[%UserRole_User%]']` re-checks, `mx check` 0 errors. (not retested: annotation emit, MDL-WF04.)
 
@@ -3177,6 +3168,8 @@ Codes: CE1613, MDL044, CE0117, CE0402. Old error text: `CE1613 "The selected att
 ---
 
 ## BUG-115: the file-upload widget cannot be authored in MDL at all, and a page carrying one is permanently non-round-trippable
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** `filemanager` is fixed: `filemanager (Label, Type: Upload, MaxFileSize, AllowedExtensions)` in a dataview on a FileDocument entity execs, round-trips, `mx check` 0 errors. STILL OPEN: the pluggable FileUploader spelling is refused (MDL-WIDGET25, no definition for `com.mendix.widget.web.fileuploader.FileUploader`; no .mpk found), same on v0.34.0. Workaround: use the built-in `filemanager` route.
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for `filemanager`: a `filemanager fm1 (Label, Type: Upload, MaxFileSize, AllowedExtensions)` in a dataview on a FileDocument entity checks and execs, `describe` round-trips and re-checks, `mx check` 0 errors. (not retested: the pluggable FileUploader spelling.)
 
@@ -3476,6 +3469,8 @@ path, so an allowlist built around it will not help; only `model.api.mendix.com`
 working copies) is additionally needed, and only for SDK-driven model edits.
 
 ## BUG-117: Widget-property writer silently drops any unsupported property name, on any widget type, with no MDL-WIDGET07 warning
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** The general case is fixed: listview `Pagination`/`PagingPosition` is MDL-WIDGET52; gallery and combobox `bogusProp` is MDL-WIDGET01; textbox and staticimage `bogusProp` is MDL-WIDGET52; gallery `ShowPagingButtons: 'auto'` is now refused (MDL-WIDGET10) instead of silently dropped. (not retested: the entry's own field instances, image `imageIcon`, text box `ReadOnlyStyle: Text`, combobox `clearable: false`, the camelCase `showPagingButtons: 'auto'` (CE0463) and the image-without-icon case (MDL-WIDGET22); only invented property names were run.) Workaround stands: read the value back from the unit after writing any of those.
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** CHANGED. The general case is fixed: a listview `Pagination`/`PagingPosition` is an MDL-WIDGET52 error and a gallery `bogusProp` is MDL-WIDGET01. A narrow silent drop remains: gallery `ShowPagingButtons: 'auto'` passes `check` and exec, and `bson dump` stores only `always`. For that property the workaround below still applies (hide the footer from the theme, read the value back from the unit). The image, text box and combobox instances were not retested.
 
@@ -3974,6 +3969,8 @@ checker is simply not consulting it -- and add `dateFormat` / `customDateFormat`
 
 ## BUG-121: `PARALLEL SPLIT` paths are written without their terminator node, so none of them ever opens a task (2026-09-04)
 
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** FIXED for the 2-path split: `bson dump` shows 2 `Workflows$EndOfParallelSplitPathActivity`, `mx check` 0 errors, and both user tasks `one` and `two` reach `InProgress` at runtime (v0.34.0 and v0.35.0). (not retested: a split with more paths, a nested split, and completing the tasks through the join, which needs a client.)
+
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED, verified statically only: a workflow with a 2-path parallel split dumps two `Workflows$EndOfParallelSplitPathActivity` nodes (`bson dump --type workflow`) and `mx check` reports 0 errors. No live workflow run was performed, so runtime behaviour stays as the entry states it.
 
 > **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: statically: the unit holds 4 `EndOfParallelSplitPath` markers. A live run was not possible. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
@@ -4132,44 +4129,9 @@ Codes: MDL-WIDGET16. Old error text: `Error: failed to set: failed to set PageSi
 
 ## BUG-126: `ALTER PAGE … SET Label` reports success and discards the value
 
-> **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED on a textbox: `alter page ... set (Label: 'New Label') on tbName` shows the new label in `describe`. (not retested: the combobox label, which was the field case.)
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: `set Label` persists (`Label: 'Order name'` read back). On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-> **CONFIRMED STILL OPEN on v0.21.0 — verified 2026-09-14: `ALTER PAGE { SET Label = 'New Label' ON widget; }` still prints `Altered page`, and `DESCRIBE PAGE` immediately afterward shows the old Label unchanged.** See [mxlabs-v0.21.0-retest-2026-09-14.md](mxlabs-v0.21.0-retest-2026-09-14.md).
-
-**Found:** 2026-09-07, script `88c`, mxcli against Mendix 11.13.0.
-
-`88c` added a required-field marker to one combobox label. mxcli printed `Altered page
-Approval.Approval_StationTask`, `mxbuild` returned 0 errors, the commit went in — and the
-rendered page still showed the old label. `DESCRIBE PAGE` confirmed the model was unchanged.
-
-Probed on a throwaway copy of the `.mpr`, same page, same session:
-
-```
-set Label   = '…' on cb100Ind     (combobox)  → "Altered page", model unchanged
-set Label   = '…' on tb010Phase   (textbox)   → "Altered page", model unchanged
-set Class   = 'probe-class' on cb100Ind       → applied correctly
-set Caption = '…' on cb100Ind                 → Error: failed to set Caption on cb100Ind:
-                                                widget has no Caption property
-```
-
-The `Caption` result is what makes this a bug rather than an unsupported property: the setter
-**does** resolve the widget and **does** know its property list — it rejects `Caption` by name.
-It accepts `Label`, reports success, and drops it on the floor.
-
-This is worse than BUG-122, which at least fails loudly. Here every gate in the pipeline passes:
-`mxcli check --references` passes, exec prints success, `mxbuild` returns 0 errors, and the only
-way to find out is to open the page in a browser and read it. A script whose whole purpose is a
-label change is silently inert, and a UI review that trusts the exec output will not look.
-
-**Workaround:** `replace <widget> with { <the widget re-declared with the new label> }`, which
-applies correctly. Re-declare every property from `DESCRIBE PAGE` verbatim so the replace cannot
-quietly drop one.
-
-**Related:** BUG-122 (`SET PageSize` rejected on a widget `CREATE` accepts). Same underlying
-theme — the `ALTER PAGE` property surface disagrees with the `CREATE` one — but the failure mode
-is the opposite and much more dangerous.
+Old error text: `Error: failed to set Caption on cb100Ind: widget has no Caption property`
 
 ---
 
@@ -4209,6 +4171,8 @@ BUG-110's two emitter defects (#1006, #1007).
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
 
 ## BUG-128: `CREATE MODULE ROLE` is not idempotent, and the abort silently discards every statement after it
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** CHANGED, not fixed. Plain `create module role` on a re-run errors (`module role already exists`, exit 1, later statements rolled back) and so does plain `create association`; `create or modify module role` and `create or modify association` report `Unchanged ...` and the script continues. Same on v0.34.0. Workaround: use `create or modify` for both.
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** CHANGED. Plain `create module role Mod.Role;` is still not idempotent: the second run prints `Error: module role already exists`, exits 1, and the entity statement after it is not created (the script is rolled back). The working form now exists: `create or modify module role Mod.Role;` prints `Unchanged module role` and the later statements run. Workaround: use `create or modify module role`. Not retested: whether `create association` is idempotent.
 
@@ -4363,6 +4327,8 @@ name the module so the finding is actionable upstream.
 
 ## BUG-133: MDL cannot author a microflow that applies entity access, so no MDL-authored flow can call one that does (CE0114) — and a marketplace module's own `_USE_ME` startup flow is unreachable
 
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** The authoring half is fixed: `@applyentityaccess` shows in `describe`; applying-to-applying builds; a non-applying caller of an applying flow is refused by MDL-SEC22 at `check` (and fails `mx check` CE0114 if exec'd; `exec` does not refuse it). (not retested: the literal marketplace `_USE_ME` startup flow, the module being absent; a marketplace applying flow was used as a proxy.)
+
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for the authoring half: `@applyentityaccess` before `create microflow` shows in `describe`; an applying caller of an applying callee builds clean; a non-applying caller of an applying flow is refused by MDL-SEC22 at `check` (CE0114 only from `mx check` on that deliberate case). Not retested: the marketplace module's `_USE_ME` startup flow (the module was absent), so that half of the title is unverified.
 
 > **Upstream status 2026-10-30 (from the mxcli changelog/source; not yet retested):** AUTHORABLE: `@applyentityaccess` exists; v0.27.0 adds MDL-SEC22 (mendixlabs/mxcli#1500) and v0.29.0 fixes CE0114 in `mxcli test --local` (ako/mxcli#1654). Retest the marketplace `_USE_ME` path, then rewrite or archive.
@@ -4412,6 +4378,8 @@ callee's flag is readable in the model.
 ---
 
 ## BUG-141: workflow condition outcomes are written without a `PersistentId` — every instance paused after a decision turns `Incompatible` on the next deploy, even one that changes nothing
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** STILL PARTLY UNTESTED. v0.35.0: `bson dump` shows all 4 Boolean condition outcomes with a `PersistentId`, `mx check` 0 errors; an instance past a decision/call-microflow stays `InProgress` after an entity change plus `run restart`, no `incompatible` log line (runtime log also clean on v0.34.0). (not retested on v0.35.0: enumeration outcomes, checked on v0.34.0 only (3 of 3 with a `PersistentId`); void outcomes, run on neither; a paused instance turning `Incompatible`, not reproduced.) Workaround stands until those are covered: treat a workflow with paused instances across a deploy as at risk.
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED, verified statically only: `bson dump` of a workflow with a call-microflow (true/false) and decision outcomes shows all 4 `Workflows$BooleanConditionOutcome` carrying a `PersistentId`, `mx check` 0 errors. Not exercised: redeploy with a paused instance (the `Incompatible` runtime behaviour) and enumeration outcomes.
 
@@ -4710,22 +4678,7 @@ grid 2 for the StyleGallery.
 
 ## BUG-151: `rest call … body $Var` sends the literal text `$Var`, not the variable's value
 
-> **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED statically: `call rest service post ... Body: $Body` describes as `Body: template {1} with ({1} = $Body)`, the BSON template has Text `{1}` and Expression `$Body`, `mx check` 0 errors. (not retested: the runtime payload.)
-
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: statically: stored as `Body: template '{1}' with ({1} = $Body)`. The runtime was not retested. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
-
-> **Upstream status 2026-10-30 (from the mxcli changelog/source; not yet retested):** FIXED in v0.29.0 source (ako/mxcli#1444, mendixlabs/mxcli#1546: an expression body or URL is sent as its value, template `{1}`), not named in the changelog. Retest, then archive.
-
-**Severity:** High. The payload is wrong and nothing says so: `check`, exec and mxbuild are green.
-**mxcli:** v0.24.0 · **Mendix:** 11.13.0 · **Not filed upstream.**
-**Discovered:** 2026-09-26, a card-disbursement requirements-driven build, on an outbound
-integration.
-**Reproducible:** yes. On a scratch copy, a BSON read of the `RestCallAction` body template after
-each form, plus `DESCRIBE`.
-
-The bare-expression body form writes a StringTemplate whose text is `$Var` and whose parameter
-list is empty. The endpoint therefore receives the characters `$Var`.
-`body '{1}' with ({1} = $Var)` round-trips correctly. **Write the template form only.**
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
 ---
 
@@ -4794,28 +4747,10 @@ With `--json`, the array goes to stdout and the alpha banner to stderr, so parse
 
 ## BUG-154: MDL surface gaps on v0.24.0 — missing `if exists` forms, and spellings the syntax reference does not state
 
-> **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED for the drop rows: `drop enumeration | snippet | import mapping | microflow | page | entity | association | workflow if exists` all report `skipped (if exists)`, and `max($a, $b, $c)` passes `check`. Not retested, so those rows stay as written: `DataSource: MICROFLOW Mod.DS_Name()`, the backslash literal, the variable first assigned in a `while` loop, and the `Url` row.
+**RESOLVED (FIXED on v0.34.0 and v0.35.0; older versions: see the archive banner) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
-> **Fixed in v0.32.0-374 (retest 2026-11-20, Mendix 11.8.0)**: `if exists` works for microflow, page, entity and association drops. On an older mxcli the entry below still applies. Record: [mxcli-v0.32.0-retest-2026-11-20.md](mxcli-v0.32.0-retest-2026-11-20.md).
+Old error text: `Provide 2 argument(s) for max()`, `variable is not declared`
 
-> **Upstream status 2026-10-30 (from the mxcli changelog/source; not yet retested):** PARTLY FIXED / CHANGED: `if exists` on every document-level `drop` since v0.25.0 (commit `78a35a63`, #531); v0.25.0 also changed datasource arguments to named form and, under `mdl 1`, stores a backslash as typed (ako/mxcli#810). Retest the drop rows and update the spellings.
-
-**mxcli:** v0.24.0 · **Mendix:** 11.13.0 · **Not filed upstream.**
-**Discovered:** 2026-09-25 to 2026-09-26, a card-disbursement requirements-driven build.
-**Reproducible:** yes. Each row is a `check` or exec result.
-
-| Written | What happens | Use |
-|---|---|---|
-| `drop enumeration if exists X` | Parse error. (`drop user role if exists` and `drop demo user if exists` do exist.) | Put the drop in a one-shot script. |
-| `drop snippet if exists X` | Parse error. `drop snippet X` works. There is no rename, and CONV005 wants the `SNIPPET_` prefix. | Create the new name, then drop the old one in a one-shot script. |
-| `drop import mapping X` when X is missing | Error; the script stops. There is no `if exists`. | Never drop a mapping that has callers (BUG-152 item 6). |
-| `DataSource: MICROFLOW Mod.DS_Name()` | Parse error at `(`. | `DataSource: MICROFLOW Mod.DS_Name` |
-| `max(a, b, c)` | "Provide 2 argument(s) for max()" | `max(max(a, b), c)` |
-| A backslash in a `'…'` literal | Escapes are processed: `\\` → `\`, `\n` → newline, `\t` → tab. | Spell a literal backslash as `urlDecode('%5C')`. |
-| A variable first assigned inside a `while` loop | "variable is not declared" at exec | `declare` it before the loop. |
-| `alter page … { set Url = '…'; }` | Works: check, exec and mxbuild pass, and the page opens at that URL. But `syntax page.alter` does not list `Url`. | Use it. The listing is incomplete, not the command. |
-
----
 ## BUG-155: `alter page … set RenderMode` is refused on a dynamic text, though `create page` writes it — fix ready on a fork branch
 
 **RESOLVED (FIXED in ≤v0.33.1) — retested and archived 2026-12-01, see [archive-resolved-2026-12-01.md](archive-resolved-2026-12-01.md).**
@@ -5295,7 +5230,6 @@ Before revoking a rule, snapshot its member list with `SHOW ACCESS ON ENTITY` an
 
 **Actual:** the member is silently dropped on re-grant, and the model fails validation.
 
-
 ## BUG-DRAFT-module-close-never-surfaced: (toolkit `bin/status.sh` + `module-brief.md` template, not mxcli) a whole build runs without the module close (LOOK, wiring sweep, design-audit) ever becoming the NEXT action — the brief declares it, nothing on the build path asks for it (2026-10-02)
 
 **Severity:** High — `module-review.md` stage 4 is "the stage that gets skipped, and the stage the escaped defects come from"; this is the mechanism by which it gets skipped even when the brief says the module is not done without it
@@ -5385,6 +5319,8 @@ before filing; record which warnings were false.
 **Workaround:** remove the widget and re-add it in Studio Pro, then set the file there.
 
 ## BUG-DRAFT-index-on-createddate: `index on createdDate` fails — "attribute createdDate not found for index" (2026-09-29)
+
+> **Retested 2026-12-04 on v0.35.0 / 11.12.0:** Fixed when the system attribute is declared: `CreatedDate: AutoCreatedDate` with `index (CreatedDate)` execs, `describe` shows the index, `mx check` 0 errors (v0.34.0 and v0.35.0). Still holds: a bare `index (createdDate)` with no declared attribute is refused ("index on unknown attribute"). Workaround: declare the attribute first.
 
 > **Retested 2026-12-01 on v0.33.1 / 11.12.0:** FIXED when the system attribute is declared: `index (CreatedDate)` on an entity that declares `CreatedDate: AutoCreatedDate` execs, `describe` shows the index, `mx check` 0 errors. Still holds: a bare `index (createdDate)` with no declared system attribute is refused (a clear 'index on unknown attribute' reference error), so declare the attribute first.
 
@@ -5869,3 +5805,80 @@ describe microflow Shop.L103_Log
 **What happens.** `mxcli new` resolves `mx` with a fallback that downloads from the Mendix CDN when no Studio Pro of the requested version is found. The CDN publishes Linux mxbuild only, so on macOS the cache under `~/.mxcli/mxbuild/<version>/` can hold a Linux ELF that never runs there. The cause was traced to `cmd/mxcli/docker/check.go:511`, as of that nightly. `mxcli setup mxbuild` and `run --local` refuse up front on a non-Linux host; `new` does not.
 
 **Workaround:** before trusting a cached build on macOS, run `file ~/.mxcli/mxbuild/<version>/modeler/mx`. `Mach-O` can run (it did not come from the CDN; treat it as the Studio Pro lane). `ELF` cannot: install Studio Pro of the model's version (Mendix 11 or later on macOS) or use the Dev Container. `bin/doctor.sh` on macOS / Git Bash no longer offers the CDN download (#775). `skills/doctor-triage.md` Step 4 has the lane table; `README.md` → *What runs where: the local lane* has the per-part answer.
+
+---
+
+## BUG-DRAFT-created-autocreateddate-dg2-ce1613: an attribute declared `Created: AutoCreatedDate` is renamed to `CreatedDate`, and a Data Grid 2 column bound to `Created` passes `check` and exec but fails `mx check` CE1613 (2026-12-04)
+
+> **NOT YET FILED.**
+
+**Discovered:** 2026-12-04, during the BUG-68 sort-bar retest, on a scaffolded test project.
+**Reproducible:** yes. **mxcli version:** v0.35.0; also v0.34.0 and v0.33.1. **Mendix:** 11.12.0.
+
+**Minimal repro.**
+
+```
+mdl 1;
+create entity ProbeMod.Plain (Name: String(50), Created: AutoCreatedDate);
+create snippet ProbeMod.SnipPlain { datagrid dg (DataSource: database from ProbeMod.Plain) { column (Attribute: Name) column (Attribute: Created) } };
+```
+
+**What happens.** `mxcli check` and exec succeed with one warning, and the entity's system attribute is stored as `CreatedDate`:
+
+```
+attribute 'Created: AutoCreatedDate' is renamed to the fixed system member 'CreatedDate' on write — the declared name is discarded [MDL022]
+1 issues: 0 errors, 1 warnings, 0 info
+Check passed!
+Created entity: ProbeMod.Plain
+Created snippet ProbeMod.SnipPlain
+```
+
+`mx check` then fails:
+
+```
+[error] [CE1613] "The selected attribute 'ProbeMod.Plain.Created' no longer exists." at Columns (2/2) of data grid 2 'dg'
+The app contains: 1 errors.
+```
+
+**Check gap.** (Register row: `skills/learned-detection-gaps.md`, the `AutoCreatedDate` / `AutoOwner` row.) The rename is warned about, but the widget column that binds the declared name is not flagged by `mxcli check` or exec, so the warning does not stop a build-red project. With the column bound to `CreatedDate`, `mx check` reports 0 errors.
+
+**Workaround.** Declare the attribute as `CreatedDate: AutoCreatedDate` and bind `CreatedDate`. To show a value the user can set, use a plain attribute (`Created: DateTime`) and set it yourself.
+
+**Expected.** `check` resolves the column against the renamed member (or refuses the declared name), instead of passing a binding that no longer exists.
+
+---
+
+## BUG-DRAFT-loop-variable-out-of-scope-mxcli-check-gap: a variable declared inside a `while` body and read after `end while` passes `mxcli check` and exec, then fails `mx check` CE0108 (2026-12-04)
+
+> **NOT YET FILED.**
+
+**Discovered:** 2026-12-04, during the BUG-154 loop-variable retest, on a scaffolded test project.
+**Reproducible:** yes. **mxcli version:** v0.35.0; also v0.34.0. **Mendix:** 11.12.0.
+
+**Minimal repro.**
+
+```
+mdl 1;
+create microflow ProbeMod.MF_W4 () returns Integer as $R begin
+  declare $i Integer = 0;
+  while $i < 3 begin
+    declare $x Integer = $i + 1;
+    set $i = $x;
+  end while;
+  declare $R Integer = $x;
+  return $R;
+end;
+```
+
+**What happens.** `mxcli check` prints `Check passed!` and exec prints `Created microflow: ProbeMod.MF_W4` (exit 0). `mx check` then fails:
+
+```
+[error] [CE0108] "Variable 'x' is defined but not in scope at this location." at Create variable activity 'Create Integer/Long variable'
+The app contains: 1 errors.
+```
+
+**Check gap: yes.** `mxcli check` passes where `mx check` fails: the scope of a loop-declared variable is not enforced after `end while`. The same script is accepted at exec, so the first signal is the build.
+
+**Workaround.** Declare the variable before the loop, then `set` it inside the loop (a variable declared inside the loop works inside the loop).
+
+**Expected.** `check` reports the variable as not in scope after the loop, with a message naming it.

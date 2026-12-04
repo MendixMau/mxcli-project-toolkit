@@ -35,8 +35,8 @@ export MXTK_NO_GUIDE=1
 # Same for the progress report: its first write by exec.sh or gate-check opens it once per project.
 # test-report-clarity.sh runs the opener with stubs on PATH and its own clean environment.
 export MXTK_NO_REPORT_OPEN=1
-# Same for git hooks: install-project-hooks.sh installs pre-commit (network, minutes) and switches the
-# hooks to it. The fixtures check the plain hooks, so pre-commit stays out of every run.
+# Same for git hooks: with MXTK_INSTALL_PRECOMMIT=1 install-project-hooks.sh switches a clone to
+# pre-commit. The fixtures check the plain hooks (T12 stubs pre-commit itself), so it stays out.
 export MXTK_INSTALL_PRECOMMIT=0 MXTK_PRECOMMIT_BIN=none
 ROOT_DENY="$TOOLKIT/.leakguard-deny"; ROOT_DENY_BEFORE=0; [ -f "$ROOT_DENY" ] && ROOT_DENY_BEFORE=1
 

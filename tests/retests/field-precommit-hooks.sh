@@ -23,11 +23,14 @@ TK="$(cd "$(dirname "$0")/../.." && pwd)"
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"; case "$OS" in mingw*|msys*|cygwin*) OS=windows-gitbash ;; esac
 LOG="$PWD/field-run-precommit-$OS-$(date +%Y%m%d-%H%M%S).log"
 exec > >(tee "$LOG") 2>&1
+TEE_PID=$!
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "  PASS $1"; }
 bad() { FAIL=$((FAIL+1)); echo "  FAIL $1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/       /'; }
 step() { echo; echo "== $*"; }
-finish() { echo; echo "field-precommit-hooks: $PASS passed, $FAIL failed — transcript: $LOG"; [ "$FAIL" -eq 0 ]; exit $?; }
+# Close our end of the pipe and wait for tee, or a shell that exits at once (a container) loses the last lines.
+finish() { echo; echo "field-precommit-hooks: $PASS passed, $FAIL failed — transcript: $LOG"; local rc=0; [ "$FAIL" -eq 0 ] || rc=1
+  exec >&- 2>&-; wait "$TEE_PID" 2>/dev/null; exit $rc; }
 
 PCB="${MXTK_PRECOMMIT_BIN:-$(command -v pre-commit 2>/dev/null)}"
 [ -n "$PCB" ] && "$PCB" --version >/dev/null 2>&1 || { echo "pre-commit not found: install it (pipx install pre-commit) or set MXTK_PRECOMMIT_BIN"; exit 2; }

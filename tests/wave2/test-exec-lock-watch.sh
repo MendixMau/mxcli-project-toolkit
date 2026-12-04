@@ -354,9 +354,9 @@ grep -m1 -oE 'alter entity M\.Item add attribute Flag: Boolean;' \
   "$TOOLKIT/bug-logs/pending-github-issues/exec-non-transactional-silent-skip.md" > "$WORK/attr.mdl"
 [ -s "$WORK/attr.mdl" ] && expect "$WORK/attr.mdl" "restart needed" "attribute added" "alter entity ... add attribute (pending issue, verbatim)" \
                         || bad "golden 'alter entity ... add attribute' line not found in the pending issue"
-grep -q 'alter page … { set Url = '"'"'…'"'"'; }' "$TOOLKIT/bug-logs/mxcli-bugs.md" \
+grep -q 'alter page … { set Url = '"'"'…'"'"'; }' "$TOOLKIT/bug-logs/mxcli-bugs.md" "$TOOLKIT"/bug-logs/archive-resolved-*.md \
   && ok "[golden] bug log records 'alter page … { set Url = '…'; }' as a working statement" \
-  || bad "[golden] the set Url row is gone from bug-logs/mxcli-bugs.md"
+  || bad "[golden] the set Url row is gone from bug-logs/mxcli-bugs.md and the archives"
 printf "alter page Shop.Order_Overview { set Url = 'orders'; }\n" > "$WORK/url.mdl"
 expect "$WORK/url.mdl" "restart needed" "page URL" "alter page { set Url = ... } (bug-log shape)"
 printf -- "-- create microflow Shop.ACT_X in a comment\nalter page Shop.P { set Caption = 'create microflow X; grant' on t1 }\n" > "$WORK/noise.mdl"

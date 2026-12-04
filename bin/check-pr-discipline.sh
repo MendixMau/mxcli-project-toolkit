@@ -64,11 +64,14 @@ if [ -n "$NEW_BUGS" ]; then
   # v0.20.0 retest PR re-stamped existing entries and this check flagged BUG-97 as "taken".
   # A collision is only: absent at the merge base AND present on the tip — two sessions
   # invented the same number for different bugs in parallel.
+  INVENTED=""
   while IFS= read -r b; do
     [ -n "$b" ] || continue
     if git show "$MB:bug-logs/mxcli-bugs.md" 2>/dev/null | grep -qE "^## $b:"; then
       continue   # existed when the author branched — a restamp, not an invention
     fi
+    INVENTED="$INVENTED$b
+"
     if git show "$BASE:bug-logs/mxcli-bugs.md" 2>/dev/null | grep -qE "^## $b:"; then
       FAIL=1
       echo "FAIL  $b is already taken on $BASE — a parallel PR got there first."
@@ -77,8 +80,10 @@ if [ -n "$NEW_BUGS" ]; then
   done <<EOF
 $NEW_BUGS
 EOF
-  # duplicates within this PR itself
-  DUP="$(printf '%s\n' "$NEW_BUGS" | uniq -d)"
+  # duplicates within this PR itself — only among numbers this PR invents. A heading that
+  # existed at the merge base shows up twice when an archive PR moves the entry to an
+  # archive file and leaves the pointer heading behind (field case, 2026-12-01: BUG-93).
+  DUP="$(printf '%s' "$INVENTED" | sort | uniq -d)"
   if [ -n "$DUP" ]; then
     FAIL=1
     printf 'FAIL  the same number is added twice in this PR: %s\n' "$DUP"

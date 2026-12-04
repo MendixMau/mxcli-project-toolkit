@@ -1175,7 +1175,7 @@ Engalar `26f2866`, whose grammar/lexer never wired up these three token types (o
 
 **RESOLVED (FIXED in ≤v0.35.0) — retested and archived 2026-12-04, see [archive-resolved-2026-12-04.md](archive-resolved-2026-12-04.md).**
 
-Codes: MDL-WIDGET01.
+Codes: CE0642, MDL-WIDGET01, MDL-WIDGET56.
 
 ## BUG-38: `DatagridDropdownFilter` in association/ref mode uncreatable via MDL
 

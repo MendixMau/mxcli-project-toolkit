@@ -178,26 +178,37 @@ has "B5b   and its forward-slash form too" "$OUT2" "C:/w/p/javasource/shop/A.jav
 hasnt "B5b   never the copy's" "$OUT2" ".mxtk"
 
 echo "-- B5c 200 KB of output with multibyte text is rewritten fast, in a UTF-8 locale (#874)"
-# On master this took about 3 s for 170 KB on bash 5.2 (quadratic); with LC_ALL=C inside the
-# function it takes about 0.01 s. The 1 s bound leaves room for a slow runner.
+# On master this took about 4 s for 200 KB on bash 5.2 (quadratic); with LC_ALL=C inside the
+# function it takes about 0.01 s. The 2 s bound leaves room for a slow runner. Run twice: the
+# caller's locale from LC_ALL, and from LANG alone (LC_ALL unset). After the call the EFFECTIVE
+# locale must be the caller's again — ${#x} of "é" is 1 character, not 2 bytes — and LC_ALL
+# must be set or unset exactly as before.
 U8="$(locale -a 2>/dev/null | grep -i -m1 -E '^(C|en_US)\.utf-?8$')"
 if [ -z "$U8" ]; then
   echo "  [skip] B5c no UTF-8 locale installed"
 else
-  OUT2="$( LC_ALL="$U8" bash -c '. "$1/_common.sh"; MXTK_BUILD_PLACE=copy
+  for B5C_MODE in lc_all lang; do
+  OUT2="$( B5C_U8="$U8" B5C_MODE="$B5C_MODE" bash -c '. "$1/_common.sh"; MXTK_BUILD_PLACE=copy
+    unset LC_ALL LC_CTYPE
+    if [ "$B5C_MODE" = lc_all ]; then export LC_ALL="$B5C_U8"; else export LANG="$B5C_U8"; fi
     MXTK_BUILD_SRC="/w/proj é"; MXTK_BUILD_DST="$MXTK_BUILD_SRC/.mxtk/build/model"; MXTK_BUILD_DST_N=""
     l="$MXTK_BUILD_DST/javasource/m/A.java:3: error: package café.host — does not exist"
     t=""; while [ ${#t} -lt 200000 ]; do t="$t$l
 "; done
+    x="é"; printf "lenbefore=%s\n" "${#x}"
     TIMEFORMAT="secs=%R"; time mxtk_build_tree_unmap t
-    printf "locale=%s\n%s\n" "$LC_ALL" "${t%%
+    x="é"; printf "lenafter=%s lcall=%s\n%s\n" "${#x}" "${LC_ALL-UNSET}" "${t%%
 *}"
     case "$t" in *.mxtk*) echo "LEFT-UNMAPPED" ;; esac' _ "$PB" 2>&1 )"
   S="$(printf '%s\n' "$OUT2" | sed -n 's/^secs=\([0-9.]*\).*/\1/p')"
-  awk -v s="${S:-99}" 'BEGIN { exit !(s < 1.0) }' && ok "B5c 200 KB rewritten in ${S}s (< 1 s)" || bad "B5c took ${S:-?}s: $(printf '%s' "$OUT2" | head -3)"
-  has "B5c   a path holding é is still rewritten" "$OUT2" "/w/proj é/javasource/m/A.java:3: error: package café.host"
-  hasnt "B5c   every occurrence" "$OUT2" "LEFT-UNMAPPED"
-  has "B5c   the caller's locale is back after the call" "$OUT2" "locale=$U8"
+  awk -v s="${S:-99}" 'BEGIN { exit !(s < 2.0) }' && ok "B5c [$B5C_MODE] 200 KB rewritten in ${S}s (< 2 s)" || bad "B5c [$B5C_MODE] took ${S:-?}s: $(printf '%s' "$OUT2" | head -3)"
+  has "B5c [$B5C_MODE]   a path holding é is still rewritten" "$OUT2" "/w/proj é/javasource/m/A.java:3: error: package café.host"
+  hasnt "B5c [$B5C_MODE]   every occurrence" "$OUT2" "LEFT-UNMAPPED"
+  has "B5c [$B5C_MODE]   [setup] the caller counts characters before the call" "$OUT2" "lenbefore=1"
+  has "B5c [$B5C_MODE]   the caller's effective locale is back after the call" "$OUT2" "lenafter=1"
+  if [ "$B5C_MODE" = lc_all ]; then has "B5c [lc_all]   LC_ALL holds its old value" "$OUT2" "lcall=$U8"
+  else has "B5c [lang]   LC_ALL is unset again" "$OUT2" "lcall=UNSET"; fi
+  done
 fi
 
 echo "-- B3 two-tree: app/Shop.mpr"

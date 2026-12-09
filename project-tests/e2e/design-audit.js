@@ -796,14 +796,20 @@ async function appSweep(pages, navMap, controlNotes) {
   catch (e) { return faultAll(`browser did not launch: ${String(e.message).split('\n')[0]}`); }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
-  let loggedIn = false;
-  try { loggedIn = !!(await helpers.login(page)); } catch (e) { loggedIn = false; }
+  // login() always returns an object, so `!!login()` was always true: a rejected credential or
+  // an app that opened already signed in as someone else (#859) was audited as if signed in.
+  let loggedIn = false, loginWhy = 'could not sign in to the running app';
+  try {
+    const li = await helpers.login(page);
+    loggedIn = !!(li && li.ok);
+    if (!loggedIn && li && li.reason) loginWhy = `could not sign in to the running app: ${li.reason}`;
+  } catch (e) { loggedIn = false; }
 
   for (const qn of pages) {
     const mod = moduleOf(qn);
     const nav = navMap.get(qn);
     if (!loggedIn || !nav) {
-      const why = !loggedIn ? 'could not sign in to the running app' : 'no navigation route to this page in the Responsive profile — it is opened from another page';
+      const why = !loggedIn ? loginWhy : 'no navigation route to this page in the Responsive profile — it is opened from another page';
       for (const [k, title] of Object.entries(titles)) {
         checks.push(row({
           id: `design-audit/rung7/${k}/${qn}`, module: mod, page: qn, title,

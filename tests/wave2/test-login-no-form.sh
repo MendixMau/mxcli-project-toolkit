@@ -10,10 +10,13 @@
 # always true (login() always returns an object), so its "could not sign in" FAULT never fired.
 #
 # Real Chromium, the page served by page.route() (no app). Three cases:
-#   A  app shell, no login form              -> ok:false, noLogin, a reason; user is not cfg.user
+#   A  app shell at / and at /login.html     -> ok:false, noLogin, a reason naming /login.html;
+#                                               user is not cfg.user
 #   B  same, ALLOW_NO_LOGIN opted in         -> ok:true,  noLogin; user is not cfg.user
 #   C  a login form that routes into the app -> ok:true,  user cfg.user, no noLogin (the control:
 #      a project that logs in properly sees no change)
+#   D  app shell at / (anonymous access), the form at /login.html -> ok:true as cfg.user: the
+#      harness signs in through /login.html instead of failing (review of #886)
 # Skipped, and said so, where Playwright has no browser. Static checks on the consumers run anyway.
 
 set -uo pipefail
@@ -49,41 +52,47 @@ const SHELL = '<html><body><div class="mx-page"><h1>Home</h1></div></body></html
 const FORM = '<html><body><form onsubmit="event.preventDefault(); location.href=\'/home\'">' +
   '<input id="usernameInput" type="text"><input id="passwordInput" type="password">' +
   '<button id="loginButton" type="submit">Sign in</button></form></body></html>';
-async function run(b, rootHtml) {
+// pages: path -> html; any other path is the app shell.
+async function run(b, pages) {
   const ctx = await b.newContext(); const p = await ctx.newPage();
   await p.route('**/*', (r) => r.fulfill({ status: 200, contentType: 'text/html',
-    body: new URL(r.request().url()).pathname === '/' ? rootHtml : SHELL }));
+    body: pages[new URL(r.request().url()).pathname] || SHELL }));
   const li = await H.login(p);
   await ctx.close();
-  return { ok: li.ok, noLogin: !!li.noLogin, asCfg: li.user === cfg.user, reason: !!li.reason };
+  return { ok: li.ok, noLogin: !!li.noLogin, asCfg: li.user === cfg.user, reason: !!li.reason,
+           namesLoginHtml: /\/login\.html/.test(li.reason || '') };
 }
 (async () => {
   let pw = null; try { pw = require('playwright'); } catch (e) {}
   if (!pw) { console.log('REAL SKIP playwright not installed'); return; }
   let b; try { b = await pw.chromium.launch(); } catch (e) { console.log('REAL SKIP ' + String(e.message).split('\n')[0]); return; }
   cfg.allowNoLogin = false;
-  console.log('A ' + JSON.stringify(await run(b, SHELL)));
+  console.log('A ' + JSON.stringify(await run(b, {})));
   cfg.allowNoLogin = true;
-  console.log('B ' + JSON.stringify(await run(b, SHELL)));
+  console.log('B ' + JSON.stringify(await run(b, {})));
   cfg.allowNoLogin = false;
-  console.log('C ' + JSON.stringify(await run(b, FORM)));
+  console.log('C ' + JSON.stringify(await run(b, { '/': FORM })));
+  console.log('D ' + JSON.stringify(await run(b, { '/login.html': FORM })));
   await b.close();
 })().then(() => process.exit(0));
 JSEOF
-OUT="$(cd "$WORK/tests/e2e" && printf '%s' "$JS" | APP_PORT=1 FALLBACK_USER= timeout 150 node - 2>&1)"
+OUT="$(cd "$WORK/tests/e2e" && printf '%s' "$JS" | APP_PORT=1 FALLBACK_USER= timeout 200 node - 2>&1)"
 get() { printf '%s\n' "$OUT" | sed -n "s/^$1 //p"; }
 case "$(get REAL)" in
   SKIP*) echo "  skip — real-browser cases: $(get REAL)" ;;
   *)
-    [ "$(get A)" = '{"ok":false,"noLogin":true,"asCfg":false,"reason":true}' ] \
-      && ok "#859 A: app opened signed in, no form -> login() fails with a reason, never reports the configured user" \
+    [ "$(get A)" = '{"ok":false,"noLogin":true,"asCfg":false,"reason":true,"namesLoginHtml":true}' ] \
+      && ok "#859 A: app opened signed in, no form at / or /login.html -> login() fails with a reason naming /login.html, never reports the configured user" \
       || bad "#859 A: no-form session still reported as the configured user" "$(get A) | $(printf '%s\n' "$OUT" | tail -3)"
-    [ "$(get B)" = '{"ok":true,"noLogin":true,"asCfg":false,"reason":true}' ] \
+    [ "$(get B)" = '{"ok":true,"noLogin":true,"asCfg":false,"reason":true,"namesLoginHtml":false}' ] \
       && ok "#859 B: ALLOW_NO_LOGIN -> ok, marked noLogin, still not the configured user" \
       || bad "#859 B: ALLOW_NO_LOGIN opt-in" "$(get B)"
-    [ "$(get C)" = '{"ok":true,"noLogin":false,"asCfg":true,"reason":false}' ] \
+    [ "$(get C)" = '{"ok":true,"noLogin":false,"asCfg":true,"reason":false,"namesLoginHtml":false}' ] \
       && ok "#859 C: a real login form still signs in as the configured user (no new false red)" \
       || bad "#859 C: a proper login no longer reads ok" "$(get C) | $(printf '%s\n' "$OUT" | tail -3)"
+    [ "$(get D)" = '{"ok":true,"noLogin":false,"asCfg":true,"reason":false,"namesLoginHtml":false}' ] \
+      && ok "#859 D: anonymous landing at /, form at /login.html -> signs in there as the configured user" \
+      || bad "#859 D: /login.html fallback did not sign in" "$(get D) | $(printf '%s\n' "$OUT" | tail -3)"
     ;;
 esac
 
@@ -99,6 +108,12 @@ if [ -f "$JR" ]; then
     && ok "#859 journey-runner records a no-login run as INVALID with its own reason" \
     || bad "#859 journey-runner has no no-login branch"
 fi
+grep -qF "allowNoLogin: false," "$CFG" \
+  && ok "#859 project.config.template.js carries allowNoLogin (findable opt-in)" \
+  || bad "#859 project.config.template.js has no allowNoLogin field"
+grep -qF "A('[UI] logged in', li.ok, li.ok ? li.user : (li.reason || li.user));" "$SUT" \
+  && ok "#859 assertIdentity shows the login-failure reason, not the placeholder user" \
+  || bad "#859 assertIdentity still hides the failure reason"
 grep -qF "allowNoLogin: process.env.ALLOW_NO_LOGIN === '1' || PROJ.allowNoLogin === true," "$CF" \
   && ok "#859 config.js: ALLOW_NO_LOGIN / project.config allowNoLogin is the opt-in" \
   || bad "#859 config.js has no allowNoLogin opt-in"

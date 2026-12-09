@@ -345,7 +345,8 @@ async function login(page) {
           return { ok: true, user: NO_LOGIN_USER, usedFallback: false, noLogin: true,
                    reason: 'no login form; ALLOW_NO_LOGIN set' };
         }
-        reason = `no login form: the app at ${cfg.baseUrl}/ opened already signed in, so no ` +
+        reason = `no login form: the app at ${cfg.baseUrl}/ opened already signed in and ` +
+          `${cfg.baseUrl}/login.html showed no form either, so no ` +
           `credential was sent and the session is not "${id.user}" (anonymous access or a dev ` +
           'auto-login, often the administrator). Nothing measured here would be the persona\'s. ' +
           'Turn the auto-login off, or set ALLOW_NO_LOGIN=1 (or allowNoLogin: true in ' +
@@ -442,10 +443,15 @@ async function loginOnce(page, user, pass) {
     .waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(600).catch(() => {});
   const pwField = page.locator('#passwordInput, input[type=password]').first();
-  // Already inside the app (no form at all) — nothing to submit, and nobody signed in by us.
+  // Already inside the app (no form at all) — nothing submitted, and nobody signed in by us.
+  // An app with anonymous access (or a dev auto-login) lands here while its login page still
+  // exists, so try /login.html first, as page-audit.js does; only when that has no form either
+  // is the session the app's own (#859).
   if (!(await page.locator('#passwordInput, input[type=password]').count().catch(() => 0))
       && await page.locator('.mx-page').first().isVisible({ timeout: 1000 }).catch(() => false)) {
-    return ALREADY_IN;
+    await page.goto(cfg.baseUrl + '/login.html', { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await pwField.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    if (!(await pwField.isVisible().catch(() => false))) return ALREADY_IN;
   }
   if (await pwField.isVisible({ timeout: 5000 }).catch(() => false)) {
     // Use fill() directly — fast, skips humanMove bezier for the login form
@@ -486,7 +492,8 @@ async function loginOnce(page, user, pass) {
 // The fallback stays available (a credential problem should degrade to a
 // reported finding, not a zero-coverage run) but it can no longer be silent.
 function assertIdentity(li, A) {
-  A('[UI] logged in', li.ok, li.user || li.reason);
+  // On failure show WHY (e.g. "no login form: …"), not the placeholder user name (#859 review).
+  A('[UI] logged in', li.ok, li.ok ? li.user : (li.reason || li.user));
   A(`[UI] running as configured identity "${cfg.user}"`,
     li.ok && !li.usedFallback && li.user === cfg.user,
     li.usedFallback

@@ -177,6 +177,29 @@ has "B5b a native Windows-form line names the real file" "$OUT2" 'C:\w\p\javasou
 has "B5b   and its forward-slash form too" "$OUT2" "C:/w/p/javasource/shop/A.java:4: error"
 hasnt "B5b   never the copy's" "$OUT2" ".mxtk"
 
+echo "-- B5c 200 KB of output with multibyte text is rewritten fast, in a UTF-8 locale (#874)"
+# On master this took about 3 s for 170 KB on bash 5.2 (quadratic); with LC_ALL=C inside the
+# function it takes about 0.01 s. The 1 s bound leaves room for a slow runner.
+U8="$(locale -a 2>/dev/null | grep -i -m1 -E '^(C|en_US)\.utf-?8$')"
+if [ -z "$U8" ]; then
+  echo "  [skip] B5c no UTF-8 locale installed"
+else
+  OUT2="$( LC_ALL="$U8" bash -c '. "$1/_common.sh"; MXTK_BUILD_PLACE=copy
+    MXTK_BUILD_SRC="/w/proj é"; MXTK_BUILD_DST="$MXTK_BUILD_SRC/.mxtk/build/model"; MXTK_BUILD_DST_N=""
+    l="$MXTK_BUILD_DST/javasource/m/A.java:3: error: package café.host — does not exist"
+    t=""; while [ ${#t} -lt 200000 ]; do t="$t$l
+"; done
+    TIMEFORMAT="secs=%R"; time mxtk_build_tree_unmap t
+    printf "locale=%s\n%s\n" "$LC_ALL" "${t%%
+*}"
+    case "$t" in *.mxtk*) echo "LEFT-UNMAPPED" ;; esac' _ "$PB" 2>&1 )"
+  S="$(printf '%s\n' "$OUT2" | sed -n 's/^secs=\([0-9.]*\).*/\1/p')"
+  awk -v s="${S:-99}" 'BEGIN { exit !(s < 1.0) }' && ok "B5c 200 KB rewritten in ${S}s (< 1 s)" || bad "B5c took ${S:-?}s: $(printf '%s' "$OUT2" | head -3)"
+  has "B5c   a path holding é is still rewritten" "$OUT2" "/w/proj é/javasource/m/A.java:3: error: package café.host"
+  hasnt "B5c   every occurrence" "$OUT2" "LEFT-UNMAPPED"
+  has "B5c   the caller's locale is back after the call" "$OUT2" "locale=$U8"
+fi
+
 echo "-- B3 two-tree: app/Shop.mpr"
 T="$WORK/twotree"; mkproj "$T" app
 OUT="$(vm "$T")"; RC=$?

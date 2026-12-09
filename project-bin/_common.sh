@@ -1156,9 +1156,13 @@ mxtk_build_tree_paths() { mxtk_build_tree_unmap MXTK_MXBUILD_OUT; }
 # model folder's: the POSIX form, the native C:\... form mxbuild.exe prints on Git Bash, and that
 # form with forward slashes. The pattern is quoted, so a [ * ? in the project path is literal
 # (#721 review). Bash builtins only; printf -v is bash 3.1+.
+# LC_ALL=C (function-local; the caller's locale is back on return): in a UTF-8 locale ${v//p/r}
+# is quadratic once the text holds a multibyte character and a match — 170 KB took 3.9 s on
+# bash 5.2, and the reporter's run spun far longer holding the exec lock (#874). Byte-wise is
+# exact here: the pattern is a quoted literal, and UTF-8 cannot match mid-character.
 mxtk_build_tree_unmap() {
   [ "${MXTK_BUILD_PLACE:-}" = copy ] && [ -n "$MXTK_BUILD_DST" ] || return 0
-  local _v _f _t
+  local _v _f _t LC_ALL=C
   eval "_v=\${$1-}"
   _v="${_v//"$MXTK_BUILD_DST"/$MXTK_BUILD_SRC}"
   if [ -n "$MXTK_BUILD_DST_N" ] && [ "$MXTK_BUILD_DST_N" != "$MXTK_BUILD_DST" ]; then

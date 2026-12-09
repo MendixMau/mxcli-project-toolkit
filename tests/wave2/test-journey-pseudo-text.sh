@@ -128,7 +128,8 @@ if [ -f "$VALIDATOR" ]; then
   printf '%s' '{"id":"J","steps":[{"name":"s","actions":[],"ui":{"ready":".mx-name-x","textPresentIn":{"listBoard":["T"]},"textAbsentIn":{"listNew":["T"]}}}]}' > "$WORK/v2.json"
   node "$VALIDATOR" "$WORK/v2.json" >/dev/null 2>&1 && ok "validate-journeys accepts ui.textPresentIn / textAbsentIn" || bad "validator rejects scoped text" "$(node "$VALIDATOR" "$WORK/v2.json" 2>&1 | head -3)"
   printf '%s' '{"id":"J","steps":[{"name":"s","actions":[],"ui":{"ready":".mx-name-x","textAbsentIn":{".mx-name-listNew":["T"]}}}]}' > "$WORK/v3.json"
-  node "$VALIDATOR" "$WORK/v3.json" 2>&1 | grep -q 'bare widget names' && ok "validate-journeys rejects a selector as a scoped-text key" || bad "validator accepts a selector key" "$(node "$VALIDATOR" "$WORK/v3.json" 2>&1 | head -3)"
+  V3="$(node "$VALIDATOR" "$WORK/v3.json" 2>&1 || true)"   # exits 1 on the problem; pipefail must not see that
+  printf '%s\n' "$V3" | grep -q 'bare widget names' && ok "validate-journeys rejects a selector as a scoped-text key" || bad "validator accepts a selector key" "$(printf '%s\n' "$V3" | head -3)"
 fi
 
 echo

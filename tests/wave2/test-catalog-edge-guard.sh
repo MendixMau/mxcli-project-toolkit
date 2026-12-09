@@ -23,9 +23,13 @@
 #   4. build_mode 'fast'   + empty refs    -> FAULT, as before
 #   4b. refs typed, but none of the orphan-read kinds -> sweeps, with the orphan-list WARNING
 #   5. app-facts: 'source' + calls and action-only both pass the guard; kind-less FAULTs
+#   6. a UTC stamp ('...T12:00:00Z', the shape mxcli writes) with the .mpr at that UTC instant,
+#      swept with the clock one hour east of UTC -> passes the freshness guard (issue #871:
+#      it FAULTed "catalog is stale ... 12:00:00 / 13:00:00"); the same stamp against an .mpr one
+#      hour newer -> still FAULTs as stale
 #   (case 1 also asserts the orphan list's note on pluggable-widget datasource/action properties)
 #
-# The catalog databases are SYNTHETIC: no real catalog.db is captured in this repo, and the
+# The catalog databases are SYNTHETIC (only case 6's stamp shape is from a capture, at mkdb), and the
 # report quotes only the FAULT line and the counts. Tables and columns are exactly the ones the
 # two scripts query (catalog_meta key/value, refs SourceName/TargetName/RefKind, objects,
 # microflows_data, and app-facts' nine required tables); RefKind values 'call' and 'action' are
@@ -52,13 +56,16 @@ bad() { FAIL=$((FAIL+1)); echo "  FAIL — $1"; [ -n "${2:-}" ] && echo "       
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/catalog-calls.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-# mkdb <db> <build_mode> <refs shape: calls|actions|kindless|otherkind|empty>
+# mkdb <db> <build_mode> <refs shape: calls|actions|kindless|otherkind|empty> [mpr_mod_time]
+# The default stamp has no zone and matches proj's local `touch -t`. Case 6 passes the UTC shape
+# mxcli writes: tests/wave2/fixtures/cut-score/catalog.db (captured, mxcli v0.26.0) holds
+# mpr_mod_time='2026-10-12T05:17:19Z'.
 mkdb() {
-  local db="$1" mode="$2" shape="$3"
+  local db="$1" mode="$2" shape="$3" stamp="${4:-2026-10-10T12:00:00.000}"
   mkdir -p "$(dirname "$db")"; rm -f "$db"
   {
     echo "CREATE TABLE catalog_meta (key TEXT, value TEXT);"
-    echo "INSERT INTO catalog_meta VALUES ('mpr_mod_time','2026-10-10T12:00:00.000');"
+    echo "INSERT INTO catalog_meta VALUES ('mpr_mod_time','$stamp');"
     echo "INSERT INTO catalog_meta VALUES ('build_mode','$mode');"
     echo "CREATE TABLE refs (SourceType TEXT, SourceName TEXT, TargetName TEXT, RefKind TEXT, ModuleName TEXT);"
     echo "CREATE TABLE objects (QualifiedName TEXT, ModuleName TEXT, ObjectType TEXT);"
@@ -101,6 +108,10 @@ proj() {
 }
 mdir() { if [ -d "$1/app" ]; then printf '%s/app\n' "$1"; else printf '%s\n' "$1"; fi; }
 sweep() { ( cd "$1" && PROJECT_ROOT="$1" bash "$SUT" --min-elements 1 ) > "$WORK/out" 2>&1; echo $?; }
+# sweep_east <dir>: the same, with the clock one hour east of UTC. A POSIX TZ string, not
+# 'Europe/Berlin': it needs no zoneinfo files, which Git Bash may lack (an unknown zone name
+# silently falls back to UTC, and the case would then pass on master too).
+sweep_east() { ( cd "$1" && TZ=CET-1 PROJECT_ROOT="$1" bash "$SUT" --min-elements 1 ) > "$WORK/out" 2>&1; echo $?; }
 out() { tr '\n' ' ' < "$WORK/out" | cut -c1-400; }
 
 for layout in single two; do
@@ -173,6 +184,23 @@ for layout in single two; do
   ! grep -q "WARNING: the catalog has no call" "$WORK/out" \
     && ok "[$layout] no orphan-list WARNING when an orphan-read kind is present" \
     || bad "[$layout] orphan-list WARNING printed on an action-bearing catalog" "$(out)"
+
+  # --- 6. UTC catalog stamp, local clock east of UTC (issue #871) ----------------------------------
+  P="$(proj $layout)"; mkdb "$(mdir "$P")/.mxcli/catalog.db" full actions "2026-10-10T12:00:00Z"
+  TZ=UTC touch -t 202610101200.00 "$(mdir "$P")/Shop.mpr"
+  rc="$(sweep_east "$P")"
+  if [ "$rc" = 0 ] && ! grep -q "catalog is stale" "$WORK/out" && grep -q "graph-sweep ·" "$WORK/out"; then
+    ok "[$layout] UTC stamp ('...Z') matches the .mpr under TZ=CET-1: not stale (issue #871)"
+  else
+    bad "[$layout] UTC catalog stamp reported stale outside UTC (issue #871)" "rc=$rc $(out)"
+  fi
+  TZ=UTC touch -t 202610101300.00 "$(mdir "$P")/Shop.mpr"
+  rc="$(sweep_east "$P")"
+  if [ "$rc" = 2 ] && grep -q "catalog is stale" "$WORK/out"; then
+    ok "[$layout] UTC stamp, .mpr one hour newer: still FAULTs as stale"
+  else
+    bad "[$layout] a really stale catalog passed the UTC comparison" "rc=$rc $(out)"
+  fi
 
   # --- 5. app-facts: same guard, through a stub mxcli that drops a prepared catalog -------------
   if [ -f "$AF" ]; then

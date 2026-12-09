@@ -69,7 +69,17 @@ command -v sqlite3 >/dev/null || { echo "FAULT: sqlite3 not on PATH" >&2; exit 2
 q() { sqlite3 -noheader "$DB" "$1"; }
 
 # --- guard 1: freshness ------------------------------------------------------------------
-CAT_MTIME="$(q "SELECT value FROM catalog_meta WHERE key='mpr_mod_time';" | cut -c1-19)"
+CAT_RAW="$(q "SELECT value FROM catalog_meta WHERE key='mpr_mod_time';")"
+CAT_MTIME="$(printf '%s' "$CAT_RAW" | cut -c1-19)"
+# mxcli writes this stamp in UTC with a trailing `Z` (captured: '2026-10-12T05:17:19Z',
+# tests/wave2/fixtures/cut-score/catalog.db, mxcli v0.26.0), but `stat` prints local time, so
+# every machine outside UTC saw "catalog is stale" on every sweep, one hour apart in CET
+# (issue #871). Read the .mpr mtime in UTC when the stamp says it is UTC; a stamp with no zone
+# is compared in local time as before. `TZ=UTC`, never `TZ=`: an empty TZ is UTC on glibc only.
+case "$CAT_RAW" in
+  *Z|*z) _stat() { TZ=UTC stat "$@"; } ;;
+  *)     _stat() { stat "$@"; } ;;
+esac
 # `stat -c` is GNU coreutils (Linux, and Git Bash on Windows), `stat -f` is BSD/macOS.
 # GNU must be tried FIRST: on GNU, `stat -f` does not fail — it reads `-f`/`-t` as
 # filesystem-info flags and prints plausible-looking garbage, so a BSD-first chain's
@@ -87,9 +97,9 @@ CAT_MTIME="$(q "SELECT value FROM catalog_meta WHERE key='mpr_mod_time';" | cut 
 #   2. Dereference the link. `stat -c %y` on a symlink reports the LINK's mtime, which never
 #      changes, so every sweep on a two-tree checkout reported "catalog is stale" forever.
 _mtime_iso() {
-  _v="$(stat -Lc "%y" "$1" 2>/dev/null | cut -c1-19 | tr ' ' 'T')"
+  _v="$(_stat -Lc "%y" "$1" 2>/dev/null | cut -c1-19 | tr ' ' 'T')"
   case "$_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*) printf '%s' "$_v"; return 0 ;; esac
-  _v="$(stat -Lf "%Sm" -t "%Y-%m-%dT%H:%M:%S" "$1" 2>/dev/null)"
+  _v="$(_stat -Lf "%Sm" -t "%Y-%m-%dT%H:%M:%S" "$1" 2>/dev/null)"
   case "$_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*) printf '%s' "$_v"; return 0 ;; esac
   return 1
 }

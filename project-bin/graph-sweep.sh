@@ -69,7 +69,9 @@ command -v sqlite3 >/dev/null || { echo "FAULT: sqlite3 not on PATH" >&2; exit 2
 q() { sqlite3 -noheader "$DB" "$1"; }
 
 # --- guard 1: freshness ------------------------------------------------------------------
-CAT_RAW="$(q "SELECT value FROM catalog_meta WHERE key='mpr_mod_time';")"
+# `tr -d '\r'`: a Windows sqlite3 under Git Bash ends lines in CRLF, and a trailing \r would hide
+# the `Z` from the case below (review of #884).
+CAT_RAW="$(q "SELECT value FROM catalog_meta WHERE key='mpr_mod_time';" | tr -d '\r')"
 CAT_MTIME="$(printf '%s' "$CAT_RAW" | cut -c1-19)"
 # mxcli writes this stamp in UTC with a trailing `Z` (captured: '2026-10-12T05:17:19Z',
 # tests/wave2/fixtures/cut-score/catalog.db, mxcli v0.26.0), but `stat` prints local time, so

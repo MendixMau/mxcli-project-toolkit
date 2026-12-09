@@ -26,7 +26,8 @@
 #   6. a UTC stamp ('...T12:00:00Z', the shape mxcli writes) with the .mpr at that UTC instant,
 #      swept with the clock one hour east of UTC -> passes the freshness guard (issue #871:
 #      it FAULTed "catalog is stale ... 12:00:00 / 13:00:00"); the same stamp against an .mpr one
-#      hour newer -> still FAULTs as stale
+#      hour newer -> still FAULTs as stale; the matching stamp read through a CRLF sqlite3 (Git
+#      Bash with a Windows sqlite3) -> not stale
 #   (case 1 also asserts the orphan list's note on pluggable-widget datasource/action properties)
 #
 # The catalog databases are SYNTHETIC (only case 6's stamp shape is from a capture, at mkdb), and the
@@ -200,6 +201,20 @@ for layout in single two; do
     ok "[$layout] UTC stamp, .mpr one hour newer: still FAULTs as stale"
   else
     bad "[$layout] a really stale catalog passed the UTC comparison" "rc=$rc $(out)"
+  fi
+  # CRLF: a Windows sqlite3 under Git Bash ends every line in \r\n; a trailing \r on the stamp hid
+  # its `Z` (review of #884). Only guard 1 is under test here, so the assertion is "not stale".
+  TZ=UTC touch -t 202610101200.00 "$(mdir "$P")/Shop.mpr"
+  _real_sq="$(command -v sqlite3)"
+  mkdir -p "$WORK/crlf-bin"
+  printf '#!/usr/bin/env bash\nset -o pipefail\n"%s" "$@" | awk '"'"'{printf "%%s\\r\\n", $0}'"'"'\n' "$_real_sq" > "$WORK/crlf-bin/sqlite3"
+  chmod +x "$WORK/crlf-bin/sqlite3"
+  ( cd "$P" && PATH="$WORK/crlf-bin:$PATH" TZ=CET-1 PROJECT_ROOT="$P" bash "$SUT" --min-elements 1 ) > "$WORK/out" 2>&1
+  rc=$?
+  if ! grep -q "catalog is stale" "$WORK/out"; then
+    ok "[$layout] UTC stamp read through a CRLF sqlite3 under TZ=CET-1: not stale"
+  else
+    bad "[$layout] CRLF sqlite3 output hid the UTC stamp's Z: reported stale" "rc=$rc $(out)"
   fi
 
   # --- 5. app-facts: same guard, through a stub mxcli that drops a prepared catalog -------------

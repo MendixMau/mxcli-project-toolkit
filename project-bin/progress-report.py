@@ -809,9 +809,9 @@ def merge_mains(mains, extra_calls=()):
         for k, n in cc.items(): comp[k] = max(comp[k], n)
     for c in [c for m in mains for c in m["calls"]] + list(extra_calls):
         if c["id"] not in calls or (calls[c["id"]]["t1"] is None and c["t1"] is not None): calls[c["id"]] = c
-    n_msgs = sum(len(m["msgs"]) for m in mains)
+    seen = collections.Counter(r["id"] for m in mains for r in m["msgs"])   # ids are unique within one log
     return {"msgs": list(msgs.values()), "times": list(times.elements()), "compacts": [first[k] for k in comp for _ in range(comp[k])],
-            "prompts": len(pids), "tools": list(tools.values()), "calls": list(calls.values()), "shared_msgs": n_msgs - len(msgs),
+            "prompts": len(pids), "tools": list(tools.values()), "calls": list(calls.values()), "shared_msgs": sum(1 for n in seen.values() if n > 1),
             "flag_1m": any(m["flag_1m"] for m in mains)}
 
 def load_sessions(paths):

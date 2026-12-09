@@ -528,6 +528,7 @@ def recs(ids, prompts):
     return "\n".join(json.dumps(r) for r in out)
 open(d + "/a.jsonl", "w").write(recs(range(10), ["p1", "p2"]))          # the original session
 open(d + "/b.jsonl", "w").write(recs(range(12), ["p1", "p2", "p3"]))    # its fork: same history, two more responses, one more prompt
+open(d + "/c.jsonl", "w").write(recs(range(12), ["p1", "p2", "p3"]))    # a second copy of the fork: 12 distinct ids now in more than one log
 PYEOF18MK
 CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P18" --out "$WORK/out18/r.html" --session-log "$WORK/logs18/a.jsonl" --session-log "$WORK/logs18/b.jsonl" >/dev/null 2>&1
 "$PY" - "$WORK/out18/r.html" <<'PYEOF18' && ok "two logs sharing 10 of 12 responses: 12 requests, 3 prompts, 1 compaction, overlap named in Source" || bad "responses shared by two logs are counted once (expected 12 requests, not 22)"
@@ -538,6 +539,13 @@ assert re.search(r"\b1 Compactions\b", t), "compaction counted twice"
 assert re.search(r"\b3 Your prompts\b", t), "prompts not counted once per uuid"
 assert "10 response(s) appeared in more than one session file" in t, "overlap not named in the Source note"
 PYEOF18
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P18" --out "$WORK/out18/c.html" --session-log "$WORK/logs18/a.jsonl" --session-log "$WORK/logs18/b.jsonl" --session-log "$WORK/logs18/c.jsonl" >/dev/null 2>&1
+"$PY" - "$WORK/out18/c.html" <<'PYEOF18C' && ok "three logs: 12 requests, and the overlap counts the 12 distinct shared responses, not the 22 extra copies" || bad "overlap counts distinct responses in more than one log (expected 12, not 22)"
+import re, sys
+t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(sys.argv[1], encoding="utf-8").read()))
+assert "for 12 requests" in t, "request count not 12"
+assert "12 response(s) appeared in more than one session file" in t, "overlap should be 12 distinct responses"
+PYEOF18C
 
 echo "F14 autoreload keeps the view, waits for idle and can be paused"
 P14="$WORK/proj14"; mkproj "$P14"; mkdir -p "$P14/.claude/loop"

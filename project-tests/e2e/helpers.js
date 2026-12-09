@@ -449,6 +449,9 @@ async function loginOnce(page, user, pass) {
   // is the session the app's own (#859).
   if (!(await page.locator('#passwordInput, input[type=password]').count().catch(() => 0))
       && await page.locator('.mx-page').first().isVisible({ timeout: 1000 }).catch(() => false)) {
+    // The opt-in wins: Mendix serves a form at /login.html for every app, so trying it first
+    // would make ALLOW_NO_LOGIN unreachable (#886 re-review).
+    if (cfg.allowNoLogin) return ALREADY_IN;
     await page.goto(cfg.baseUrl + '/login.html', { waitUntil: 'domcontentloaded' }).catch(() => {});
     await pwField.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
     if (!(await pwField.isVisible().catch(() => false))) return ALREADY_IN;

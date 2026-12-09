@@ -17,6 +17,8 @@
 #      a project that logs in properly sees no change)
 #   D  app shell at / (anonymous access), the form at /login.html -> ok:true as cfg.user: the
 #      harness signs in through /login.html instead of failing (review of #886)
+#   E  ALLOW_NO_LOGIN set, app shell at /, form at /login.html -> the opt-in is honoured
+#      (ok, noLogin, not cfg.user): the /login.html fallback is skipped (re-review of #886)
 # Skipped, and said so, where Playwright has no browser. Static checks on the consumers run anyway.
 
 set -uo pipefail
@@ -73,6 +75,9 @@ async function run(b, pages) {
   cfg.allowNoLogin = false;
   console.log('C ' + JSON.stringify(await run(b, { '/': FORM })));
   console.log('D ' + JSON.stringify(await run(b, { '/login.html': FORM })));
+  cfg.allowNoLogin = true;
+  console.log('E ' + JSON.stringify(await run(b, { '/login.html': FORM })));
+  cfg.allowNoLogin = false;
   await b.close();
 })().then(() => process.exit(0));
 JSEOF
@@ -93,6 +98,9 @@ case "$(get REAL)" in
     [ "$(get D)" = '{"ok":true,"noLogin":false,"asCfg":true,"reason":false,"namesLoginHtml":false}' ] \
       && ok "#859 D: anonymous landing at /, form at /login.html -> signs in there as the configured user" \
       || bad "#859 D: /login.html fallback did not sign in" "$(get D) | $(printf '%s\n' "$OUT" | tail -3)"
+    [ "$(get E)" = '{"ok":true,"noLogin":true,"asCfg":false,"reason":true,"namesLoginHtml":false}' ] \
+      && ok "#859 E: ALLOW_NO_LOGIN with a form at /login.html -> opt-in honoured, fallback skipped" \
+      || bad "#859 E: ALLOW_NO_LOGIN not honoured when /login.html has a form" "$(get E)"
     ;;
 esac
 

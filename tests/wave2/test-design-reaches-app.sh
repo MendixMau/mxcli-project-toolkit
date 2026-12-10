@@ -313,5 +313,33 @@ d="$(mini modelcls '.a{a:b}' '.a{a:b}.card-header{a:b}')"
 mkdir -p "$d/mdlsource"; printf "Class: 'card'\n" > "$d/mdlsource/p.mdl"
 has   "model class .card is not defined by .card-header" "$(run "$d")" "1 of 1 classes the MODEL asks for are not defined"
 
+# ── #856: the design system is the CSS design-system.html links (project-bin/_design-css.sh) ──
+# Field run 2026-12-02: tokens in design/_ds.css, linked from design-system.html. Stage 3 passed;
+# this check searched design/ds.css only, exited 2, and the obligation stayed owed all build.
+d="$(project linked built-fixed.css true)"
+mv "$d/design/ds.css" "$d/design/_ds.css"
+printf '<html><head>\n<link href="https://fonts.example/css" rel="stylesheet">\n<link rel="stylesheet" href="./_ds.css?v=2">\n</head></html>\n' > "$d/design/design-system.html"
+check "a linked design/_ds.css is found: same verdict as design/ds.css" "$(code "$d")" "$(code "$(project fixed2 built-fixed.css true)")"
+hasnt "and it is not 'no design system stylesheet found'" "$(run "$d")" "no design system stylesheet found"
+# The showcase links a file that is not there and there is no ds.css: still exit 2, naming the link.
+rm -f "$d/design/_ds.css"
+check "a dangling link and no ds.css is still exit 2"   "$(code "$d")" "2"
+has   "the message names the dangling link"            "$(run "$d")" "links a stylesheet that does not exist: design/_ds.css"
+# A dangling link with a ds.css beside it falls back to ds.css (the documented name).
+cp "$FIX/ds.css" "$d/design/ds.css"
+check "a dangling link falls back to design/ds.css"     "$(code "$d")" "$(code "$(project fixed3 built-fixed.css true)")"
+# A showcase linking its own showcase.css BEFORE ds.css means ds.css (#888 review): the first
+# linked sheet would be the page's chrome, and measuring it would invent findings.
+d="$(project multilink built-fixed.css true)"
+echo '.showcase-grid { display: grid; }' > "$d/design/showcase.css"
+printf '<link rel="stylesheet" href="showcase.css">\n<link rel="stylesheet" href="ds.css">\n' > "$d/design/design-system.html"
+has   "showcase.css then ds.css: ds.css is the design system" "$(run "$d")" "design system   design/ds.css"
+check "and the verdict is ds.css's"                          "$(code "$d")" "$(code "$(project fixed4 built-fixed.css true)")"
+. "$(dirname "$SUT")/_design-css.sh" 2>/dev/null && {
+  check "resolver: showcase.css then ds.css -> ds.css"       "$(mxtk_design_css "$d/design")" "$d/design/ds.css"
+  rm -f "$d/design/ds.css"
+  check "resolver: neither documented name linked -> first linked" "$(mxtk_design_css "$d/design")" "$d/design/showcase.css"
+}
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

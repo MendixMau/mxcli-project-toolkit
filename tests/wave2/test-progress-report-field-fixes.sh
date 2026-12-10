@@ -26,6 +26,8 @@
 #       threshold, reads it as cold; the copy does not list the original's sessions.
 #   F16 files skipped by the 300-file cap are recorded as "no": a cached run never reads more files than the uncached one.
 #   F17 with exec log rows the Stage 4 to 5 switch follows the log; an earlier exec.sh call in the session log is ignored.
+#   F18 two session logs that share history (a forked or resumed session): each response, prompt and compaction counts
+#       once across them, and the Source note names the overlap (#877).
 #
 # Usage: bash tests/wave2/test-progress-report-field-fixes.sh
 
@@ -509,6 +511,41 @@ import re, sys
 t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(sys.argv[1], encoding="utf-8").read()))
 assert "Stage 5 is 10 Oct" in t and "12 Oct" not in t.split("Detected starts")[1][:30], "session log should set the switch on the 10th"
 PYEOF17B
+
+echo "F18 a forked or resumed session: two logs sharing history count each response once (#877)"
+P18="$WORK/proj18"; mkproj "$P18"; mkdir -p "$WORK/logs18"
+"$PY" - "$WORK/logs18" <<'PYEOF18MK'
+import json, sys
+d = sys.argv[1]
+def recs(ids, prompts):
+    out = [{"type": "user", "uuid": u, "timestamp": "2026-10-10T10:%02d:00Z" % n, "message": {"role": "user", "content": "ask %d" % n}} for n, u in enumerate(prompts)]
+    out.append({"type": "system", "uuid": "c1", "timestamp": "2026-10-10T10:30:00Z", "compactMetadata": {"preTokens": 150000, "postTokens": 9000, "trigger": "auto"}})
+    for i in ids:
+        out.append({"type": "assistant", "uuid": "a%d" % i, "timestamp": "2026-10-10T11:%02d:00Z" % i, "message": {"id": "msg_%d" % i, "model": "claude-opus-4-7",
+            "usage": {"input_tokens": 10, "output_tokens": 100, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 50},
+            "content": [{"type": "tool_use", "id": "tu_%d" % i, "name": "Bash", "input": {"command": "ls"}}]}})
+        out.append({"type": "user", "uuid": "r%d" % i, "timestamp": "2026-10-10T11:%02d:01Z" % i, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu_%d" % i, "content": "ok"}]}})
+    return "\n".join(json.dumps(r) for r in out)
+open(d + "/a.jsonl", "w").write(recs(range(10), ["p1", "p2"]))          # the original session
+open(d + "/b.jsonl", "w").write(recs(range(12), ["p1", "p2", "p3"]))    # its fork: same history, two more responses, one more prompt
+open(d + "/c.jsonl", "w").write(recs(range(12), ["p1", "p2", "p3"]))    # a second copy of the fork: 12 distinct ids now in more than one log
+PYEOF18MK
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P18" --out "$WORK/out18/r.html" --session-log "$WORK/logs18/a.jsonl" --session-log "$WORK/logs18/b.jsonl" >/dev/null 2>&1
+"$PY" - "$WORK/out18/r.html" <<'PYEOF18' && ok "two logs sharing 10 of 12 responses: 12 requests, 3 prompts, 1 compaction, overlap named in Source" || bad "responses shared by two logs are counted once (expected 12 requests, not 22)"
+import re, sys
+t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(sys.argv[1], encoding="utf-8").read()))
+assert "for 12 requests" in t, "request count not 12"
+assert re.search(r"\b1 Compactions\b", t), "compaction counted twice"
+assert re.search(r"\b3 Your prompts\b", t), "prompts not counted once per uuid"
+assert "10 response(s) appeared in more than one session file" in t, "overlap not named in the Source note"
+PYEOF18
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P18" --out "$WORK/out18/c.html" --session-log "$WORK/logs18/a.jsonl" --session-log "$WORK/logs18/b.jsonl" --session-log "$WORK/logs18/c.jsonl" >/dev/null 2>&1
+"$PY" - "$WORK/out18/c.html" <<'PYEOF18C' && ok "three logs: 12 requests, and the overlap counts the 12 distinct shared responses, not the 22 extra copies" || bad "overlap counts distinct responses in more than one log (expected 12, not 22)"
+import re, sys
+t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(sys.argv[1], encoding="utf-8").read()))
+assert "for 12 requests" in t, "request count not 12"
+assert "12 response(s) appeared in more than one session file" in t, "overlap should be 12 distinct responses"
+PYEOF18C
 
 echo "F14 autoreload keeps the view, waits for idle and can be paused"
 P14="$WORK/proj14"; mkproj "$P14"; mkdir -p "$P14/.claude/loop"

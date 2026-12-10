@@ -6,8 +6,10 @@
 # run (see PROVENANCE.txt there). Positive control: the pre-fix script prints PASS for every case.
 #   T1  a report with a `fail` and `fault` rows            -> FAIL naming the counts
 #   T2  the same report cut to its pass rows               -> PASS, no warning when the .mpr is older
-#   T3  green rows but the .mpr saved after run.startedAt  -> PASS carrying a WARNING (option 1:
+#   T3  green rows but the .mpr saved after run.startedAt  -> PASS carrying STALE (option 1:
 #       staleness warns, it does not block)
+#   T3b green rows, .mpr older, but the design system stylesheet (the CSS design-system.html
+#       links, here design/_ds.css) changed after run.startedAt -> PASS carrying STALE naming it (#856)
 #   T4  a report whose run is aborted                      -> FAIL
 #   T6  unreadable/odd shapes (garbage, [], no checks, rows without verdict) -> FAIL; checks:[] -> PENDING
 #   T7  fail+fault -> FAIL; fault-only -> PENDING (rc 3, count + remedy); all-pass -> PASS
@@ -36,12 +38,23 @@ case "$V" in *FAIL*'1 fail, 2 fault'*) ok "FAIL names the counts" ;; *) bad "T1:
 echo "== T2: pass rows only, .mpr older than the run =="
 P="$(mkproj t2)"; jq '.checks|=map(select(.verdict=="pass"))' "$FIX" > "$P/docs/report.json"
 V="$(v "$P")"
-case "$V" in *PASS*'3 pass, 0 skipped/manual of 3 checks'*) case "$V" in *WARNING*) bad "T2 warned: $V" ;; *) ok "green fresh report passes" ;; esac ;; *) bad "T2: $V" ;; esac
+case "$V" in *PASS*'3 pass, 0 skipped/manual of 3 checks'*) case "$V" in *STALE*) bad "T2 warned: $V" ;; *) ok "green fresh report passes" ;; esac ;; *) bad "T2: $V" ;; esac
 
 echo "== T3: .mpr saved after the run -> PASS with a warning =="
 touch -d '2026-11-10 03:00:00' "$P/App.mpr"
 V="$(v "$P")"
-case "$V" in *PASS*WARNING*'predates the last .mpr save'*) ok "stale report warns" ;; *) bad "T3: $V" ;; esac
+case "$V" in *PASS*STALE*'predates the last .mpr save'*) ok "stale report prints STALE" ;; *) bad "T3: $V" ;; esac
+
+echo "== T3b: design system stylesheet changed after the run -> PASS with STALE naming it (#856) =="
+P="$(mkproj t3b)"; jq '.checks|=map(select(.verdict=="pass"))' "$FIX" > "$P/docs/report.json"
+mkdir -p "$P/design"; echo '.ds-muted{color:#666}' > "$P/design/_ds.css"
+printf '<html><head><link rel="stylesheet" href="_ds.css"></head></html>\n' > "$P/design/design-system.html"
+touch -d '2026-11-10 02:00:00' "$P/design/_ds.css"
+V="$(v "$P")"
+case "$V" in *STALE*) bad "T3b stale before the stylesheet changed: $V" ;; *PASS*) ok "stylesheet older than the run: no STALE" ;; *) bad "T3b: $V" ;; esac
+touch -d '2026-11-10 03:00:00' "$P/design/_ds.css"
+V="$(v "$P")"
+case "$V" in *PASS*STALE*'design system stylesheet _ds.css'*) ok "stylesheet changed after the run prints STALE naming _ds.css" ;; *) bad "T3b: $V" ;; esac
 
 echo "== T4: aborted run =="
 P="$(mkproj t4)"; jq '.checks|=map(select(.verdict=="pass"))|.aborted="signal SIGINT"' "$FIX" > "$P/docs/report.json"

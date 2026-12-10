@@ -40,6 +40,11 @@
 #
 # Exit 0 clean, 1 violations found, 2 inspected nothing (NOT a pass).
 #
+# Also run by bin/exec.sh on every applied UI exec that creates a page, as an ADVISORY check
+# (#858): its verdict lands in the BUILD-LOG row as `shell: ok | N violation(s) | NOT RUN (why)`
+# plus `no-wireframe:<Page>` per unwireframed page, and never blocks the exec. Run it here, before
+# the exec, to catch a shell defect while it is still one script.
+#
 # Per-line opt-out, same idiom as check-design-portability.sh: a trailing
 # `-- page-shell-ok: <reason>` on the CREATE PAGE line. The reason is not optional; a bare
 # opt-out is indistinguishable from a suppression.
@@ -114,7 +119,8 @@ WF_MAP="${WF_MAP:-$WF_DIR/PAGE-MAP.tsv}"
 # reader of the section format would drift the first time the format changes, and a shell
 # check reading one byte too many grades a different screen without saying so.
 # An unknown route is an input error (exit 2), and the message names the routes that exist.
-HERE="$(cd "$(dirname "$0")" && pwd)"
+_hd="${0%/*}"; [ "$_hd" != "$0" ] || _hd=.   # dirname without a process
+HERE="$(cd "$_hd" && pwd)"
 ROUTE_TMP=""
 cleanup_routes() { [ -n "$ROUTE_TMP" ] && rm -rf "$ROUTE_TMP"; }
 trap cleanup_routes EXIT
@@ -137,16 +143,71 @@ route_file() {
   WF_RESOLVED="$out"
 }
 
+# --- Process budget (#858) ------------------------------------------------------------
+# exec.sh runs this on every UI exec that creates a page, and a process start costs ~100 ms
+# under Git Bash on Windows. Measured before this rewrite: ~20 starts for one page, ~13 more per
+# page (a sed, a grep|head chain per check, an awk per map lookup). So everything per page is a
+# bash builtin (parameter expansion, [[ =~ ]], while-read) except the body scan below, one awk
+# per page. The file and each wireframe are read once into the shell.
+#
+# grep reads LINE by line and [[ =~ ]] matches the whole string, so every bracket class that grep
+# applied to a line excludes the newline here ($_NL), and [[:space:]] becomes $_WS (space, tab,
+# CR, FF, VT: grep's [[:space:]] minus the newline it never saw). grep -i becomes explicit [Xx]
+# classes (nocasematch does not reach =~ on every bash 3.2). Bash 3.2-safe: indexed arrays only,
+# no mapfile. Output was diffed byte for byte against the grep/sed version on the page-fidelity
+# fixtures and synthetic pages when this was rewritten.
+_NL=$'\n'; _TAB=$'\t'; _WS=$' \t\r\f\v'
+_trim() { _T="$1"; _T="${_T#"${_T%%[![:space:]]*}"}"; _T="${_T%"${_T##*[![:space:]]}"}"; }
+# _ci <word>: sets _CI to a case-insensitive ERE for a [A-Za-z0-9_] word (grep -i, by hand).
+_LC=abcdefghijklmnopqrstuvwxyz; _UC=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+_ci() {
+  local w="$1" c i lo up; _CI=""
+  for ((i = 0; i < ${#w}; i++)); do
+    c="${w:i:1}"
+    case "$c" in
+      [abcdefghijklmnopqrstuvwxyz]) lo="${_LC%%"$c"*}"; up="${_UC:${#lo}:1}"; _CI="$_CI[$up$c]" ;;
+      [ABCDEFGHIJKLMNOPQRSTUVWXYZ]) up="${_UC%%"$c"*}"; lo="${_LC:${#up}:1}"; _CI="$_CI[$c$lo]" ;;
+      *) _CI="$_CI$c" ;;
+    esac
+  done
+}
+_R_CREATE='[Cc][Rr][Ee][Aa][Tt][Ee]'; _R_PAGE='[Pp][Aa][Gg][Ee]'
+_R_ORMR='[Oo][Rr][[:space:]]+([Mm][Oo][Dd][Ii][Ff][Yy]|[Rr][Ee][Pp][Ll][Aa][Cc][Ee])'
+_R_INE='[Ii][Ff][[:space:]]+[Nn][Oo][Tt][[:space:]]+[Ee][Xx][Ii][Ss][Tt][Ss]'
+RE_DECL="$_R_CREATE([[:space:]]+$_R_ORMR)?[[:space:]]+$_R_PAGE[[:space:]]"
+RE_CMT='^[[:space:]]*(--|\*)'
+RE_NAME='.*[Pp][Aa][Gg][Ee][[:space:]]+([Ii][Ff][[:space:]]+[Nn][Oo][Tt][[:space:]]+[Ee][Xx][Ii][Ss][Tt][Ss][[:space:]]+)?"?[A-Za-z0-9_]+"?\."?([A-Za-z0-9_]+)"?.*'
+RE_PH="$_R_PAGE[[:space:]]+$_R_INE"
+RE_LAYOUT='Layout:['"$_WS"']*"?[A-Za-z0-9_]+"?\."?[A-Za-z0-9_]+"?'
+RE_COL='main[{][^}'"$_NL"']*max-width:[0-9]+px'
+RE_CLASS='Class:[^)'"$_NL"']*(page-column|page-body|kt-page|container|max-w|measure)'
+RE_NAV='<nav[^>'"$_NL"']*class="[^"'"$_NL"']*tabs'
+RE_H='<[Hh][12][^>'"$_NL"']*>'
+RE_HASH='^[[:space:]]*#'
+
+# PAGE-MAP rows, read once (this was one awk per page). The rules of that awk: a #-comment line
+# or a line with no tab is skipped, both fields are trimmed, and the FIRST row naming the page
+# decides; an empty second field then falls through to the default, as it did.
+MAP_N=0
+if [ -f "$WF_MAP" ]; then
+  while IFS= read -r _ml || [ -n "$_ml" ]; do
+    case "$_ml" in *"$_TAB"*) ;; *) continue ;; esac
+    [[ "$_ml" =~ $RE_HASH ]] && continue
+    _trim "${_ml%%"$_TAB"*}"; _mp="$_T"; _ml="${_ml#*"$_TAB"}"
+    _trim "${_ml%%"$_TAB"*}"
+    MAP_N=$((MAP_N + 1)); MAP_P[$MAP_N]="$_mp"; MAP_W[$MAP_N]="$_T"
+  done < "$WF_MAP"
+fi
+
 # wf_for <page>: sets `wf` (not printed: route_file must be able to exit the script, and a
 # command substitution would only exit its own subshell).
 wf_for() {
   if [ -f "$WF_MAP" ]; then
-    mapped="$(awk -F'\t' -v p="$1" '
-      /^[[:space:]]*#/ { next }
-      NF < 2           { next }
-      { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2) }
-      $1 == p          { print $2; exit }
-    ' "$WF_MAP")"
+    mapped=""; _mi=1
+    while [ "$_mi" -le "$MAP_N" ]; do
+      if [ "${MAP_P[$_mi]}" = "$1" ]; then mapped="${MAP_W[$_mi]}"; break; fi
+      _mi=$((_mi + 1))
+    done
     if [ -n "$mapped" ]; then
       case "$mapped" in
         *'#/'*) route_file "$mapped"; wf="$WF_RESOLVED" ;;
@@ -160,11 +221,11 @@ wf_for() {
 
 if [ -f "$WF_MAP" ]; then
   MAP_ROWS=0
-  while IFS="$(printf '\t')" read -r mpage mwf _rest; do
+  while IFS="$_TAB" read -r mpage mwf _rest; do
     case "$mpage" in ''|\#*) continue ;; esac
     [ -n "${mwf:-}" ] || continue
     MAP_ROWS=$((MAP_ROWS + 1))
-    mwf="$(printf '%s' "$mwf" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+    _trim "$mwf"; mwf="$_T"
     case "$mwf" in
       *'#/'*) route_file "$mwf"; mcheck="$WF_RESOLVED" ;;
       *)      mcheck="$WF_DIR/$mwf" ;;
@@ -180,6 +241,13 @@ fi
 for f in $TARGETS; do
   [ -f "$f" ] || continue
   SCANNED=$((SCANNED + 1))
+  # The file, read once: its lines (FL, for the placeholder look-up) and its page declarations as
+  # `<line no>:<line>`, the shape `grep -n` gave (comment lines excluded, as before).
+  FL_N=0; DECLS=""
+  while IFS= read -r _fl || [ -n "$_fl" ]; do
+    FL_N=$((FL_N + 1)); FL[$FL_N]="$_fl"
+    if [[ "$_fl" =~ $RE_DECL ]] && ! [[ "$_fl" =~ $RE_CMT ]]; then DECLS="$DECLS$FL_N:$_fl$_NL"; fi
+  done < "$f"
 
   # One line per page declaration: `<line no>:CREATE [OR MODIFY|OR REPLACE] PAGE "Mod"."Page"`
   # Both quoted and bare module.page forms appear in the wild; match either.
@@ -193,7 +261,7 @@ for f in $TARGETS; do
     # reported as such. Without `-n`, `create page if not exists "M"."P"` (a placeholder that
     # mxcli accepts) did not match, sed printed the whole line, and that line went on as the
     # "page name" into a false "has no wireframe" STOP (#517, field-found 2026-10-18).
-    page="$(printf '%s' "$txt" | sed -nE 's/.*[Pp][Aa][Gg][Ee][[:space:]]+([Ii][Ff][[:space:]]+[Nn][Oo][Tt][[:space:]]+[Ee][Xx][Ii][Ss][Tt][Ss][[:space:]]+)?"?[A-Za-z0-9_]+"?\."?([A-Za-z0-9_]+)"?.*/\2/p')"
+    page=""; [[ "$txt" =~ $RE_NAME ]] && page="${BASH_REMATCH[2]}"
     if [ -z "$page" ]; then
       report "$f:$ln" "page declaration not read: could not parse a Module.Page name from this line" \
         'Write the declaration as `create [or modify|or replace] page [if not exists] "Module"."Page"` on one line, or mark it `-- page-shell-ok: <reason>`.'
@@ -201,10 +269,15 @@ for f in $TARGETS; do
     fi
     # A placeholder (`if not exists`) that the same file declares again for real is not the
     # page that ships: the later create/modify/replace is, and that one is checked.
-    if grep -qiE -- 'PAGE[[:space:]]+IF[[:space:]]+NOT[[:space:]]+EXISTS' <<<"$txt" \
-       && grep -viE 'IF[[:space:]]+NOT[[:space:]]+EXISTS' "$f" \
-          | grep -iE "^[[:space:]]*CREATE([[:space:]]+OR[[:space:]]+(MODIFY|REPLACE))?[[:space:]]+PAGE[[:space:]]+\"?[A-Za-z0-9_]+\"?\.\"?$page\"?([^A-Za-z0-9_]|\$)" >/dev/null; then
-      continue
+    if [[ "$txt" =~ $RE_PH ]]; then
+      _ci "$page"
+      _re_real="^[[:space:]]*$_R_CREATE([[:space:]]+$_R_ORMR)?[[:space:]]+$_R_PAGE[[:space:]]+\"?[A-Za-z0-9_]+\"?[.]\"?$_CI\"?([^A-Za-z0-9_]|\$)"
+      _real=0; _k=1
+      while [ "$_k" -le "$FL_N" ]; do
+        if ! [[ "${FL[$_k]}" =~ $_R_INE ]] && [[ "${FL[$_k]}" =~ $_re_real ]]; then _real=1; break; fi
+        _k=$((_k + 1))
+      done
+      [ "$_real" = 1 ] && continue
     fi
 
     wf_for "$page"
@@ -295,16 +368,18 @@ for f in $TARGETS; do
     # both, and restating the title in the body is its own documented defect
     # (learned-page-patterns.md, "Popup Pages — Never Duplicate the Chrome Title").
     # Checks 1 and 3 do not apply; check 2 never did.
-    layout="$(printf '%s' "$body" | grep -oE 'Layout:[[:space:]]*"?[A-Za-z0-9_]+"?\."?[A-Za-z0-9_]+"?' | head -1)"
+    layout=""; [[ "$body" =~ $RE_LAYOUT ]] && layout="${BASH_REMATCH[0]}"
     case "$layout" in *[Pp]opup*) continue ;; esac
 
     # --- 1. The page column ---------------------------------------------------------------
     # The wireframe's own `main{max-width:Npx}` is the design's page column, not a
     # per-screen choice. A Mendix container fills its layout region unless something caps
     # it, and nothing in a default page tree does.
-    col="$(grep -oE 'main\{[^}]*max-width:[0-9]+px' "$wf" | grep -oE '[0-9]+px' | head -1)"
+    WFC=""; IFS= read -r -d '' WFC < "$wf" || true   # the wireframe, read once per page, no process
+    col=""
+    if [[ "$WFC" =~ $RE_COL ]]; then _m="${BASH_REMATCH[0]}"; [[ "$_m" =~ [0-9]+px ]] && col="${BASH_REMATCH[0]}"; fi
     if [ -n "$col" ]; then
-      if ! grep -qE -- "Class:[^)]*(page-column|page-body|kt-page|container|max-w|measure)" <<<"$body"; then
+      if ! [[ "$body" =~ $RE_CLASS ]]; then
         report "$f:$ln" "page $page is built full-bleed; its wireframe draws a $col column" \
           "Wrap the page body in the project's page-column container (ds.css supplies 'margin: 0 auto'; the wireframe narrows it to $col). Uncapped, this renders at the full layout region — measured at 1360px on a 900px design."
       fi
@@ -314,7 +389,7 @@ for f in $TARGETS; do
     # A wireframe that draws a horizontal nav is specifying a top-bar shell. Atlas_Default
     # and Atlas_SideBar are responsive sidebars; collapsed, they need per-item icons or
     # they clip label text (learned-sidebar-collapse-icons.md).
-    if grep -qE '<nav[^>]*class="[^"]*tabs' "$wf"; then
+    if [[ "$WFC" =~ $RE_NAV ]]; then
       case "$layout" in
         *TopBar*|*Top_Bar*) ;;
         '')  report "$f:$ln" "page $page declares no Layout; its wireframe draws a top-bar shell" \
@@ -334,7 +409,7 @@ for f in $TARGETS; do
     # every correct topbar-portal page as defective (field run 2026-08-27). The first h1/h2 in the
     # wireframe is the design's page-title level; H1 is only the fallback when the wireframe
     # draws neither.
-    lvl="$(grep -oiE '<h[12][^>]*>' "$wf" | head -1 | grep -oiE 'h[12]' | tr 'a-z' 'A-Z')"
+    lvl=""; if [[ "$WFC" =~ $RE_H ]]; then _m="${BASH_REMATCH[0]}"; lvl="H${_m:2:1}"; fi
     [ -n "$lvl" ] || lvl="H1"
     # -i, for the same reason the declaration grep above is -i: MDL is case-insensitive, so
     # `rendermode: H2` and `RenderMode: H2` are one statement. Matching the property name
@@ -344,7 +419,13 @@ for f in $TARGETS; do
     # defect the CREATE/PAGE note below records having already been fixed once in this file —
     # a false POSITIVE this time rather than a silent skip, which is the louder half of the
     # same bug and just as fast a way to get a guard switched off.
-    n="$(printf '%s' "$body" | grep -ciE "RenderMode:[[:space:]]*$lvl\b")"
+    # Was grep -ciE "RenderMode:[[:space:]]*$lvl\b": matching lines, counted. \b after the digit
+    # means "a non-word character or the end of the line".
+    _re_rm="[Rr][Ee][Nn][Dd][Ee][Rr][Mm][Oo][Dd][Ee]:[[:space:]]*[Hh]${lvl:1:1}([^[:alnum:]_]|\$)"
+    n=0
+    if [ -n "$body" ]; then
+      while IFS= read -r _bl; do [[ "$_bl" =~ $_re_rm ]] && n=$((n + 1)); done <<<"$body"
+    fi
     if [ "$n" -eq 0 ]; then
       report "$f:$ln" "page $page has no RenderMode: $lvl title block (its wireframe titles with <${lvl}>)" \
         "design-spacing.md §3: a full page opens with crumb + one page title at the wireframe's level (+ subtitle/actions where the wireframe has them). A full page with no title is a defect, not a layout choice."
@@ -364,7 +445,7 @@ for f in $TARGETS; do
     # lowercase declaration in this project's own build scripts (done-09-productnumbers-
     # pages.mdl among them), reporting "no page declaration found" instead of scanning them.
   done <<EOF
-$(grep -inE 'CREATE([[:space:]]+OR[[:space:]]+(MODIFY|REPLACE))?[[:space:]]+PAGE[[:space:]]' "$f" 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*(--|\*)')
+$DECLS
 EOF
 done
 

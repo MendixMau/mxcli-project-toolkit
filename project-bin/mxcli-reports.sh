@@ -177,7 +177,8 @@ if [ "$moment" = check ]; then
     echo "PENDING|no pre-release reports yet: bin/mxcli-reports.sh prerelease --against <deployed git revision or .mpr> [--milestone M]"; exit 0
   fi
   res="$(read_reports verdict "$dir")"; printf '%s\n' "$res"
-  printf '%s\n' "$res" | grep -q '^BLOCK|' && exit 1
+  case "$res" in "BLOCK|"*|*"
+BLOCK|"*) exit 1 ;; esac
   exit 0
 fi
 
@@ -188,10 +189,10 @@ MX=$(find_project_mxcli 2>/dev/null || command -v mxcli) || MX=""
 if [ -z "$MX" ]; then echo "mxcli-reports NOTE: no mxcli (project root or PATH); nothing run. Install or sync it (mxcli-reports is advisory)"; exit 0; fi
 # Output into a variable first: `grep -q` closes the pipe early and pipefail then fails a healthy mxcli.
 _rh=$("$MX" report --help 2>&1 < /dev/null)
-if ! printf '%s\n' "$_rh" | grep -q 'mxcli report'; then
-  echo "mxcli-reports NOTE: $("$MX" version 2>/dev/null | head -1) has no \`report\` command; nothing run. Upgrade mxcli (mxcli update) to get the reports"; exit 0
-fi
-supports() { [ "$1" = quality ] && return 0; local h; h=$("$MX" report "$1" --help 2>&1 < /dev/null); printf '%s\n' "$h" | grep -q "mxcli report $1"; }
+case "$_rh" in *'mxcli report'*) ;; *)
+  echo "mxcli-reports NOTE: $("$MX" version 2>/dev/null | head -1) has no \`report\` command; nothing run. Upgrade mxcli (mxcli update) to get the reports"; exit 0 ;;
+esac
+supports() { [ "$1" = quality ] && return 0; local h; h=$("$MX" report "$1" --help 2>&1 < /dev/null); case "$h" in *"mxcli report $1"*) return 0 ;; esac; return 1; }
 
 case "$moment" in
   stage4) tag=stage4; kinds="architecture traceability dependencies" ;;
@@ -200,7 +201,10 @@ case "$moment" in
     tag=prerelease; kinds="all"
     [ -n "$against" ] || { echo "mxcli-reports: prerelease needs --against <the deployed git revision or .mpr>: release is a blocking report and compares with what is deployed" >&2; exit 2; } ;;
 esac
-out="docs/reports/$tag/$(date +%F)"
+final="docs/reports/$tag/$(date +%F)"
+# Build into a hidden folder (the `*/` globs that read reports skip it) and replace today's folder
+# only when something ran: a failing re-run must not wipe the evidence an earlier run left.
+out="docs/reports/$tag/.partial-$$"
 rm -rf "$out"; mkdir -p "$out"; : > "$out/run.tsv"
 t_all=$(date +%s); ran=0; want=0
 step() { # step <kind> <args…>: runs `report <kind>`; json goes to $out/<kind>.json
@@ -245,6 +249,10 @@ else
   fi
 fi
 
+if [ "$ran" -gt 0 ] || [ ! -d "$final" ]; then rm -rf "$final"; mv "$out" "$final"
+else echo "mxcli-reports NOTE: nothing ran; kept the earlier $final (this attempt's notes follow)" >&2
+  [ -s "$out/notes.txt" ] && sed 's/^/  /' "$out/notes.txt" >&2; rm -rf "$out"; exit 0; fi
+out="$final"
 heads="$(read_reports headline "$out")"
 {
   echo "<!-- mxtk-reports: moment=$moment tag=$tag ran=$ran of $want -->"
@@ -259,5 +267,6 @@ heads="$(read_reports headline "$out")"
 oneline=$(printf '%s\n' "$heads" | awk -F'|' 'NF>1{printf "%s%s: %s", (n++?"; ":""),$1,$2}')
 echo "mxcli-reports $moment${mod:+ $mod}: $ran of $want ran in $(( $(date +%s) - t_all )) s -> $out/ | ${oneline:-nothing to read}"
 [ -s "$out/notes.txt" ] && sed 's/^/  /' "$out/notes.txt"
-if [ "$moment" = prerelease ]; then read_reports verdict "$out" | sed 's/^/  /'; read_reports verdict "$out" | grep -q '^BLOCK|' && exit 1; fi
+if [ "$moment" = prerelease ]; then v=$(read_reports verdict "$out"); printf '%s\n' "$v" | sed 's/^/  /'; case "$v" in "BLOCK|"*|*"
+BLOCK|"*) exit 1 ;; esac; fi
 exit 0

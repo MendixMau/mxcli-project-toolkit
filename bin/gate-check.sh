@@ -1825,7 +1825,7 @@ check_stage_3() {
   wf_missing="$(wireframe_refs_missing "$wireframes_dir" "$(stage3_ref_docs "$(dirname "$blueprint_html")" "$(dirname "$wireframes_dir")")")"
   if [ -n "$wf_missing" ]; then
     if w="$(artifact_waived wireframes)"; then
-      wf_note="; referenced wireframe(s) absent but waived — $w"
+      wf_note="$wf_note; referenced wireframe(s) absent but waived — $w"
     else
       echo "FAIL|wireframe(s) referenced but not in $wireframes_dir — $wf_missing — draw them (design-artifacts.md Step 3) or correct the reference; to excuse it: gate-check.sh <project> --waive artifact/wireframes --reason \"...\""
       return

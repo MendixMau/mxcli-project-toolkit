@@ -328,6 +328,18 @@ has   "the message names the dangling link"            "$(run "$d")" "links a st
 # A dangling link with a ds.css beside it falls back to ds.css (the documented name).
 cp "$FIX/ds.css" "$d/design/ds.css"
 check "a dangling link falls back to design/ds.css"     "$(code "$d")" "$(code "$(project fixed3 built-fixed.css true)")"
+# A showcase linking its own showcase.css BEFORE ds.css means ds.css (#888 review): the first
+# linked sheet would be the page's chrome, and measuring it would invent findings.
+d="$(project multilink built-fixed.css true)"
+echo '.showcase-grid { display: grid; }' > "$d/design/showcase.css"
+printf '<link rel="stylesheet" href="showcase.css">\n<link rel="stylesheet" href="ds.css">\n' > "$d/design/design-system.html"
+has   "showcase.css then ds.css: ds.css is the design system" "$(run "$d")" "design system   design/ds.css"
+check "and the verdict is ds.css's"                          "$(code "$d")" "$(code "$(project fixed4 built-fixed.css true)")"
+. "$(dirname "$SUT")/_design-css.sh" 2>/dev/null && {
+  check "resolver: showcase.css then ds.css -> ds.css"       "$(mxtk_design_css "$d/design")" "$d/design/ds.css"
+  rm -f "$d/design/ds.css"
+  check "resolver: neither documented name linked -> first linked" "$(mxtk_design_css "$d/design")" "$d/design/showcase.css"
+}
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

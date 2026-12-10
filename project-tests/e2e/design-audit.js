@@ -83,6 +83,9 @@ function resolveDesignCss(designDir, configured) {
   const html = path.join(designDir, 'design-system.html');
   let text = '';
   try { text = fs.readFileSync(html, 'utf8'); } catch (e) { /* no showcase: fall back */ }
+  // A linked ds.css / design-system.css wins over other linked sheets (a showcase.css first is
+  // the page's own chrome, not the design system — #888 review); else the first linked file.
+  let first = null;
   for (const tag of text.match(/<link\b[^>]*>/gi) || []) {
     if (!/\brel\s*=\s*["']?stylesheet/i.test(tag)) continue;
     const m = tag.match(/\bhref\s*=\s*["']([^"']*)["']/i);
@@ -90,8 +93,11 @@ function resolveDesignCss(designDir, configured) {
     const href = m[1].split('?')[0].split('#')[0].replace(/^\.\//, '');
     if (!href || /^(https?:|data:|\/)/i.test(href)) continue;
     const p = path.join(designDir, href);
-    if (isFile(p)) return { file: p, how: 'linked from design-system.html' };
+    if (!isFile(p)) continue;
+    if (['ds.css', 'design-system.css'].includes(path.basename(p))) return { file: p, how: 'linked from design-system.html' };
+    if (!first) first = p;
   }
+  if (first) return { file: first, how: 'linked from design-system.html' };
   if (configured && isFile(configured)) return { file: configured, how: 'project.config dsCss' };
   for (const n of ['ds.css', 'design-system.css']) {
     const p = path.join(designDir, n);

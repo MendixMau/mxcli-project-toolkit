@@ -44,15 +44,22 @@ mxtk_design_css_links() {
 # exists. Each argument is a candidate design/ directory, tried in order: first the
 # CSS its design-system.html links, then ds.css, then design-system.css. A linked file that
 # does not exist is skipped (the caller can report it with mxtk_design_css_links).
+# Among several linked stylesheets, a linked ds.css or design-system.css wins over the rest: a
+# showcase that links showcase.css and then ds.css means ds.css, never its own page chrome
+# (#888 review). The first other linked file counts only when neither documented name is linked.
 mxtk_design_css() {
-  local d f
+  local d f first
   for d in "$@"; do
     [ -n "$d" ] && [ -d "$d" ] || continue
+    first=""
     while IFS= read -r f; do
-      [ -n "$f" ] && [ -f "$f" ] && { printf '%s\n' "$f"; return 0; }
+      [ -n "$f" ] && [ -f "$f" ] || continue
+      case "${f##*/}" in ds.css|design-system.css) printf '%s\n' "$f"; return 0 ;; esac
+      [ -n "$first" ] || first="$f"
     done <<EOF
 $(mxtk_design_css_links "$d/design-system.html")
 EOF
+    [ -n "$first" ] && { printf '%s\n' "$first"; return 0; }
   done
   for d in "$@"; do
     [ -n "$d" ] && [ -d "$d" ] || continue

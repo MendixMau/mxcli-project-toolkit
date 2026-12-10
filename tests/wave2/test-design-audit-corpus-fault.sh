@@ -98,6 +98,21 @@ for id in rung6/invented-class/ rung6/never-promoted/ rung6/wireframe-chrome/ ru
   esac
 done
 
+echo "== A: a showcase linking showcase.css before ds.css resolves to ds.css (#888 review) =="
+M="$WORK/multilink/design"; mkdir -p "$M"
+echo '.showcase-grid { display: grid; }' > "$M/showcase.css"; echo '.ds-muted { color: #666; }' > "$M/ds.css"
+printf '<link rel="stylesheet" href="showcase.css">\n<link rel="stylesheet" href="ds.css">\n' > "$M/design-system.html"
+# design-audit.js runs on load, so lift resolveDesignCss out of its text instead of requiring it.
+resolve() {
+  node -e 'const fs=require("fs"),path=require("path");const js=fs.readFileSync(process.argv[1],"utf8");
+    const i=js.indexOf("\nfunction resolveDesignCss(");if(i<0){console.log("LIFT-FAIL");process.exit(0);}
+    const j=js.indexOf("\n}\n",i);const f=new Function("fs","path",js.slice(i+1,j+2)+"\nreturn resolveDesignCss;")(fs,path);
+    console.log(path.basename(f(process.argv[2],null).file));' "$SUT" "$M"
+}
+R="$(resolve)"; [ "$R" = ds.css ] && ok "showcase.css then ds.css -> ds.css" || bad "multi-link showcase" "$R"
+rm -f "$M/ds.css"
+R="$(resolve)"; [ "$R" = showcase.css ] && ok "neither documented name linked -> the first linked file" || bad "first-linked fallback" "$R"
+
 echo ""
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

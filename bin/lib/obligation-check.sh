@@ -243,29 +243,80 @@ _ob_modules() {
 # module an APPLIED script wrote to (docs/BUILD-LOG.md "applied" rows, written by exec.sh itself,
 # so true when nobody remembers to say so), plus modules with a dispatch or verify run. A planned
 # module the build has not reached owes nothing yet — briefs are written just in time, never
-# stockpiled. Prints one module per line. The platform list is exec.sh's own (its brief advisory).
+# stockpiled. Prints one module per line. The platform list is exec.sh's own (its brief advisory) plus the toolkit's own StyleGallery (Phase 2 gallery scripts) and the scaffold's MyFirstModule.
 _ob_brief_units() {
-  local root="$1" log n f mdir
+  local root="$1" log n f mdir idx names cands c nc rc tmp
+  # ONE index of every script file, built once per call (#896 review: a whole-tree find per applied
+  # script took 0.29 s -> 10.4 s with 120 scripts and a large sources/ tree). Only mdlsource folders
+  # are searched, in the three layouts the floor reads: <root>, <root>/app and <root>/apps/<App>.
+  idx="$(for f in "$root/mdlsource" "$root/app/mdlsource" "$root"/apps/*/mdlsource; do
+           [ -d "$f" ] && find "$f" -type f -name '*.mdl' -print 2>/dev/null
+         done | LC_ALL=C sort -u)"
+  names=""
+  for log in "$root/docs/BUILD-LOG.md" "$root/app/docs/BUILD-LOG.md"; do
+    [ -f "$log" ] || continue
+    # LC_ALL=C: the result cell holds multibyte marks; BSD awk exits 2 on them in a UTF-8 locale.
+    # A failure is "could not measure", said out loud (a "?" line), never an empty scope = PASS.
+    n="$(tr -d '\r' < "$log" | LC_ALL=C awk -F'|' '
+        NF >= 6 && tolower($5) ~ /(applied|partial)/ && tolower($5) !~ /(blocked|failed|refused|rolled)/ && $3 !~ /patch:/ {
+          x = $3; gsub(/[ `]/, "", x); sub(/^done-/, "", x); print x }' 2>/dev/null)"; rc=$?
+    if [ "$rc" -ne 0 ]; then echo "?cannot read ${log#$root/} ($rc)"; continue; fi
+    names="$names
+$n"
+  done
   {
-    for log in "$root/docs/BUILD-LOG.md" "$root/app/docs/BUILD-LOG.md"; do
-      [ -f "$log" ] || continue
-      tr -d '\r' < "$log" | awk -F'|' '
-        NF >= 6 && tolower($5) ~ /applied/ && tolower($5) !~ /(blocked|failed|refused|rolled)/ && $3 !~ /patch:/ {
-          x = $3; gsub(/[ `]/, "", x); sub(/^done-/, "", x); print x }' | sort -u | while IFS= read -r n; do
-        [ -n "$n" ] || continue
-        find "$root" \( -name node_modules -o -name .git \) -prune -o -type f \
-             \( -name "$n" -o -name "done-$n" \) -path '*mdlsource*' -print 2>/dev/null | while IFS= read -r f; do
-          # Comments stripped first (a `-- CREATE MODULE errors if` line named a module "errors").
-          sed -e 's#--.*$##' "$f" 2>/dev/null \
-            | grep -oiE '(create|alter|drop)[[:space:]]+(or[[:space:]]+modify[[:space:]]+)?(persistent[[:space:]]+|non-persistent[[:space:]]+)?[a-z_ ]*[[:space:]]"?([A-Za-z_][A-Za-z0-9_]*)"?\.' \
-            | grep -oE '"?[A-Za-z_][A-Za-z0-9_]*"?\.$' | tr -d '".'
-        done
-      done
-    done
+    # The log records the BASENAME only (exec.sh LOG_NAME), so a name shared by two files is
+    # ambiguous: a done- renamed file is the applied one; else only modules EVERY candidate writes
+    # count — a never-applied twin cannot owe a module the applied one did not touch.
+    # ONE awk for the whole set (a fork per script cost 2.4 s for 120 scripts): index x names, then
+    # each chosen file read once, comments stripped (`--` and /* */, exec.sh's own stripper) so a
+    # commented-out statement names no module.
+    LC_ALL=C awk -v names="$names" -v idx="$idx" '
+      BEGIN {
+        n = split(names, N, "\n"); for (i = 1; i <= n; i++) if (N[i] != "") want[N[i]] = 1
+        m = split(idx, I, "\n")
+        for (j = 1; j <= m; j++) {
+          if (I[j] == "") continue
+          b = I[j]; sub(/.*\//, "", b); done = 0
+          if (b ~ /^done-/) { b = substr(b, 6); done = 1 }
+          if (!(b in want)) continue
+          c[b]++; P[b, c[b]] = I[j]; D[b, c[b]] = done; if (done) dn[b]++
+        }
+        re = "(create|alter|drop)[[:space:]]+(or[[:space:]]+modify[[:space:]]+)?(persistent[[:space:]]+|non-persistent[[:space:]]+)?[a-z_ ]*[[:space:]]\"?[A-Za-z_][A-Za-z0-9_]*\"?[.]"
+        for (b in want) {
+          if (!(b in c)) continue
+          keep = 0; delete K
+          for (k = 1; k <= c[b]; k++) if (c[b] == 1 || dn[b] == 0 || D[b, k]) K[++keep] = P[b, k]
+          delete cnt
+          for (k = 1; k <= keep; k++) {
+            f = K[k]; inblk = 0; delete seen
+            while ((getline line < f) > 0) {
+              s = line; out = ""; i = 1
+              while (i <= length(s)) {
+                t = substr(s, i, 2)
+                if (!inblk && t == "/*") { inblk = 1; i += 2; continue }
+                if (inblk && t == "*/") { inblk = 0; i += 2; continue }
+                if (!inblk && t == "--") break
+                if (!inblk) out = out substr(s, i, 1)
+                i++
+              }
+              lc = tolower(out)
+              while (match(lc, re)) {
+                tok = substr(out, RSTART, RLENGTH); out = substr(out, RSTART + RLENGTH); lc = substr(lc, RSTART + RLENGTH)
+                sub(/"?[.]$/, "", tok); w = split(tok, W, /[[:space:]]+/); mod = W[w]; gsub(/"/, "", mod)
+                if (mod != "") seen[mod] = 1
+              }
+            }
+            close(f)
+            for (mod in seen) cnt[mod]++
+          }
+          for (mod in cnt) if (cnt[mod] >= keep) print mod
+        }
+      }' 2>/dev/null
     for mdir in "$root/.claude/loop/dispatch" "$root/.claude/loop/verify"; do
       [ -d "$mdir" ] && for f in "$mdir"/*/; do [ -d "$f" ] && basename "$f"; done
     done
-  } 2>/dev/null | sed '/^$/d' | grep -vxE 'System|Administration|Atlas_Core|Atlas_Web_Content|Atlas_UI_Resources|MxModelReflection|CommunityCommons|Encryption|NanoflowCommons|WebActions|DeepLink|MxTest' | LC_ALL=C sort -u
+  } 2>/dev/null | sed '/^$/d' | grep -vxE 'System|Administration|Atlas_Core|Atlas_Web_Content|Atlas_UI_Resources|MxModelReflection|CommunityCommons|Encryption|NanoflowCommons|WebActions|DeepLink|MxTest|StyleGallery|MyFirstModule' | LC_ALL=C sort -u
 }
 
 # ── the floor: owed by what was BUILT when nothing was planned ──────────────
@@ -847,6 +898,11 @@ mxtk_obligations_report() {
       module)  if [ "$match" = brief ]; then
                  # No applied-script evidence but pages were built (the floor): the built modules are owed.
                  units="$(_ob_brief_units "$root")"; brief_floor=0
+                 case "$units" in *'?'*) # could not measure: PENDING out loud, never an empty scope read as PASS
+                   printf 'Obligation %-10s PENDING — NOT MEASURED: %s; the scope of modules built could not be read (%s)\n' "$ob" "$(printf '%s\n' "$units" | sed -n 's/^?//p' | head -1)" "$skill"
+                   MXTK_OB_N_PENDING=$((MXTK_OB_N_PENDING+1)); [ "$MXTK_OB_STATUS" = "PASS" ] && MXTK_OB_STATUS="PENDING"
+                   continue ;;
+               esac
                  [ -z "$units" ] && [ "$floor" = 1 ] && { units="$modules"; brief_floor=1; }
                else units="$modules"; fi ;;
       cluster|project) units="$scope" ;;

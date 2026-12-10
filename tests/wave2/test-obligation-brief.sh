@@ -38,7 +38,8 @@ mk() {
   printf '# Build plan\n| # | Kind | Step |\n|---|---|---|\n| 1 | BRIEF | Module brief — Alpha |\n| 2 | BUILD | 10-alpha.mdl |\n| 3 | BRIEF | Module brief — Beta |\n| 4 | BUILD | 20-beta.mdl |\n| 5 | BRIEF | Module brief — Gamma |\n| 6 | BUILD | 30-gamma.mdl |\n' > "$P/architecture/build-plan.md"
   echo "# Alpha brief" > "$P/architecture/modules/Alpha/module-brief.md"
   printf 'create persistent entity Alpha.Thing (Name: String);\n' > "$P/mdlsource/10-alpha.mdl"
-  printf -- '-- CREATE MODULE errors if it exists\ncreate persistent entity Beta.Thing (Name: String);\n' > "$P/mdlsource/20-beta.mdl"
+  # Ghost/Ghost2 appear ONLY inside comments: they must never be owed (T1c).
+  printf -- '-- create persistent entity Ghost.X (Name: String);\n/* create persistent entity Ghost2.X\n   (Name: String); */\ncreate persistent entity Beta.Thing (Name: String);\n' > "$P/mdlsource/20-beta.mdl"
   printf 'create persistent entity Gamma.Thing (Name: String);\n' > "$P/mdlsource/30-gamma.mdl"
   printf '| when | script | gate | result | detail |\n|---|---|---|---|---|\n' > "$P/docs/BUILD-LOG.md"
   local s; for s in "$@"; do
@@ -59,7 +60,7 @@ case "$L" in
 esac
 case "$L" in *Alpha*NOT*|*"NOT DONE: Alpha"*) bad "T1b Alpha (briefed) listed as owed: $L" ;; *) ok "T1b the briefed module is not listed as owed" ;; esac
 # the comment line `-- CREATE MODULE errors` must not invent a module named "errors"
-case "$L" in *errors*) bad "T1c comment line produced a module 'errors': $L" ;; *) ok "T1c comments are not read for module names" ;; esac
+case "$L" in *Ghost*) bad "T1c a commented-out statement owes a module: $L" ;; *) ok "T1c -- and /* */ comments are not read for module names" ;; esac
 
 # T2 — every brief present, in the three accepted forms: PASS, 3 of 3.
 mk "$WORK/t2" 10-alpha.mdl 20-beta.mdl 30-gamma.mdl
@@ -104,17 +105,82 @@ if printf '%s\n' "$OUT" | grep -qE '^Obligation brief +PENDING — 1 of 3 discha
 OUT="$(bash "$GATE" "$WORK/t7" 4 2>&1)"
 if printf '%s\n' "$OUT" | grep -qE '^Obligation brief '; then bad "T8 stage 4 evaluated the stage-5 brief row"; else ok "T8 stage 4 does not evaluate the brief row"; fi
 
-# Mutations: each must make T1's assertion FAIL, or the test is not testing the fix.
-mutate() { # <name> <sed-expr> <file>
-  local M="$WORK/mut-$1"; mkdir -p "$M"; cp "$LIB"/* "$M"/ 2>/dev/null
-  sed -i.bak -e "$2" "$M/$3" && rm -f "$M/$3.bak"
-  cmp -s "$LIB/$3" "$M/$3" && { bad "$1 mutation did not change $3 (stale sed)"; return; }
-  local L; L="$(brief_line "$M" "$WORK/t1")"
-  case "$L" in *PENDING*"1 of 3"*Beta*Gamma*) bad "$1 mutant still passes T1 — the test does not pin the fix" ;; *) ok "$1 mutant is caught by T1 (${L:-no brief row})" ;; esac
+# T9 — toolkit / scaffold modules are never owed: the gallery scripts (brd-to-build-plan.md Phase 2),
+# MyFirstModule cleanup, platform modules.
+mk "$WORK/t9" 10-alpha.mdl 40-gallery.mdl
+printf 'create or modify page StyleGallery.Home (Title: x);\ndrop entity MyFirstModule.Entity_1;\nalter entity System.User add attribute A: String;\n' > "$WORK/t9/mdlsource/40-gallery.mdl"
+L="$(brief_line "$LIB" "$WORK/t9")"
+case "$L" in *PASS*"1 of 1"*) ok "T9 StyleGallery / MyFirstModule / System owe no brief" ;; *) bad "T9 got: ${L:-<none>}" ;; esac
+
+# T10 — two files share a name (the log records the basename only); only the applied one counts.
+mk "$WORK/t10" 10-alpha.mdl
+mkdir -p "$WORK/t10/mdlsource/1-a" "$WORK/t10/mdlsource/2-b"
+printf 'create persistent entity Alpha.Y (Name: String);\n' > "$WORK/t10/mdlsource/1-a/01-domain.mdl"
+printf 'create persistent entity Beta.Y (Name: String);\n' > "$WORK/t10/mdlsource/2-b/01-domain.mdl"
+printf '| 2026-12-01T10:00:00+0000 | `01-domain.mdl` | pass | ✅ applied | ok |\n' >> "$WORK/t10/docs/BUILD-LOG.md"
+L="$(brief_line "$LIB" "$WORK/t10")"
+case "$L" in *PASS*"1 of 1"*) ok "T10 a never-applied twin with the same file name owes nothing" ;; *) bad "T10 got: ${L:-<none>}" ;; esac
+cp -R "$WORK/t10" "$WORK/t10r"
+mv "$WORK/t10r/mdlsource/2-b/01-domain.mdl" "$WORK/t10r/mdlsource/2-b/done-01-domain.mdl"
+L="$(brief_line "$LIB" "$WORK/t10r")"
+case "$L" in *PENDING*Beta*) ok "T10b the done- renamed twin is the applied one" ;; *) bad "T10b got: ${L:-<none>}" ;; esac
+
+# T11 — a patch exec (log name "patch: <x>") does not reach a module.
+mk "$WORK/t11" 10-alpha.mdl
+printf '| 2026-12-01T10:00:00+0000 | `patch: 20-beta.mdl` | pass | ✅ applied | ok |\n' >> "$WORK/t11/docs/BUILD-LOG.md"
+L="$(brief_line "$LIB" "$WORK/t11")"
+case "$L" in *PASS*"1 of 1"*) ok "T11 patch rows do not reach a module" ;; *) bad "T11 got: ${L:-<none>}" ;; esac
+
+# T12 — a dispatch run reaches a module even with no applied row; two-tree layout reads app/docs/BUILD-LOG.md.
+mk "$WORK/t12" 10-alpha.mdl
+mkdir -p "$WORK/t12/.claude/loop/dispatch/Delta"
+L="$(brief_line "$LIB" "$WORK/t12")"
+case "$L" in *PENDING*Delta*) ok "T12 a dispatch dir reaches a module" ;; *) bad "T12 got: ${L:-<none>}" ;; esac
+mk "$WORK/t12b"; mkdir -p "$WORK/t12b/app/docs"; mv "$WORK/t12b/docs/BUILD-LOG.md" "$WORK/t12b/app/docs/BUILD-LOG.md"
+printf '| 2026-12-01T10:00:00+0000 | `20-beta.mdl` | pass | ✅ applied | ok |\n' >> "$WORK/t12b/app/docs/BUILD-LOG.md"
+L="$(brief_line "$LIB" "$WORK/t12b")"
+case "$L" in *PENDING*Beta*) ok "T12b two-tree: app/docs/BUILD-LOG.md is read" ;; *) bad "T12b got: ${L:-<none>}" ;; esac
+
+# T13 — the floor: pages built, no log, no brief directory -> the built modules owe a brief (the brief row
+# must not read PASS by absence while the look row owes Sales), and the floor line says where scope came from.
+P="$WORK/t13"; mkdir -p "$P/.claude/loop/look"; : > "$P/App.mpr"
+printf 'Toolkit commit: none\n\n| Stage | Decision | Status | Notes |\n|---|---|---|---|\n' > "$P/PROJECT.md"
+printf 'x\t1\tSales.Home\nx\t1\tHR.List\n' > "$P/.claude/loop/look/owed.tsv"
+OUT="$(bash "$LIB/obligation-check.sh" "$P" 2>&1 | grep -E '^Obligation brief ')"
+case "$OUT" in *PENDING*"0 of 2"*OWED*|*PENDING*"0 of 2"*) ok "T13 floor: built modules owe a brief" ;; *) bad "T13 got: ${OUT:-<none>}" ;; esac
+case "$OUT" in *"OWED BY WHAT WAS BUILT"*) ok "T13b floor line names where the scope came from" ;; *) bad "T13b floor line missing: $OUT" ;; esac
+OUT="$(bash "$LIB/obligation-check.sh" "$WORK/t1" 2>&1 | grep -E '^Obligation brief ')"
+case "$OUT" in *"OWED BY WHAT WAS BUILT"*) bad "T13c floor line printed for a log-scoped brief row" ;; *) ok "T13c no floor line when the scope is the applied scripts" ;; esac
+
+# T14 — a parse failure is NOT MEASURED (PENDING), never an empty scope read as PASS.
+mkdir -p "$WORK/shim"; printf '#!/bin/sh\nexit 2\n' > "$WORK/shim/awk"; chmod +x "$WORK/shim/awk"
+mk "$WORK/t14" 10-alpha.mdl 20-beta.mdl
+L="$(PATH="$WORK/shim:$PATH" bash "$LIB/obligation-check.sh" "$WORK/t14" 2>&1 | grep -E '^Obligation brief ' | head -1)"
+case "$L" in *PENDING*"NOT MEASURED"*) ok "T14 unreadable BUILD-LOG -> PENDING NOT MEASURED" ;; *) bad "T14 got: ${L:-<none>}" ;; esac
+
+# Mutations: each must make an assertion FAIL, or the test does not pin the fix.
+# mutate <name> <file> <sed-expr> <project> <expected-glob-of-the-CORRECT-line>
+mutate() {
+  local M="$WORK/mut-$1" L; mkdir -p "$M"; cp "$LIB"/* "$M"/ 2>/dev/null
+  sed -i.bak -e "$3" "$M/$2" && rm -f "$M/$2.bak"
+  cmp -s "$LIB/$2" "$M/$2" && { bad "$1 mutation did not change $2 (stale sed)"; return; }
+  L="$(bash "$M/obligation-check.sh" "$4" 2>&1 | grep -E '^Obligation brief ' | head -1)"
+  case "$L" in $5) bad "$1 mutant still passes — the test does not pin it" ;; *) ok "$1 mutant killed (${L:-no brief row})" ;; esac
 }
-mutate M1-scope-reverted 's/units="$(_ob_brief_units "$root")"/units="$modules"/' obligation-check.sh
-mutate M2-row-deleted '/^brief\t/d' obligations.tsv
-mutate M3-built-ignored 's/tolower(\$5) ~ \/applied\//tolower($5) ~ \/NEVERMATCH\//' obligation-check.sh
+mutate M1-scope-reverted obligation-check.sh 's/units="$(_ob_brief_units "$root")"/units="$modules"/' "$WORK/t1" '*PENDING*"1 of 3"*Beta*Gamma*'
+mutate M2-row-deleted obligations.tsv '/^brief[[:space:]]/d' "$WORK/t1" '*PENDING*"1 of 3"*Beta*Gamma*'
+mutate M3-applied-ignored obligation-check.sh 's/(applied|partial)/NEVERMATCH/' "$WORK/t1" '*PENDING*"1 of 3"*Beta*Gamma*'
+mutate M4-line-comments obligation-check.sh 's/if (!inblk \&\& t == "--") break/if (0) break/' "$WORK/t1" '*PENDING*"1 of 3"*Beta*Gamma*'
+mutate M5-block-comments obligation-check.sh 's#if (!inblk \&\& t == "/\*")#if (0)#' "$WORK/t1" '*PENDING*"1 of 3"*Beta*Gamma*'
+mutate M6-scaffold-filter obligation-check.sh 's/|StyleGallery|MyFirstModule//' "$WORK/t9" '*PASS*"1 of 1"*'
+mutate M7-platform-filter obligation-check.sh 's/grep -vxE .System|/grep -vxE '"'"'NOPE|/' "$WORK/t9" '*PASS*"1 of 1"*'
+mutate M8-floor-fallback obligation-check.sh 's/\[ -z "$units" \] \&\& \[ "$floor" = 1 \]/false/' "$WORK/t13" '*PENDING*"0 of 2"*'
+mutate M9-twin-ambiguity obligation-check.sh 's/cnt\[mod\] >= keep/cnt[mod] >= 1/' "$WORK/t10" '*PASS*"1 of 1"*'
+mutate M10-patch-rows obligation-check.sh 's/ \&\& \$3 !~ \/patch:\/ //' "$WORK/t11" '*PASS*"1 of 1"*'
+mutate M11-dispatch-dirs obligation-check.sh 's#loop/dispatch"#loop/none"#' "$WORK/t12" '*PENDING*Delta*'
+mutate M12-app-log obligation-check.sh 's#"$root/app/docs/BUILD-LOG.md"##' "$WORK/t12b" '*PENDING*Beta*'
+mutate M13-done-rename obligation-check.sh 's/if (b ~ \/\^done-\/) {/if (0) {/' "$WORK/t10r" '*PENDING*Beta*'
+mutate M14-parse-failure obligation-check.sh 's/if \[ "$rc" -ne 0 \]/if false/' "$WORK/t14" '*PENDING*"NOT MEASURED"*'
 
 echo "obligation-brief: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

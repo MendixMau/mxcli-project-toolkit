@@ -40,6 +40,11 @@
 #
 # Exit 0 clean, 1 violations found, 2 inspected nothing (NOT a pass).
 #
+# Also run by bin/exec.sh on every applied UI exec that creates a page, as an ADVISORY check
+# (#858): its verdict lands in the BUILD-LOG row as `shell: ok | N violation(s) | NOT RUN (why)`
+# plus `no-wireframe:<Page>` per unwireframed page, and never blocks the exec. Run it here, before
+# the exec, to catch a shell defect while it is still one script.
+#
 # Per-line opt-out, same idiom as check-design-portability.sh: a trailing
 # `-- page-shell-ok: <reason>` on the CREATE PAGE line. The reason is not optional; a bare
 # opt-out is indistinguishable from a suppression.

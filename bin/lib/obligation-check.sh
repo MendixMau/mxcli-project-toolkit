@@ -455,8 +455,9 @@ _ob_find() {
       [ -s "$f" ] && { printf '%s\n' "$f"; return 0; }
     done
     f="$root/architecture/build-plan.md"
-    if [ -s "$f" ] && tr -d '\r' < "$f" | sed -nE 's/^#+[[:space:]]+Module brief[[:space:]]+(—|–|-|:)[[:space:]]*([A-Za-z0-9_]+).*/\2/p' | grep -qx -- "$unit"; then
-      printf '%s\n' "$f"
+    if [ -s "$f" ]; then
+      local _bp_units; _bp_units="$(tr -d '\r' < "$f" | sed -nE 's/^#+[[:space:]]+Module brief[[:space:]]+(—|–|-|:)[[:space:]]*([A-Za-z0-9_]+).*/\2/p')"
+      grep -qx -- "$unit" <<<"$_bp_units" && printf '%s\n' "$f"
     fi
     return 0
   fi

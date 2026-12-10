@@ -475,6 +475,37 @@ _ob_has_denominator() {
     <<<"$(head -c 4000 "$1" 2>/dev/null | tr -d '\r\0')"
 }
 
+# _ob_denom_shortfall <mark> [<obligation>] -> prints "N of M" (plus the NOT DONE count when there is one) and
+# returns 0 when the stated denominator is NOT met; returns 1 when N = M, when no denominator can
+# be read, or when the shortfall is accounted for (#898). "3 of 8 pages looked at" used to
+# discharge the look because _ob_has_denominator only asked that SOME "N of M" appear.
+# Met = N equals M, or the mark lists each missing item as a `NOT DONE` line (`NOT DONE: <item>`
+# or `<#> NOT DONE — <reason>`, the shapes must-haves.md prescribes) and those lines number M - N.
+# N greater than M is a shortfall too: a count that cannot be read is not a covered one.
+# Same 4 KB window and "N of M" before "N/M" rule as the rest of this file; a slash form that is
+# part of a date (2026/11/17) is skipped. Only the stated numbers are compared: the real page or
+# element count is not cross-checked, because no obligations.tsv column names a source for it
+# (the look report may cover several modules; the sweep's M is the DOM at sweep time).
+_ob_denom_shortfall() {
+  local txt frag n m nd
+  # must-haves: its N already counts rows "ticked or NOT DONE" (skills/must-haves.md), so a NOT DONE
+  # line is never a second way to account for a gap there: N = M only.
+  txt="$(head -c 4000 "$1" 2>/dev/null | tr -d '\r\0')"
+  frag="$(printf '%s\n' "$txt" | grep -oiE -m1 '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+' | head -1)"
+  [ -n "$frag" ] || frag="$(printf '%s\n' "$txt" | grep -oE '(^|[^0-9/])[0-9]+[[:space:]]*/[[:space:]]*[0-9]+($|[^0-9/])' | head -1 | grep -oE '[0-9]+[[:space:]]*/[[:space:]]*[0-9]+')"
+  [ -n "$frag" ] || return 1
+  n="${frag%%[!0-9]*}"; m="${frag##*[!0-9]}"
+  [ -n "$n" ] && [ -n "$m" ] || return 1
+  [ "$n" -eq "$m" ] && return 1
+  nd=0
+  if [ "$n" -lt "$m" ] && [ "${2:-}" != "must-haves" ]; then
+    nd="$(tr -d '\r' < "$1" 2>/dev/null | grep -ciE 'NOT[[:space:]]+DONE[[:space:]]*[:—-]' || true)"
+    [ "${nd:-0}" -eq $((m - n)) ] && return 1
+  fi
+  printf '%s of %s%s' "$n" "$m" "$([ "$nd" -gt 0 ] && printf ', %s NOT DONE line(s) for %s missing' "$nd" $((m - n)))"
+  return 0
+}
+
 # _ob_stale <project-root> <artifact>  → prints "<hash>+<n>" and returns 0 if the mark has
 # expired; returns 1 if current, unstamped, or unmeasurable.
 #
@@ -830,7 +861,7 @@ mxtk_obligations_report() {
     case "$ob" in look|final-look|prototype-look) is_look=1 ;; esac
     [ "$ob" = "final-look" ] && needs_stamp=1
     [ "$ob" = "prototype-look" ] && needs_proto=1
-    local total=0 done_n=0 waived_n=0 failed="" incomplete="" noctl="" negv pending="" faulted="" stale="" noproof="" unstamped="" noproto="" norun="" u hit reason stale_at proof_why candidates c newest
+    local short total=0 done_n=0 waived_n=0 failed="" incomplete="" noctl="" negv pending="" faulted="" stale="" noproof="" unstamped="" noproto="" norun="" u hit reason stale_at proof_why candidates c newest
     while IFS= read -r u; do
       [ -n "$u" ] || continue
       total=$((total+1))
@@ -875,6 +906,10 @@ mxtk_obligations_report() {
             FAIL:*)       failed="$failed $u(${negv#FAIL:})" ;;
             INCOMPLETE:*) pending="$pending $u"; incomplete="$incomplete $u(${negv#INCOMPLETE:})" ;;
           esac
+        elif [ "$denom" = "yes" ] && [ "$ob" != "skeleton" ] && [ "$ob" != "design-reaches-app" ] && short="$(_ob_denom_shortfall "$hit" "$ob")"; then
+          # The stated denominator is not met (#898). Owed, not FAULT: the mark is honest, the pass
+          # is partial. skeleton has its own reading of its verdict line (above).
+          pending="$pending $u"; incomplete="$incomplete $u($short)"
         else
           done_n=$((done_n+1))
           [ "$ob" = "journeys" ] && _ob_control_unrecorded "$hit" && noctl="$noctl $u"
@@ -965,8 +1000,12 @@ mxtk_obligations_report() {
       printf 'Obligation %-10s   STALE:%s — the model was built past the report; re-run the pass (module-review.md stage 5, VALID AT)\n' \
         "$ob" "$stale"
     fi
-    [ -n "$incomplete" ] && printf 'Obligation %-10s   INCOMPLETE:%s — the proof states fewer rows proven than rows owed; a skeleton with a NOT RUN row is not proven (%s)\n' \
-      "$ob" "$incomplete" "$skill"
+    if [ -n "$incomplete" ]; then
+      local inc_why="its own stated denominator is not met (N of M, N not equal M, and no NOT DONE line per missing item); finish the pass or list each missing item as NOT DONE: <reason>"
+      [ "$ob" = "skeleton" ] && inc_why="the proof states fewer rows proven than rows owed; a skeleton with a NOT RUN row is not proven"
+      [ "$ob" = "must-haves" ] && inc_why="its own stated denominator is not met (N of M, N not equal M; N already counts NOT DONE rows); finish every row"
+      printf 'Obligation %-10s   INCOMPLETE:%s — %s (%s)\n' "$ob" "$incomplete" "$inc_why" "$skill"
+    fi
     [ -n "$noctl" ] && printf 'Obligation %-10s   NO CONTROL VERDICT RECORDED:%s — summary.tsv has no positive-control PASS/FINDING row (--quick, or the control rung did not run); the journeys ran, but nothing shows they can fail\n' \
       "$ob" "$noctl"
     [ -n "$norun" ] && printf 'Obligation %-10s   NOT RUN:%s — summary.tsv has no journeys PASS/FINDING row (runtime down, skipped, or the runner faulted); run bin/verify-module.sh with the app up\n' \

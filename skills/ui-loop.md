@@ -43,6 +43,7 @@ The gate was not missing. Its cadence was too coarse to catch anything early.
 After a script that creates or changes a page:
 
 1. **Run it and open the page** — through real navigation, as a real user role, not a direct URL.
+   An app that opens already signed in (no login form) is not that role: `login()` fails it.
 2. **Screenshot it, then open the PNG** (the Read tool). Take the viewport (`fullPage: false`,
    1280×800), not the whole page: a tall full-page shot reaches you shrunk to ~1024 px high
    with unreadable text. Below the fold, scroll and take a second viewport shot.

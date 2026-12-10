@@ -157,6 +157,8 @@ const DISPLAY_NAME = process.env.PROJECT_DISPLAY_NAME || ID.replace(/[-_]+/g, ' 
 // ── CONFIGURED: credentials ──────────────────────────────────────────────────
 // The demo accounts this app was seeded with. Prefer a non-admin identity so the
 // harness exercises the role grants a real user has.
+// DEFAULT_PASS stays this placeholder: the real demo password is exported as TEST_PASS from git-ignored
+// .env, never typed into this committed file (#893).
 const DEFAULT_USER = 'demo_test_user';
 const DEFAULT_PASS = 'Demo2025!';
 // Last-resort identity so a credential problem degrades to a reported finding

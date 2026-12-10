@@ -1749,6 +1749,22 @@ fi
 # It holds absolute session-log paths (user name, session ids). Same shape as doctor.sh's
 # receipt and toolkit.env lines; a project synced from an older toolkit has no such line.
 # -e, not -d: in a git worktree .git is a file. --no-index: a tracked file is never "ignored" otherwise.
+# .env holds DEMO_PASSWORD and other local secrets; the build plan names the variable only (#893).
+if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
+   && ! git -C "$PROJECT_DIR" check-ignore -q --no-index .env 2>/dev/null; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "Would add: .env to .gitignore (local secrets, never committed)"
+    CHANGES=$((CHANGES + 1))
+  else
+    _gi_rc=0
+    mxtk_gitignore_ensure "$PROJECT_DIR/.gitignore" .env '' '# Local secrets (DEMO_PASSWORD, ...) — never committed; the build plan names the variable only' '.env' || _gi_rc=$?
+    case "$_gi_rc" in
+      0) echo "Added: .env to .gitignore (local secrets)"; CHANGES=$((CHANGES + 1)) ;;
+      1) echo "Note: .env is already in .gitignore but git does not treat it as ignored — check for a later '!' line or the file's line endings." ;;
+      *) warn "could not write $PROJECT_DIR/.gitignore — add .env to it yourself." ;;
+    esac
+  fi
+fi
 if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
    && ! git -C "$PROJECT_DIR" check-ignore -q --no-index .claude/progress-report-sessions.txt 2>/dev/null; then
   if [ "$DRY_RUN" -eq 1 ]; then

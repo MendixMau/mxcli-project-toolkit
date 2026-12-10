@@ -245,7 +245,7 @@ _ob_modules() {
 # module the build has not reached owes nothing yet — briefs are written just in time, never
 # stockpiled. Prints one module per line. The platform list is exec.sh's own (its brief advisory) plus the toolkit's own StyleGallery (Phase 2 gallery scripts) and the scaffold's MyFirstModule.
 _ob_brief_units() {
-  local root="$1" log n f mdir idx names cands c nc rc tmp
+  local root="$1" log n f mdir idx names rc tn ti awk_out
   # ONE index of every script file, built once per call (#896 review: a whole-tree find per applied
   # script took 0.29 s -> 10.4 s with 120 scripts and a large sources/ tree). Only mdlsource folders
   # are searched, in the three layouts the floor reads: <root>, <root>/app and <root>/apps/<App>.
@@ -265,16 +265,23 @@ _ob_brief_units() {
 $n"
   done
   {
-    # The log records the BASENAME only (exec.sh LOG_NAME), so a name shared by two files is
-    # ambiguous: a done- renamed file is the applied one; else only modules EVERY candidate writes
-    # count — a never-applied twin cannot owe a module the applied one did not touch.
+    # The log records the BASENAME only (exec.sh LOG_NAME), so a name shared by two files (sales/
+    # 01-domain.mdl, hr/01-domain.mdl) is ambiguous. Over-owing is safer than under-owing: a module
+    # owed but unbuilt is waivable, a built one read as PASS is the bug of #896. So the modules of
+    # EVERY file sharing an applied name are owed (union).
+    # The index and names go to awk as FILES: one -v argument is capped at ~128 KB (1,500 scripts).
     # ONE awk for the whole set (a fork per script cost 2.4 s for 120 scripts): index x names, then
     # each chosen file read once, comments stripped (`--` and /* */, exec.sh's own stripper) so a
     # commented-out statement names no module.
-    LC_ALL=C awk -v names="$names" -v idx="$idx" '
+    tn="$(mktemp "${TMPDIR:-/tmp}/obbrief-n.XXXXXX")"; ti="$(mktemp "${TMPDIR:-/tmp}/obbrief-i.XXXXXX")"
+    if [ -z "$tn" ] || [ -z "$ti" ]; then echo "?cannot create a temp file"; rm -f "$tn" "$ti"; else
+    printf '%s\n' "$names" > "$tn"; printf '%s\n' "$idx" > "$ti"
+    awk_out="$(LC_ALL=C awk -v namesf="$tn" -v idxf="$ti" '
       BEGIN {
-        n = split(names, N, "\n"); for (i = 1; i <= n; i++) if (N[i] != "") want[N[i]] = 1
-        m = split(idx, I, "\n")
+        while ((getline ln < namesf) > 0) if (ln != "") want[ln] = 1
+        close(namesf)
+        m = 0; while ((getline ln < idxf) > 0) I[++m] = ln
+        close(idxf)
         for (j = 1; j <= m; j++) {
           if (I[j] == "") continue
           b = I[j]; sub(/.*\//, "", b); done = 0
@@ -286,7 +293,7 @@ $n"
         for (b in want) {
           if (!(b in c)) continue
           keep = 0; delete K
-          for (k = 1; k <= c[b]; k++) if (c[b] == 1 || dn[b] == 0 || D[b, k]) K[++keep] = P[b, k]
+          for (k = 1; k <= c[b]; k++) K[++keep] = P[b, k]
           delete cnt
           for (k = 1; k <= keep; k++) {
             f = K[k]; inblk = 0; delete seen
@@ -310,9 +317,12 @@ $n"
             close(f)
             for (mod in seen) cnt[mod]++
           }
-          for (mod in cnt) if (cnt[mod] >= keep) print mod
+          for (mod in cnt) print mod
         }
-      }' 2>/dev/null
+      }' 2>/dev/null)"; rc=$?
+    rm -f "$tn" "$ti"
+    if [ "$rc" -ne 0 ]; then echo "?module scan failed (awk exit $rc)"; else printf '%s\n' "$awk_out"; fi
+    fi
     for mdir in "$root/.claude/loop/dispatch" "$root/.claude/loop/verify"; do
       [ -d "$mdir" ] && for f in "$mdir"/*/; do [ -d "$f" ] && basename "$f"; done
     done

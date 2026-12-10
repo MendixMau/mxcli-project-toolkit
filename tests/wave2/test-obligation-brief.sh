@@ -112,18 +112,27 @@ printf 'create or modify page StyleGallery.Home (Title: x);\ndrop entity MyFirst
 L="$(brief_line "$LIB" "$WORK/t9")"
 case "$L" in *PASS*"1 of 1"*) ok "T9 StyleGallery / MyFirstModule / System owe no brief" ;; *) bad "T9 got: ${L:-<none>}" ;; esac
 
-# T10 — two files share a name (the log records the basename only); only the applied one counts.
+# T10 — two files share a name (the log records the basename only). Over-owing is safer than under-owing:
+# the modules of EVERY file with an applied name are owed, whether or not the twin was itself applied.
 mk "$WORK/t10" 10-alpha.mdl
 mkdir -p "$WORK/t10/mdlsource/1-a" "$WORK/t10/mdlsource/2-b"
 printf 'create persistent entity Alpha.Y (Name: String);\n' > "$WORK/t10/mdlsource/1-a/01-domain.mdl"
 printf 'create persistent entity Beta.Y (Name: String);\n' > "$WORK/t10/mdlsource/2-b/01-domain.mdl"
 printf '| 2026-12-01T10:00:00+0000 | `01-domain.mdl` | pass | ✅ applied | ok |\n' >> "$WORK/t10/docs/BUILD-LOG.md"
 L="$(brief_line "$LIB" "$WORK/t10")"
-case "$L" in *PASS*"1 of 1"*) ok "T10 a never-applied twin with the same file name owes nothing" ;; *) bad "T10 got: ${L:-<none>}" ;; esac
+case "$L" in *PENDING*"1 of 2"*Beta*) ok "T10 same-named twins: both modules owed (union)" ;; *) bad "T10 got: ${L:-<none>}" ;; esac
+# T10b — a done- renamed twin no longer hides the plain one, nor the reverse.
 cp -R "$WORK/t10" "$WORK/t10r"
-mv "$WORK/t10r/mdlsource/2-b/01-domain.mdl" "$WORK/t10r/mdlsource/2-b/done-01-domain.mdl"
+mv "$WORK/t10r/mdlsource/1-a/01-domain.mdl" "$WORK/t10r/mdlsource/1-a/done-01-domain.mdl"
 L="$(brief_line "$LIB" "$WORK/t10r")"
-case "$L" in *PENDING*Beta*) ok "T10b the done- renamed twin is the applied one" ;; *) bad "T10b got: ${L:-<none>}" ;; esac
+case "$L" in *PENDING*"1 of 2"*Beta*) ok "T10b done- twin plus plain twin: Beta (the plain one) still owed" ;; *) bad "T10b got: ${L:-<none>}" ;; esac
+# T10c — the per-module folder layout of the review probe: sales/ and hr/, both applied, no brief for either.
+mk "$WORK/t10c"; rm -rf "$WORK/t10c/architecture/modules/Alpha" "$WORK/t10c/mdlsource"/*; mkdir -p "$WORK/t10c/architecture/modules/Other" "$WORK/t10c/mdlsource/sales" "$WORK/t10c/mdlsource/hr"
+printf 'create persistent entity Sales.Y (Name: String);\n' > "$WORK/t10c/mdlsource/sales/01-domain.mdl"
+printf 'create persistent entity HR.Y (Name: String);\n' > "$WORK/t10c/mdlsource/hr/01-domain.mdl"
+printf '| 2026-12-01T10:00:00+0000 | `01-domain.mdl` | pass | ✅ applied | ok |\n| 2026-12-01T10:00:00+0000 | `01-domain.mdl` | pass | ✅ applied | ok |\n' >> "$WORK/t10c/docs/BUILD-LOG.md"
+L="$(brief_line "$LIB" "$WORK/t10c")"
+case "$L" in *PENDING*"0 of 2"*HR*Sales*) ok "T10c sales/ and hr/ 01-domain.mdl both applied: both owed" ;; *) bad "T10c got: ${L:-<none>}" ;; esac
 
 # T11 — a patch exec (log name "patch: <x>") does not reach a module.
 mk "$WORK/t11" 10-alpha.mdl
@@ -158,6 +167,27 @@ mk "$WORK/t14" 10-alpha.mdl 20-beta.mdl
 L="$(PATH="$WORK/shim:$PATH" bash "$LIB/obligation-check.sh" "$WORK/t14" 2>&1 | grep -E '^Obligation brief ' | head -1)"
 case "$L" in *PENDING*"NOT MEASURED"*) ok "T14 unreadable BUILD-LOG -> PENDING NOT MEASURED" ;; *) bad "T14 got: ${L:-<none>}" ;; esac
 
+# T15 — a PARTIAL exec wrote part of the model: reached.
+mk "$WORK/t15" 10-alpha.mdl
+printf '| 2026-12-01T10:00:00+0000 | `20-beta.mdl` | fail | ⚠️ PARTIAL | 2 of 3 statements |\n' >> "$WORK/t15/docs/BUILD-LOG.md"
+L="$(brief_line "$LIB" "$WORK/t15")"
+case "$L" in *PENDING*"1 of 2"*Beta*) ok "T15 a PARTIAL row reaches the module" ;; *) bad "T15 got: ${L:-<none>}" ;; esac
+
+# T16 — 1,500 scripts (> 128 KB of paths): the index is passed as a file, so nothing fails open.
+P="$WORK/t16"; mk "$P" 10-alpha.mdl
+D="$P/mdlsource/$(printf 'very-long-phase-folder-name-%.0s' 1 2 3 4)"; mkdir -p "$D"
+i=0; while [ $i -lt 1500 ]; do i=$((i+1)); printf 'create persistent entity Big.E%d (N: String);\n' $i > "$D/s$i-with-a-long-script-name-to-fill-the-path-budget.mdl"; done
+( j=0; while [ $j -lt 1500 ]; do j=$((j+1)); printf '| 2026-12-01T10:00:00+0000 | `s%d-with-a-long-script-name-to-fill-the-path-budget.mdl` | pass | ✅ applied | ok |\n' $j; done ) >> "$P/docs/BUILD-LOG.md"
+L="$(brief_line "$LIB" "$P")"
+case "$L" in *PENDING*"1 of 2"*Big*) ok "T16 1,500 scripts: Big owed, no silent PASS" ;; *) bad "T16 got: ${L:-<none>}" ;; esac
+
+# T19 — the module scan failing (awk exit 2 on the scan call only) is NOT MEASURED, never PASS.
+REALAWK="$(command -v awk)"; mkdir -p "$WORK/shim2"
+printf '#!/bin/sh\ncase "$*" in *namesf=*) exit 2 ;; esac\nexec %s "$@"\n' "$REALAWK" > "$WORK/shim2/awk"; chmod +x "$WORK/shim2/awk"
+mk "$WORK/t19" 10-alpha.mdl 20-beta.mdl
+L="$(PATH="$WORK/shim2:$PATH" bash "$LIB/obligation-check.sh" "$WORK/t19" 2>&1 | grep -E '^Obligation brief ' | head -1)"
+case "$L" in *PENDING*"NOT MEASURED"*) ok "T19 a failed module scan -> PENDING NOT MEASURED" ;; *) bad "T19 got: ${L:-<none>}" ;; esac
+
 # Mutations: each must make an assertion FAIL, or the test does not pin the fix.
 # mutate <name> <file> <sed-expr> <project> <expected-glob-of-the-CORRECT-line>
 mutate() {
@@ -175,12 +205,16 @@ mutate M5-block-comments obligation-check.sh 's#if (!inblk \&\& t == "/\*")#if (
 mutate M6-scaffold-filter obligation-check.sh 's/|StyleGallery|MyFirstModule//' "$WORK/t9" '*PASS*"1 of 1"*'
 mutate M7-platform-filter obligation-check.sh 's/grep -vxE .System|/grep -vxE '"'"'NOPE|/' "$WORK/t9" '*PASS*"1 of 1"*'
 mutate M8-floor-fallback obligation-check.sh 's/\[ -z "$units" \] \&\& \[ "$floor" = 1 \]/false/' "$WORK/t13" '*PENDING*"0 of 2"*'
-mutate M9-twin-ambiguity obligation-check.sh 's/cnt\[mod\] >= keep/cnt[mod] >= 1/' "$WORK/t10" '*PASS*"1 of 1"*'
+mutate M9-union-first-only obligation-check.sh 's/K\[++keep\] = P\[b, k\]/if (k == 1) K[++keep] = P[b, k]/' "$WORK/t10c" '*PENDING*"0 of 2"*HR*Sales*'
 mutate M10-patch-rows obligation-check.sh 's/ \&\& \$3 !~ \/patch:\/ //' "$WORK/t11" '*PASS*"1 of 1"*'
 mutate M11-dispatch-dirs obligation-check.sh 's#loop/dispatch"#loop/none"#' "$WORK/t12" '*PENDING*Delta*'
 mutate M12-app-log obligation-check.sh 's#"$root/app/docs/BUILD-LOG.md"##' "$WORK/t12b" '*PENDING*Beta*'
-mutate M13-done-rename obligation-check.sh 's/if (b ~ \/\^done-\/) {/if (0) {/' "$WORK/t10r" '*PENDING*Beta*'
+mutate M13-done-rename obligation-check.sh 's/if (b ~ \/\^done-\/) {/if (0) {/' "$WORK/t10r" '*PENDING*"1 of 2"*Beta*'
 mutate M14-parse-failure obligation-check.sh 's/if \[ "$rc" -ne 0 \]/if false/' "$WORK/t14" '*PENDING*"NOT MEASURED"*'
+
+mutate M15-partial obligation-check.sh 's/(applied|partial)/(applied)/' "$WORK/t15" '*PENDING*"1 of 2"*Beta*'
+mutate M16-index-as-argument obligation-check.sh 's/-v idxf="$ti"/-v idxf="$ti" -v big="$idx"/' "$WORK/t16" '*PENDING*"1 of 2"*Big*'
+mutate M17-scan-failure-ignored obligation-check.sh 's/if \[ "$rc" -ne 0 \]; then echo "?module scan/if false; then echo "?module scan/' "$WORK/t19" '*PENDING*"NOT MEASURED"*'
 
 echo "obligation-brief: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

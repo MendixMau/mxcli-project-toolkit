@@ -331,6 +331,29 @@ async function login(page) {
   for (const id of identities) {
     for (let attempt = 1; attempt <= 3; attempt++) {
       const submitted = await loginOnce(page, id.user, id.pass);
+      // The app opened already signed in: no login form, so NO credential was sent and the
+      // session belongs to whoever the app chose (anonymous access, or a dev auto-login that
+      // is often the administrator). It is NOT the configured identity, and reporting
+      // `user: id.user` here made LOOK, design-audit and journeys certify an admin session
+      // as a persona run (#859). Fail loudly — unless the project declared it has no login
+      // (cfg.allowNoLogin), in which case the run is ok but carries no persona.
+      // The fallback identity is not tried: it would land on the same session.
+      if (submitted === ALREADY_IN) {
+        if (cfg.allowNoLogin) {
+          console.log('    ⚠ no login form: the app opened already signed in (ALLOW_NO_LOGIN) — ' +
+                      'running as the app\'s own session, not as any configured persona');
+          return { ok: true, user: NO_LOGIN_USER, usedFallback: false, noLogin: true,
+                   reason: 'no login form; ALLOW_NO_LOGIN set' };
+        }
+        reason = `no login form: the app at ${cfg.baseUrl}/ opened already signed in and ` +
+          `${cfg.baseUrl}/login.html showed no form either, so no ` +
+          `credential was sent and the session is not "${id.user}" (anonymous access or a dev ` +
+          'auto-login, often the administrator). Nothing measured here would be the persona\'s. ' +
+          'Turn the auto-login off, or set ALLOW_NO_LOGIN=1 (or allowNoLogin: true in ' +
+          'project.config.js) for an app that really has no sign-in.';
+        console.log(`    ✗ login as "${id.user}" NOT DONE: ${reason}`);
+        return { ok: false, user: NO_LOGIN_USER, usedFallback: false, fault: true, noLogin: true, reason };
+      }
       if (!submitted) {
         // Login form never rendered — no credentials sent, no attempt burned.
         // Safe to wait for the client to settle and try again.
@@ -402,7 +425,13 @@ async function logout(page) {
 
 // Submits one set of credentials. Returns true only if they were actually sent,
 // so the caller can distinguish "rejected" (never retry) from "form never
-// appeared" (safe to retry — no login attempt was consumed).
+// appeared" (safe to retry — no login attempt was consumed). Returns ALREADY_IN
+// when the app is showing with no form at all: nothing was sent, and the session
+// is not ours (#859) — it used to return true here, i.e. "submitted".
+const ALREADY_IN = 'already-in';
+// The `user` a no-login session reports: never a configured name, so no identity
+// check (assertIdentity, personaMismatch) can match it to a persona.
+const NO_LOGIN_USER = '(no login: session opened by the app)';
 async function loginOnce(page, user, pass) {
   let submitted = false;
   await page.context().clearCookies();
@@ -414,10 +443,18 @@ async function loginOnce(page, user, pass) {
     .waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(600).catch(() => {});
   const pwField = page.locator('#passwordInput, input[type=password]').first();
-  // Already inside the app (no form at all) — nothing to submit.
+  // Already inside the app (no form at all) — nothing submitted, and nobody signed in by us.
+  // An app with anonymous access (or a dev auto-login) lands here while its login page still
+  // exists, so try /login.html first, as page-audit.js does; only when that has no form either
+  // is the session the app's own (#859).
   if (!(await page.locator('#passwordInput, input[type=password]').count().catch(() => 0))
       && await page.locator('.mx-page').first().isVisible({ timeout: 1000 }).catch(() => false)) {
-    return true;
+    // The opt-in wins: Mendix serves a form at /login.html for every app, so trying it first
+    // would make ALLOW_NO_LOGIN unreachable (#886 re-review).
+    if (cfg.allowNoLogin) return ALREADY_IN;
+    await page.goto(cfg.baseUrl + '/login.html', { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await pwField.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    if (!(await pwField.isVisible().catch(() => false))) return ALREADY_IN;
   }
   if (await pwField.isVisible({ timeout: 5000 }).catch(() => false)) {
     // Use fill() directly — fast, skips humanMove bezier for the login form
@@ -458,7 +495,8 @@ async function loginOnce(page, user, pass) {
 // The fallback stays available (a credential problem should degrade to a
 // reported finding, not a zero-coverage run) but it can no longer be silent.
 function assertIdentity(li, A) {
-  A('[UI] logged in', li.ok, li.user || li.reason);
+  // On failure show WHY (e.g. "no login form: …"), not the placeholder user name (#859 review).
+  A('[UI] logged in', li.ok, li.ok ? li.user : (li.reason || li.user));
   A(`[UI] running as configured identity "${cfg.user}"`,
     li.ok && !li.usedFallback && li.user === cfg.user,
     li.usedFallback

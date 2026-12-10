@@ -182,6 +182,11 @@ const cfg = {
   // instead of a zero-coverage run. Set FALLBACK_USER='' to disable.
   fallbackUser: CREDS.fallbackUser,
   fallbackPass: CREDS.fallbackPass,
+  // An app that really has no sign-in (anonymous access only). Without this, login() refuses
+  // a root URL that opens already signed in (no login form, no credential sent): that session
+  // is the app's choice — often a dev auto-login as the administrator — never the configured
+  // persona (#859). Opt in with ALLOW_NO_LOGIN=1, or `allowNoLogin: true` in project.config.js.
+  allowNoLogin: process.env.ALLOW_NO_LOGIN === '1' || PROJ.allowNoLogin === true,
   // HEADLESS by default. Verification runs are read by their report, not watched,
   // and a window that steals focus makes the machine unusable for the length of a
   // run. Opt in with HEADED=1 for the demo/watch-me mode this harness also serves.

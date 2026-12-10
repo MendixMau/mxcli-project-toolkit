@@ -587,6 +587,15 @@ else
   echo "Created/updated: .gitignore (.mxtk/ ignored)"
 fi
 
+# .env holds the demo password (DEMO_PASSWORD) and any other secret the build needs; the plan
+# names the variable, never the value (brd-to-build-plan.md Step 7, #893). Never shared.
+if mxtk_gitignore_has "$GITIGNORE" .env; then
+  echo "Skip: .env already listed in .gitignore."
+else
+  mxtk_gitignore_ensure "$GITIGNORE" .env '# Local secrets (DEMO_PASSWORD, ...) — never committed; the build plan names the variable only' '.env'
+  echo "Created/updated: .gitignore (.env ignored)"
+fi
+
 # .claude/settings.local.json (Claude Code's own "project local" precedence tier — see
 # https://code.claude.com/docs/en/settings) holds the install-claude-permissions.sh allow
 # entries that embed $TOOLKIT_ROOT, an absolute path under this machine's home directory.

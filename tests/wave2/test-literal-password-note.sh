@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fixture for #893: gate-check Stage 4 NOTES (never fails, never prints the value) a build plan or module
 # brief that writes a literal password; init-project.sh and sync-project.sh git-ignore .env.
-#   tests/wave2/test-literal-password-note.sh /path/to/gate-check.sh
+# usage: tests/wave2/test-literal-password-note.sh /path/to/gate-check.sh
 set -uo pipefail
 GATE="${1:?usage: test-literal-password-note.sh /path/to/gate-check.sh}"
 ROOT="$(cd "$(dirname "$GATE")/.." && pwd)"

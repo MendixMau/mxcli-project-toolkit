@@ -50,6 +50,7 @@ OBLIGATIONS_TSV="${OBLIGATIONS_TSV:-$_OB_LIB_DIR/obligations.tsv}"
 # about forty of them is a check nobody reads. Adding a new verify-group skill should cost one
 # line here or one row in obligations.tsv; that is the whole point.
 MXTK_OBLIGATIONS_NOROUTE="
+mxcli-reports        report-only pages; the one blocking use is read by gate-check Stage 6 and the artifact check, not a per-module obligation
 verify-module          the instrument; the journeys obligation measures its output
 testing-shape          vocabulary for the brief's test plan, not a pass
 harness-architecture   architecture rules for the instruments, not a pass over the app

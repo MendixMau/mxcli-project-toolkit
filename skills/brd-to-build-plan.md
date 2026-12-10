@@ -402,6 +402,8 @@ harness. This is the *moment*; the shape is Step 1's column and the detail is th
 >
 > Denominator: N modules → N close rows, ⌈N/3⌉ or more coherence rows, and exactly one final gate row.
 >
+> **mxcli report rows** (`mxcli-reports.md`; `RUN` rows, report only except the last): one at the end of Stage 4, `bin/mxcli-reports.sh stage4` (architecture, traceability, dependencies; Pass = `3 of 3 ran`); one per module close is already inside `bin/module-close.sh` (section 2b), so it needs no row of its own; one before release, `bin/mxcli-reports.sh prerelease --against <deployed git revision or .mpr>` (Pass = readiness, release and dependencies do not block: `gate-check.sh <project> 6`).
+>
 > `gate-check.sh <project> 4` counts them. N is the modules under `architecture/modules/<Module>/`
 > plus any `## Module brief — <Module>` section; a close row is a step row naming
 > `verify-module.sh <Module>`; coherence rows are owed from two modules up; the last step row

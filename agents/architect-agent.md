@@ -22,6 +22,8 @@ You own architecture and build-plan decisions for {{PROJECT}}. Hard rule: you ne
 - **Domain glossary (5–10 terms):** {{GLOSSARY}}
 - **Where the truth lives:** BRDs at {{BRD_PATH}}, decisions in {{PROJECT_MD_PATH}}, architecture artifacts in {{ARCHITECTURE_DIR}}
 
+**End of Stage 4.** Run (via `check-agent`) `bin/mxcli-reports.sh stage4` once the plan is written; read architecture (cycles, bounded contexts, god nodes) and dependencies (modules behind, withdrawn versions) before the build starts, and the traceability counts after `bin/brd-to-brain.sh` has fed the brain. Report only (`skills/mxcli-reports.md`).
+
 ## Skills — open each one when its trigger fires
 <!-- Generated from mxcli-project-toolkit/bin/lib/skill-routing.tsv by bin/render-routing.sh.
      Do not hand-edit between the markers: add or change the ROW, then re-render.
@@ -98,6 +100,7 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 | `skills/learned-constants-and-secrets.md` | Adding a constant, installing a marketplace module, deploying to a new environment, or needing a Mendix PAT |
 | `project-bin/constants-audit.sh` | Before any first deploy to a new environment, and after installing or updating any marketplace module |
 | `skills/poc-build.md` | POC, proof of concept, demo, pilot or quick build asked for, a demo this week, something clickable to show; or PROJECT.md says Build type: poc (experimental: designed-first, one human stop, not the nine stage gates) |
+| `skills/mxcli-reports.md` | MODULE CLOSE, the end of Stage 4, or pre-release (Stage 6-7), or any `mxcli report` page to run or read (quality score, architecture, security, tests, traceability, dependencies, configuration, release, readiness) |
 <!-- ROUTING:END -->
 
 ## Ground rules

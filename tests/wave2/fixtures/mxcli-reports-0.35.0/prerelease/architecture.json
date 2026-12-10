@@ -1,0 +1,145 @@
+{
+  "kind": "architecture",
+  "schema": 1,
+  "project": "ExampleApp",
+  "generated": "2026-12-10 08:05",
+  "mxcli": "v0.35.0",
+  "method": [
+    "Every number is read from the mxcli catalog (`refresh catalog full`, plus the `communities` pass for clusters, layers and centrality). Each section is a query over `CATALOG.REFS` or a `CATALOG.GRAPH_*` view and can be re-run by hand.",
+    "The app is the project's own modules: Marketplace modules, `System` and the test runner's `MxTest` are outside unless `--include-marketplace` or `--modules` says otherwise. Their edges from app modules are listed under \"Outside the app\".",
+    "Domain dependencies are every reference kind except screen wiring (`layout`, `show_page`, `menu_item`, `home_page`, `widget`, `snippet_call`). The map, layers, matrix and cycles use domain edges only; navigation is reported separately.",
+    "A module's layer is the longest path from it down the condensed domain graph to a module with no dependencies; modules in a cycle share a layer.",
+    "Cohesion is internal references divided by internal plus outbound references, over every kind.",
+    "Clusters are Leiden communities over the structural kinds (`CATALOG.GRAPH_ANALYSIS_SCOPE`), restricted to app modules; clusters smaller than three documents are counted, not shown."
+  ],
+  "limits": [
+    "References made from Java actions are not in the graph (ako/mxcli#1819): a microflow called only from Java reads as unused, and a dependency through Java is invisible.",
+    "A name in a string — a constant's value, a `call microflow` by name, a URL — is not a reference. Such documents are marked \"verify\", never \"used\".",
+    "Layers and cycles are about module dependencies, not runtime behaviour: a cycle closed by one reference is as much a cycle as one closed by a hundred.",
+    "Cluster labels are derived (dominant module, then most central member); they are not names. Name them with `--annotations`."
+  ],
+  "data": {
+    "scope": {
+      "app": [
+        "FailMod",
+        "MyFirstModule",
+        "ExampleMod"
+      ],
+      "outside": [
+        "Administration",
+        "Atlas_Core",
+        "Atlas_Web_Content",
+        "DataWidgets",
+        "FeedbackModule",
+        "NanoflowCommons",
+        "System",
+        "WebActions"
+      ]
+    },
+    "navigationKinds": [
+      "layout",
+      "show_page",
+      "menu_item",
+      "home_page",
+      "widget",
+      "snippet_call"
+    ],
+    "modules": [
+      {
+        "name": "FailMod",
+        "layer": 0,
+        "documents": 0,
+        "internal": 0,
+        "externalOut": 0,
+        "externalIn": 0,
+        "cohesion": -1,
+        "fanIn": 0,
+        "fanOut": 0,
+        "navShare": 0,
+        "inCycle": false
+      },
+      {
+        "name": "MyFirstModule",
+        "layer": 0,
+        "documents": 4,
+        "internal": 1,
+        "externalOut": 1,
+        "externalIn": 0,
+        "cohesion": 50,
+        "fanIn": 0,
+        "fanOut": 0,
+        "navShare": 100,
+        "inCycle": false
+      },
+      {
+        "name": "ExampleMod",
+        "layer": 0,
+        "documents": 4,
+        "internal": 0,
+        "externalOut": 0,
+        "externalIn": 0,
+        "cohesion": -1,
+        "fanIn": 0,
+        "fanOut": 0,
+        "navShare": 0,
+        "inCycle": false
+      }
+    ],
+    "domainEdges": null,
+    "navigationEdges": null,
+    "outsideEdges": [
+      {
+        "from": "MyFirstModule",
+        "to": "Atlas_Core",
+        "refs": 1,
+        "kinds": [
+          "snippet_call"
+        ],
+        "samples": [
+          "MyFirstModule.App_Default → Atlas_Core.LanguageSelectorWidget (snippet_call)"
+        ]
+      }
+    ],
+    "cycles": null,
+    "modulesInCyclesWithNavigation": 0,
+    "communitiesComputed": true,
+    "communities": null,
+    "smallCommunities": 0,
+    "godNodes": [
+      {
+        "name": "MyFirstModule.Home_Web",
+        "type": "PAGE",
+        "module": "MyFirstModule",
+        "in": 2,
+        "out": 2,
+        "degree": 4,
+        "betweenness": 0
+      },
+      {
+        "name": "MyFirstModule.App_Default",
+        "type": "LAYOUT",
+        "module": "MyFirstModule",
+        "in": 1,
+        "out": 1,
+        "degree": 2,
+        "betweenness": 0
+      }
+    ],
+    "bridges": null,
+    "hotspots": null,
+    "unused": [
+      {
+        "name": "MyFirstModule.MyFirstLogic",
+        "type": "MICROFLOW",
+        "module": "MyFirstModule",
+        "verdict": "unused"
+      },
+      {
+        "name": "ExampleMod.Customer",
+        "type": "ENTITY",
+        "module": "ExampleMod",
+        "verdict": "unused"
+      }
+    ]
+  }
+}

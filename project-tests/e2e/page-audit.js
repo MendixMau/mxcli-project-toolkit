@@ -61,6 +61,14 @@ const { ensureScope } = require('./scope-ensure.js');
 // require here where ./config is not: it has NO side effects at require time
 // (see the comment near the login below, and the header of project.config.js).
 const PROJ = require('./project.config');
+// The sign-in password. Same rule as config.js effectivePass (not required here: config.js exits
+// on require): DEMO_PASSWORD from git-ignored .env fills in only where an older project.config.js
+// still has the template placeholder, so the audit never submits the placeholder (#893, #278).
+// tests/wave2/test-journey-preflight.sh extracts this function and asserts it equals config.js effectivePass.
+function auditSignInPass(configPass, env = process.env) {
+  if (env.TEST_PASS || env.APP_PASS) return configPass;
+  return env.DEMO_PASSWORD && configPass === 'Demo2025!' ? env.DEMO_PASSWORD : configPass;   // 'Demo2025!' = config.js TEMPLATE_PASSWORDS
+}
 
 const ROOT = PROJ.root;
 const MPR = PROJ.mprName;
@@ -528,9 +536,10 @@ async function liveSweep(pages, perPage) {
     // PROJ.credentials() is the single resolver — and, unlike ./config, it is a
     // NON-EXITING accessor, so requiring it here does not break the rule above.
     const { user, pass } = PROJ.credentials();
+    const signInPass = auditSignInPass(pass);
     await page.goto(`${app.baseUrl}/login.html`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.fill('#usernameInput, input[name="username"], #username', user).catch(() => {});
-    await page.fill('#passwordInput, input[name="password"], #password', pass).catch(() => {});
+    await page.fill('#passwordInput, input[name="password"], #password', signInPass).catch(() => {});
     await page.click('#loginButton, button[type="submit"], .login-button').catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
 

@@ -134,6 +134,16 @@ out('EP', [
   [ep({ env: {}, creds: OLD }), ps({ env: {}, creds: OLD })],
   [ep({ env: { DEMO_PASSWORD: 'dp-value' }, creds: REAL }), ps({ env: { DEMO_PASSWORD: 'dp-value' }, creds: REAL })],
 ]);
+// page-audit.js signs in with its own copy of the rule (it cannot require config.js, which exits):
+// extract it and compare with effectivePass on every scenario, so the two cannot drift (#893)
+{
+  const src = require('fs').readFileSync(process.env.AUDIT_JS, 'utf8');
+  const m = src.match(/function auditSignInPass[\s\S]*?\n}\n/);
+  const aud = m ? new Function(m[0] + '; return auditSignInPass;')() : () => 'NOFN';
+  const envs = [{ DEMO_PASSWORD: 'dp-value' }, {}, { TEST_PASS: 'tp', DEMO_PASSWORD: 'dp-value' }];
+  const same = [OLD, REAL].every(c => envs.every(env => aud(c.pass, env) === ep({ env, creds: c })));
+  out('AUDIT', { same, placeholderFixed: aud('Demo2025!', { DEMO_PASSWORD: 'dp-value' }) === 'dp-value' });
+}
 // the shipped template's DEFAULT_PASS is the placeholder this list names
 out('TPL_LISTED', (C.TEMPLATE_PASSWORDS || []).includes(E.TPL_PASS));
 
@@ -240,7 +250,7 @@ cp "$(dirname "$SUT")/example.journey.json" "$WORK/tests/e2e/" 2>/dev/null \
 
 TPL_PASS="$(sed -n "s/^const DEFAULT_PASS = '\(.*\)';.*/\1/p" "$CFG" | head -1)"
 OUT="$(cd "$WORK/tests/e2e" && printf '%s' "$JS" | env -u M2EE_ADMIN_PASS -u M2EE_ADMIN_PORT \
-       APP_PORT=1 MARK="$MARK" TPL_PASS="$TPL_PASS" CRED_ROOT="$CRED" BARE_ROOT="$BARE" node - 2>&1)"
+       APP_PORT=1 MARK="$MARK" TPL_PASS="$TPL_PASS" AUDIT_JS="$E2E/page-audit.js" CRED_ROOT="$CRED" BARE_ROOT="$BARE" node - 2>&1)"
 line() { printf '%s\n' "$OUT" | sed -n "s/^$1 //p"; }
 if printf '%s\n' "$OUT" | grep -qx NOFN; then
   bad "journey-runner.js exports no preflight/orderJourneys — #286 not addressed"
@@ -275,6 +285,8 @@ echo "== T2b': only the template placeholder is refused (#302 follow-up) =="
 case "$(line CRED_TPL)" in *'"abort":2'*'placeholder password'*DEMO_PASSWORD*) ok "template placeholder → refused, names DEMO_PASSWORD in .env as the fix" ;; *) bad "placeholder not refused" "$(line CRED_TPL)" ;; esac
 [ "$(line PS)" = '["env","env","project.config.js","template placeholder"]' ] && ok "passwordSource: env wins; project value is the project's; the template value is the placeholder" || bad "passwordSource wrong" "$(line PS)"
 [ "$(line EP)" = '[["dp-value","env"],["Demo2025!","template placeholder"],["Real-Proj-Pass","project.config.js"]]' ] && ok "#893: older config + placeholder + DEMO_PASSWORD → DEMO_PASSWORD, src env; no DEMO_PASSWORD → still the refused placeholder; a real DEFAULT_PASS stays the project's" || bad "DEMO_PASSWORD fallback wrong (a placeholder could be submitted as env)" "$(line EP)"
+[ "$(line AUDIT)" = '{"same":true,"placeholderFixed":true}' ] && ok "#893: page-audit's sign-in password equals effectivePass (older config + placeholder + DEMO_PASSWORD → DEMO_PASSWORD)" || bad "page-audit sign-in password drifted from effectivePass (would submit the placeholder)" "$(line AUDIT)"
+grep -q "#password', signInPass)" "$E2E/page-audit.js" && ok "page-audit's login form is filled with the resolved password, not the raw config one" || bad "page-audit fills the login form with the raw config password"
 [ -n "$TPL_PASS" ] && [ "$(line TPL_LISTED)" = true ] && ok "the shipped template's DEFAULT_PASS is the listed placeholder" || bad "template DEFAULT_PASS not in TEMPLATE_PASSWORDS (got '$TPL_PASS')" "$(line TPL_LISTED)"
 
 echo "== T2c: resetsData / --protect-state (#279) =="

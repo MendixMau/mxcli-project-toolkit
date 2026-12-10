@@ -73,7 +73,40 @@ const MXCLI = process.env.MXCLI ||
     .map((n) => nearRoot(n)).find((p) => fs.existsSync(p)) || nearRoot('mxcli');
 const ARTIFACTS = path.join(__dirname, 'artifacts');
 const SCOPE_FILE = nearRoot('.claude', 'loop', 'page-scope.json');
-const DS_CSS = PROJ.dsCss || nearRoot('design', 'ds.css');
+// Which file IS the design system stylesheet (#856): the CSS design/design-system.html links,
+// else the configured dsCss when it exists, else design/ds.css, else design/design-system.css.
+// Mirror of project-bin/_design-css.sh, the rule Stage 3/5 and check-design-reaches-app.sh use —
+// change both together. A fixed design/ds.css loaded an empty corpus on a project whose showcase
+// linked design/_ds.css, and the class rows then graded pass against nothing.
+function resolveDesignCss(designDir, configured) {
+  const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } };
+  const html = path.join(designDir, 'design-system.html');
+  let text = '';
+  try { text = fs.readFileSync(html, 'utf8'); } catch (e) { /* no showcase: fall back */ }
+  // A linked ds.css / design-system.css wins over other linked sheets (a showcase.css first is
+  // the page's own chrome, not the design system — #888 review); else the first linked file.
+  let first = null;
+  for (const tag of text.match(/<link\b[^>]*>/gi) || []) {
+    if (!/\brel\s*=\s*["']?stylesheet/i.test(tag)) continue;
+    const m = tag.match(/\bhref\s*=\s*["']([^"']*)["']/i);
+    if (!m) continue;
+    const href = m[1].split('?')[0].split('#')[0].replace(/^\.\//, '');
+    if (!href || /^(https?:|data:|\/)/i.test(href)) continue;
+    const p = path.join(designDir, href);
+    if (!isFile(p)) continue;
+    if (['ds.css', 'design-system.css'].includes(path.basename(p))) return { file: p, how: 'linked from design-system.html' };
+    if (!first) first = p;
+  }
+  if (first) return { file: first, how: 'linked from design-system.html' };
+  if (configured && isFile(configured)) return { file: configured, how: 'project.config dsCss' };
+  for (const n of ['ds.css', 'design-system.css']) {
+    const p = path.join(designDir, n);
+    if (isFile(p)) return { file: p, how: n };
+  }
+  return { file: configured || path.join(designDir, 'ds.css'), how: 'not found' };
+}
+const DS_CSS = resolveDesignCss(nearRoot('design'), PROJ.dsCss).file;
+const DS_CSS_REL = path.relative(path.dirname(nearRoot('design')), DS_CSS).split(path.sep).join('/');
 const WIREFRAME_DIR = nearRoot('design', 'wireframes');
 // The toolkit's full builds write .mxtk/build/model/deployment/ (project-bin/build-tree.py, #686);
 // `mxcli run` writes deployment/. The newer of the two is the latest build of the theme.
@@ -571,7 +604,7 @@ const moduleOf = (qn) => (qn && qn.includes('.') ? qn.split('.')[0] : null);
 // ============================================================================
 // 8. The static sweep (rung 6 + rung 7 check 1 + #891 guard)
 // ============================================================================
-function staticSweep(pages, css, wf, controlNotes) {
+function staticSweep(pages, css, wf, controlNotes, corpusBlocked) {
   const checks = [];
   const stats = {
     pagesRead: 0, pagesFault: 0, partiallyRead: 0,
@@ -646,6 +679,16 @@ function staticSweep(pages, css, wf, controlNotes) {
 
     const mkClassRow = (idSuffix, title, list, flavour) => {
       let verdict, detail;
+      // #856 A2: every class verdict is measured against the ds.css + deployed-theme corpus. When
+      // that corpus did not load, "never-promoted" cannot fire and "invented" means nothing, so
+      // a pass here would be a pass against an empty set: the check did not run.
+      if (corpusBlocked) {
+        return row({
+          id: `design-audit/${idSuffix}/${qn}`, module: mod, page: qn, title, verdict: 'fault',
+          detail: `the defined-class corpus did not load (${corpusBlocked}); this check never ran against a real corpus`,
+          blockedBy: 'design-audit/corpus/defined-classes',
+        });
+      }
       if (emptyRefs) {
         verdict = 'fault';
         detail = 'no class references found on this page at all — an empty result set is not a pass; '
@@ -673,9 +716,11 @@ function staticSweep(pages, css, wf, controlNotes) {
     checks.push(mkClassRow('rung7/unmatched-class', 'rung 7 — unmatched class sweep (runs without a wireframe)',
       invented, 'unmatched-class'));
 
-    if (invented.length) { stats.inventedClassPages++; invented.forEach((c) => stats.inventedClasses.add(c)); }
-    if (neverPromoted.length) { stats.neverPromotedPages++; neverPromoted.forEach((c) => stats.neverPromotedClasses.add(c)); }
-    if (chrome.length) { stats.chromePages++; chrome.forEach((c) => stats.chromeClasses.add(c)); }
+    if (!corpusBlocked) {  // no counts measured against an empty corpus
+      if (invented.length) { stats.inventedClassPages++; invented.forEach((c) => stats.inventedClasses.add(c)); }
+      if (neverPromoted.length) { stats.neverPromotedPages++; neverPromoted.forEach((c) => stats.neverPromotedClasses.add(c)); }
+      if (chrome.length) { stats.chromePages++; chrome.forEach((c) => stats.chromeClasses.add(c)); }
+    }
     if (comp.partial) stats.partiallyRead++;
 
     // ── wireframe conformance ───────────────────────────────────────────────
@@ -701,16 +746,17 @@ function staticSweep(pages, css, wf, controlNotes) {
       checks.push(row({
         id: `design-audit/rung6/wireframe-conformance/${qn}`, module: mod, page: qn,
         title: 'wireframe conformance (class-promotion diff)',
-        verdict: bad.length ? 'fail' : (lowerBound ? 'fault' : 'pass'),
+        verdict: corpusBlocked ? 'fault' : bad.length ? 'fail' : (lowerBound ? 'fault' : 'pass'),
         detail: `wireframe ${m.file}: `
-          + (bad.length
+          + (corpusBlocked ? `the defined-class corpus did not load (${corpusBlocked}); the class-promotion diff never ran`
+            : bad.length
             ? `${invented.length} invented, ${neverPromoted.length} never-promoted, ${chrome.length} wireframe-chrome`
             : 'every class this page references resolves to the deployed theme or ds.css')
           + `; informational: ${wfOnly.length} styled classes in the wireframe the page never uses`
           + (wfOnly.length ? ` (${wfOnly.slice(0, 25).join(', ')}${wfOnly.length > 25 ? ', …' : ''})` : '')
           + `, ${pageOnly.length} classes the page adds beyond the wireframe${boundNote}`,
         nonVacuity: controlNotes.rung6,
-        ...(lowerBound ? { blockedBy: readId } : {}),
+        ...(corpusBlocked ? { blockedBy: 'design-audit/corpus/defined-classes' } : lowerBound ? { blockedBy: readId } : {}),
         evidence: [{ type: 'log', path: `../design/wireframes/${m.file}` }],
       }));
     }
@@ -1138,7 +1184,7 @@ async function main() {
   const wf = wireframeInlineClasses();
 
   const corpusFault = [];
-  if (!dsRead.read.length) corpusFault.push('design/ds.css is missing or empty');
+  if (!dsRead.read.length) corpusFault.push(`${DS_CSS_REL} is missing (the CSS design/design-system.html links, else design/ds.css)`);
   if (!themeRead.read.length) corpusFault.push('no deployed theme CSS found under deployment/web');
   if (!wf.files.length) corpusFault.push('no wireframes found under design/wireframes');
 
@@ -1152,11 +1198,11 @@ async function main() {
     title: 'the defined-class corpus was actually loaded',
     verdict: corpusFault.length ? 'fault' : (css.ds.size && css.theme.size ? 'pass' : 'fault'),
     detail: corpusFault.length ? corpusFault.join('; ')
-      : `ds.css ${css.ds.size} classes; deployed theme ${css.theme.size} classes from ${themeRead.read.map((f) => path.relative(ROOT, f)).join(', ')}; `
+      : `${DS_CSS_REL} ${css.ds.size} classes; deployed theme ${css.theme.size} classes from ${themeRead.read.map((f) => path.relative(ROOT, f)).join(', ')}; `
         + `wireframe-inline ${wf.all.size} classes across ${wf.files.length} files. `
         + `${[...css.ds].filter((c) => !css.theme.has(c)).length} ds.css classes are absent from the deployed theme overall — `
         + 'the never-promoted check is therefore capable of firing; whether it does depends on which of them a page references.',
-    evidence: [{ type: 'log', path: '../design/ds.css' }],
+    evidence: [{ type: 'log', path: `../${DS_CSS_REL}` }],
   }));
 
   if (scopeErr || !pages.length) {
@@ -1198,7 +1244,13 @@ async function main() {
     structure: note(['rung7-structure'], 'rung 7 structure'),
   };
 
-  const st = staticSweep(pages, css, wf, controlNotes);
+  // The class rows depend on the CSS corpus (ds.css + deployed theme), not on the wireframes:
+  // a project with no wireframes still gets rung 7. Either stylesheet unread or empty blocks them.
+  const cssBlocked = [
+    ...(!css.ds.size ? [dsRead.read.length ? `${DS_CSS_REL} defines no classes` : `${DS_CSS_REL} is missing`] : []),
+    ...(!css.theme.size ? [themeRead.read.length ? 'the deployed theme defines no classes' : 'no deployed theme CSS under deployment/web'] : []),
+  ].join('; ');
+  const st = staticSweep(pages, css, wf, controlNotes, cssBlocked || null);
   checks.push(...st.checks);
 
   const navInfo = OPT.staticOnly ? { map: new Map(), source: 'not consulted (--static-only)' } : buildNavMap();

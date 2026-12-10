@@ -121,10 +121,26 @@ fi
 # Paths print relative to where the user stands when they can; absolute otherwise.
 rel() { case "$1" in "$(pwd)"/*) printf '%s' "${1#"$(pwd)"/}" ;; *) printf '%s' "$1" ;; esac; }
 
+# The design system stylesheet is the CSS design/design-system.html links, else design/ds.css,
+# else design/design-system.css — _design-css.sh, the one rule Stage 3, Stage 5 and design-audit
+# share (#856: a design/_ds.css the showcase linked passed Stage 3 and was never found here, so
+# this obligation stayed owed for a whole build). A copy installed beside no _design-css.sh keeps
+# the old fixed names.
+DS_LINKED_MISSING=""
 if [ -z "$DESIGN" ]; then
-  for c in "$ROOT/design/ds.css" "$ROOT/design/design-system.css" "$MODEL_DIR/design/ds.css" "$MODEL_DIR/design/design-system.css"; do
-    [ -f "$c" ] && { DESIGN="$(rel "$c")"; break; }
-  done
+  if [ -f "$(dirname "${BASH_SOURCE[0]}")/_design-css.sh" ]; then
+    . "$(dirname "${BASH_SOURCE[0]}")/_design-css.sh"
+    c="$(mxtk_design_css "$ROOT/design" "$MODEL_DIR/design")" && DESIGN="$(rel "$c")"
+    for c in "$ROOT/design/design-system.html" "$MODEL_DIR/design/design-system.html"; do
+      [ -f "$c" ] || continue
+      DS_LINKED_MISSING="$(mxtk_design_css_links "$c" | while IFS= read -r l; do [ -f "$l" ] || printf ' %s' "$(rel "$l")"; done)"
+      break
+    done
+  else
+    for c in "$ROOT/design/ds.css" "$ROOT/design/design-system.css" "$MODEL_DIR/design/ds.css" "$MODEL_DIR/design/design-system.css"; do
+      [ -f "$c" ] && { DESIGN="$(rel "$c")"; break; }
+    done
+  fi
 fi
 # A `mxcli docker build` writes its compiled theme under .docker/build/, not deployment/, so a
 # project that only ever ran the docker stack had no BUILT stylesheet here and this check
@@ -149,7 +165,8 @@ THEME_WEB="$MODEL_DIR/theme/web"
 
 if [ -z "$DESIGN" ] || [ ! -f "$DESIGN" ]; then
   printf 'check-design-reaches-app: no design system stylesheet found.\n' >&2
-  printf '  Searched: design/ds.css, design/design-system.css under %s and %s\n' "$ROOT" "$MODEL_DIR" >&2
+  printf '  Searched: the CSS design/design-system.html links, design/ds.css, design/design-system.css under %s and %s\n' "$ROOT" "$MODEL_DIR" >&2
+  [ -n "$DS_LINKED_MISSING" ] && printf '  design-system.html links a stylesheet that does not exist:%s\n' "$DS_LINKED_MISSING" >&2
   printf '  This is NOT a pass. Name it explicitly, or run from the project root.\n' >&2
   exit 2
 fi

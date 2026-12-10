@@ -690,6 +690,13 @@ fi
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/render-fresh.sh"
 # The accepted shape of each parsed format, printed with its FAIL (#821 point 1; bin/lib/format-hints.sh).
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/format-hints.sh"
+# Which file IS the design system stylesheet — the CSS design-system.html links, else ds.css (#856).
+# One rule for Stage 3, Stage 5, check-design-reaches-app.sh and design-audit.js.
+if [ -f "$(dirname "${BASH_SOURCE[0]}")/../project-bin/_design-css.sh" ]; then
+  . "$(dirname "${BASH_SOURCE[0]}")/../project-bin/_design-css.sh"
+else  # a gate-check.sh copied without its toolkit: the documented names only
+  mxtk_design_css() { local d; for d in "$@"; do [ -f "$d/ds.css" ] && { printf '%s\n' "$d/ds.css"; return 0; }; done; return 1; }
+fi
 ENTRY_MODE="$(entry_mode_token "$ENTRY_RAW")"
 BUILD_TYPE_RAW="$(reg_field "build type" 2>/dev/null || true)"
 # poc only when the value starts with the word poc AND never names full: "poc → full (CR-01)" is a
@@ -1802,12 +1809,23 @@ check_stage_3() {
     echo "PENDING|missing:${missing:- none} | present:${present:- none}${note} (design-artifacts.md Step 3 wants one wireframe per screen; architecture-blueprint.md Step 7 the blueprint render)"
     return
   fi
+  # The stylesheet the showcase links is the one Stage 5's design-reaches-app obligation and
+  # design-audit read (_design-css.sh, #856). Said here, at the gate that signs the showcase off,
+  # so a name no later check can find is a visible note now and not an owed obligation forever.
+  # A note, never a verdict: nothing new blocks.
+  local ds_css ds_dir
+  ds_dir="$(dirname "$design_system")"
+  if ds_css="$(mxtk_design_css "$ds_dir")"; then
+    case "$ds_css" in "$ds_dir/ds.css") ;; *) wf_note="$wf_note; design system stylesheet: design/${ds_css#"$ds_dir"/} (what design-system.html links)" ;; esac
+  else
+    wf_note="$wf_note; WARNING design-system.html links no stylesheet that exists and there is no design/ds.css — the design-reaches-app obligation and design-audit will find no design system (design-artifacts.md Step 1)"
+  fi
   # Every wireframe the Stage-3 documents NAME must exist (2026-11-05): see wireframe_refs_missing().
   local wf_missing w
   wf_missing="$(wireframe_refs_missing "$wireframes_dir" "$(stage3_ref_docs "$(dirname "$blueprint_html")" "$(dirname "$wireframes_dir")")")"
   if [ -n "$wf_missing" ]; then
     if w="$(artifact_waived wireframes)"; then
-      wf_note="; referenced wireframe(s) absent but waived — $w"
+      wf_note="$wf_note; referenced wireframe(s) absent but waived — $w"
     else
       echo "FAIL|wireframe(s) referenced but not in $wireframes_dir — $wf_missing — draw them (design-artifacts.md Step 3) or correct the reference; to excuse it: gate-check.sh <project> --waive artifact/wireframes --reason \"...\""
       return
@@ -2372,10 +2390,15 @@ check_stage_6() {
     return
   fi
   if [ -s "$rj" ]; then
-    local res
-    res="$("$py" - "$(native_path "$rj")" "$(native_path "$(find_mpr_for_stage6)")" <<'PY' 2>&1
+    local res ds_css=""
+    # Inputs the report was built from: the model and the design system stylesheet (#856 A3 —
+    # a report written before design/ds.css existed kept saying "ds.css missing" after the fix,
+    # and the next review quoted it as a live finding).
+    ds_css="$(mxtk_design_css "$PROJECT_DIR/design" "$ANALYSIS_BASE/design" "$PROJECT_DIR/app/design")" || ds_css=""
+    res="$("$py" - "$(native_path "$rj")" "$(native_path "$(find_mpr_for_stage6)")" "${ds_css:+$(native_path "$ds_css")}" <<'PY' 2>&1
 import json,sys,os,datetime,collections
 mpr=sys.argv[2]
+dsc=sys.argv[3] if len(sys.argv)>3 else ""
 try:
     j=json.load(open(sys.argv[1]))
 except Exception as e:
@@ -2391,7 +2414,10 @@ stale=""
 try:
     t=j['run']['startedAt'].replace('Z','+00:00')
     st=datetime.datetime.fromisoformat(t).timestamp()
-    if mpr and os.path.exists(mpr) and os.path.getmtime(mpr)>st: stale="1"
+    why=[]
+    if mpr and os.path.exists(mpr) and os.path.getmtime(mpr)>st: why.append("the last .mpr save")
+    if dsc and os.path.exists(dsc) and os.path.getmtime(dsc)>st: why.append("the last change to the design system stylesheet "+os.path.basename(dsc))
+    stale=" and ".join(why)
 except Exception: pass
 print("OK|%d|%d|%d|%d|%s|%s"%(c.get('pass',0),c.get('fail',0),c.get('fault',0),len(ch),ab or "",stale))
 PY
@@ -2417,7 +2443,7 @@ PY
       return
     fi
     note="; report.json: $np pass, $((na-np)) skipped/manual of $na checks"
-    [ -n "$stale" ] && note="$note; WARNING report predates the last .mpr save (run.startedAt older) — re-run before release (a stale report still reads PASS)"
+    [ -n "$stale" ] && note="$note; STALE report.json predates $stale (run.startedAt older) — its findings are not current; re-run before quoting one or releasing (a stale report still reads PASS)"
   fi
   if [ -z "$review_ok" ]; then
     echo "PENDING|test surface present but no module-review report (ui-review-*.html under a ui-reviews/ dir) — Stage 6 requires the full-app module-review.md pass, zero open P1"
@@ -2618,7 +2644,14 @@ check_build_ready() {
     fails=$((fails+1))
   fi
   if find_artifact \( -name 'ds.css' -o -name 'design-system.html' \) | grep -q .; then
-    echo "  ✓ design system present (ds.css / design-system.html)"
+    # Name the stylesheet the later checks will read (_design-css.sh, #856) — or say none resolves.
+    local ds_css
+    if ds_css="$(mxtk_design_css "$PROJECT_DIR/design" "$ANALYSIS_BASE/design" "$PROJECT_DIR/app/design")"; then
+      echo "  ✓ design system present (${ds_css#"$PROJECT_DIR"/})"
+    else
+      echo "  ✓ design system present (ds.css / design-system.html)"
+      echo "  ⚠ Design system: no stylesheet resolves — design/design-system.html links none that exists and there is no design/ds.css, so check-design-reaches-app.sh and design-audit will find no design system (not counted as a FAIL)"
+    fi
   else
     echo "  ✗ no design system (ds.css or design-system.html) — design-artifacts.md"
     fails=$((fails+1))

@@ -741,6 +741,7 @@ ui_shell_check() {
   fi
   [ "$_ci" = 1 ] || shopt -u nocasematch
   _out="$(WF_DIR="$_wf" bash "$_XD/check-page-shell.sh" "$SCRIPT" 2>&1)" || _rc=$?
+  step_done shell   # its own entry in `steps:`, not folded into whatever step comes next
   # Report lines are "<where>: <message>" at column 0, each followed by an indented hint line.
   while IFS= read -r _l; do
     case "$_l" in

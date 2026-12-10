@@ -340,6 +340,10 @@ function declaredChecks(step, journey) {
     out.push({ kind: 'ui', name: `${n}: page says "${t}"`, title: `page says "${t}"`, expectation: t });
   for (const t of ui.textAbsent || [])
     out.push({ kind: 'ui', name: `${n}: page does NOT say "${t}"`, title: `page does NOT say "${t}"`, expectation: t });
+  for (const [key, say] of [['textPresentIn', 'says'], ['textAbsentIn', 'does NOT say']])
+    for (const [w, ts] of Object.entries(ui[key] || {}))
+      for (const t of ts || [])
+        out.push({ kind: 'ui', name: `${n}: in ${w}, page ${say} "${t}"`, title: `in ${w}, page ${say} "${t}"`, expectation: t });
   const sp = step.spans || {};
   if ((sp.ordered || []).length) {
     out.push({ kind: 'trace', name: `[GUARD] ${n}: capture non-empty`, title: 'span capture non-empty', expectation: '>= 1 span' });

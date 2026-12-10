@@ -567,6 +567,35 @@ function pseudoVerdict(texts, want) {
     : { verdict: 'FAIL', detail: `no rendered ::before/::after says it (${texts.length} with text${texts.length ? `: ${texts.slice(0, 3).map(t => JSON.stringify(t)).join(', ')}` : ''})` };
 }
 
+// Scoped text (#864): `ui.textPresentIn` / `ui.textAbsentIn`, { <bare widget name>: [strings] }.
+// Page-wide textPresent cannot state the outcome of an approve / move: the stale row left in the
+// source list still carries the text, so it PASSes a page that never refreshed, and a page-wide
+// textAbsent FAILs the correct page, where the row now shows in the target list. Scoping the read
+// to one widget's innerText states both halves. A widget that is not on the page is FAIL for
+// either key — a missing list proves nothing about what it holds or lacks.
+function scopedTextVerdict(text, want, absent, widget) {
+  if (text === null)
+    return { verdict: 'FAIL', detail: `widget ${widget} is not on the page, so nothing was measured in it` };
+  const has = text.includes(want);
+  if (absent) return has
+    ? { verdict: 'FAIL', detail: `still shown in ${widget} — the list was not refreshed after the action` }
+    : { verdict: 'PASS', detail: '' };
+  return has ? { verdict: 'PASS', detail: '' } : { verdict: 'FAIL', detail: `not in the rendered text of ${widget}` };
+}
+// The widget's innerText, re-read until the claim holds or `ms` runs out (the same 4 s `checks`
+// waits): a refresh that lands a moment after the click is not a defect. null = never visible.
+async function scopedText(page, widget, want, absent, ms = 4000) {
+  const end = Date.now() + ms;
+  const loc = page.locator(`.mx-name-${widget}`).first();
+  if (!(await H.visibleWithin(loc, ms))) return null;
+  for (;;) {
+    const t = await loc.innerText({ timeout: 1000 }).catch(() => null);
+    if (t !== null && t.includes(want) !== absent) return t;
+    if (Date.now() >= end) return t;
+    await page.waitForTimeout(250);
+  }
+}
+
 // offline / online. A `wait` whose label names context.setOffline(true|false) is the
 // placeholder projects wrote before the verbs existed; it is honoured, with a WARN.
 const NET = { offline: false };
@@ -930,9 +959,18 @@ function controlMutants(j) {
   // the one genuine product defect this harness has found was luck.
   add('ui-text', 'expect text the page never renders', (c) => {
     const s = c.steps.find(x => x.ui && x.ui.textPresent);
-    if (!s) return false;
-    s.ui.textPresent = ['__text_this_page_will_never_render__'];
-    delete s.ui.textAbsent;                   // isolate: only the textPresent claim
+    if (s) {
+      s.ui.textPresent = ['__text_this_page_will_never_render__'];
+      delete s.ui.textAbsent;                 // isolate: only the textPresent claim
+      return;
+    }
+    // A journey that states its text only scoped (#864) proves the rung through the scoped
+    // read: the same never-rendered text, asked of the first widget it names.
+    const sc = c.steps.find(x => x.ui && x.ui.textPresentIn && Object.keys(x.ui.textPresentIn).length);
+    if (!sc) return false;
+    const w = Object.keys(sc.ui.textPresentIn)[0];
+    sc.ui.textPresentIn = { [w]: ['__text_this_page_will_never_render__'] };
+    delete sc.ui.textAbsentIn;
   }, named('page says'));
 
   // Rung 3a — span ORDER. assertFired is existence-only; ordering is the claim.
@@ -1075,6 +1113,8 @@ async function runJourney(page, j) {
                     landsOn: (step.ui && step.ui.ready) || null,
                     pageSays: (step.ui && step.ui.textPresent) || [],
                     pageDoesNotSay: (step.ui && step.ui.textAbsent) || [],
+                    pageSaysIn: (step.ui && step.ui.textPresentIn) || {},
+                    pageDoesNotSayIn: (step.ui && step.ui.textAbsentIn) || {},
                     microflows: (step.spans && step.spans.ordered) || [],
                     writes: step.data && step.data.creates
                       ? { entity: step.data.creates, delta: step.data.delta ?? null,
@@ -1218,6 +1258,16 @@ async function runJourney(page, j) {
       record('ui', `${step.name}: page does NOT say "${bad}"`,
              body.includes(bad) ? 'FAIL' : 'PASS',
              body.includes(bad) ? 'rendered — the screen contradicts the data' : '', req);
+    }
+    // The same claims, scoped to one widget (#864) — the form an approve / move step needs.
+    for (const [key, absent] of [['textPresentIn', false], ['textAbsentIn', true]]) {
+      for (const [w, texts] of Object.entries((step.ui && step.ui[key]) || {})) {
+        for (const t of texts || []) {
+          const s = String(subst(t, vars));
+          const v = scopedTextVerdict(await scopedText(page, w, s, absent), s, absent, w);
+          record('ui', `${step.name}: in ${w}, page ${absent ? 'does NOT say' : 'says'} "${s}"`, v.verdict, v.detail, req);
+        }
+      }
     }
 
     // CSS-authored text (#276): an empty-state sentence written as ::before / ::after content is
@@ -1791,7 +1841,7 @@ module.exports = {
   traceRung, controlMutants, forbiddenSample, probeApp, appGate, flagAppDown, LIVENESS_SKEW_MS,
   resolveDevice, runDevice, contextOptions, deviceLabel, judgeDevice, networkVerb, setNetwork, isOffline,
   ensureOnline, networkEndRow, resolveGeolocation, applyGeolocation, clearGeolocation, stepGeolocation,
-  act, describeAct, shown, setDisplayVars, pseudoTexts, pseudoVerdict, scopedWidget,
+  act, describeAct, shown, setDisplayVars, pseudoTexts, pseudoVerdict, scopedWidget, scopedText, scopedTextVerdict,
   // For fixtures that walk a journey in a real browser against a stand-in page (#564).
   runJourney, results, walks,
   journeyTimeoutMs, raceTimeout, timeoutRows,

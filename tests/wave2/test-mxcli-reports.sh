@@ -185,5 +185,14 @@ S=$(mk6 s6b); mkdir -p "$S/docs/reports/prerelease"; cp -r "$FX/prerelease" "$S/
 S=$(mk6 s6c); mkdir -p "$S/docs/reports/prerelease"; cp -r "$P/docs/reports/prerelease/m-clean" "$S/docs/reports/prerelease/2026-12-10"; V=$(v6 "$S")
 { has "$V" PASS && has "$V" "pre-release reports:"; } && ok "Stage 6, clean reports: PASS" || bad "s6 clean: $V"
 
+echo "== R5 a failing same-day re-run keeps the earlier reports"
+P5=$(mkproj r5 "$FX/prerelease"); D5="$P5/docs/reports/prerelease/$(date +%F)"
+run "$P5" env STUB_FIX="$FX/prerelease" bash bin/mxcli-reports.sh prerelease --against v1 >/dev/null; echo keep > "$D5/marker"
+out=$(run "$P5" env STUB_FIX="$FX/prerelease" STUB_NOKINDS=all bash bin/mxcli-reports.sh prerelease --against v1); rc=$?
+{ [ $rc = 0 ] && [ -f "$D5/marker" ] && [ -f "$D5/readiness.json" ] && has "$out" "kept the earlier"; } && ok "re-run that runs nothing leaves the earlier folder as it was" || bad "failed re-run rc=$rc" "$out"
+ls -d "$P5"/docs/reports/prerelease/.partial-* >/dev/null 2>&1 && bad "a .partial folder was left behind" || ok "no .partial folder left behind"
+out=$(run "$P5" env STUB_FIX="$FX/prerelease" bash bin/mxcli-reports.sh prerelease --against v1)
+[ ! -f "$D5/marker" ] && [ -f "$D5/readiness.json" ] && ok "a re-run that runs replaces the folder" || bad "successful re-run did not replace" "$out"
+
 echo; echo "passed: $PASS  failed: $FAIL"
 [ "$FAIL" -eq 0 ]

@@ -724,7 +724,7 @@ if [ "$SKIP_JOURNEYS" -eq 0 ] || [ "$SKIP_MONKEY" -eq 0 ]; then
         CRED_OK=0
         fault "e2e credentials" "credentials: TEST_PASS unset, template placeholder password" \
               "$(printf '%s\n' "SETUP  credentials: TEST_PASS is unset — journeys and monkey would log in as \"${_cred#placeholder?}\" with project.config.template.js's placeholder password, then the fallback account; each rejected attempt counts toward the account lockout." \
-                 "      Fix: put the real demo password in tests/e2e/project.config.js's DEFAULT_PASS, or export TEST_USER / TEST_PASS (e.g. \`set -a; . ./.env; set +a\`), or ALLOW_CONFIG_CREDENTIALS=1 if the placeholder is the real demo password." \
+                 "      Fix: keep the real demo password in git-ignored .env as DEMO_PASSWORD (never in the committed project.config.js), and export TEST_USER / TEST_PASS or DEMO_PASSWORD (e.g. \`set -a; . ./.env; set +a\`), or ALLOW_CONFIG_CREDENTIALS=1 if the placeholder is the real demo password." \
                  "      Not run because of it: journeys and monkey. No login was attempted.")"
         ;;
     esac

@@ -1745,10 +1745,7 @@ if [ "$WIRED" -eq 1 ] && [ -x "$SCRIPT_DIR/install-harness-permissions.sh" ]; th
   fi
 fi
 
-# ── Progress report session cache: machine-local, keep it out of git ─────────────────────
-# It holds absolute session-log paths (user name, session ids). Same shape as doctor.sh's
-# receipt and toolkit.env lines; a project synced from an older toolkit has no such line.
-# -e, not -d: in a git worktree .git is a file. --no-index: a tracked file is never "ignored" otherwise.
+# ── Local secrets file: .env stays out of git ─────────────────────────────────────────────
 # .env holds DEMO_PASSWORD and other local secrets; the build plan names the variable only (#893).
 if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
    && ! git -C "$PROJECT_DIR" check-ignore -q --no-index .env 2>/dev/null; then
@@ -1765,6 +1762,11 @@ if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
     esac
   fi
 fi
+
+# ── Progress report session cache: machine-local, keep it out of git ─────────────────────
+# It holds absolute session-log paths (user name, session ids). Same shape as doctor.sh's
+# receipt and toolkit.env lines; a project synced from an older toolkit has no such line.
+# -e, not -d: in a git worktree .git is a file. --no-index: a tracked file is never "ignored" otherwise.
 if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
    && ! git -C "$PROJECT_DIR" check-ignore -q --no-index .claude/progress-report-sessions.txt 2>/dev/null; then
   if [ "$DRY_RUN" -eq 1 ]; then

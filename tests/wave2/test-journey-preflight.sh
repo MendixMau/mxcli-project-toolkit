@@ -264,7 +264,7 @@ case "$(line CRED)" in *'"abort":2,"calls":0'*'SETUP  credentials: TEST_PASS is 
 
 echo "== T2b': only the template placeholder is refused (#302 follow-up) =="
 [ "$(line CRED_PROJ)" = '{"abort":null,"calls":1,"cred":false}' ] && ok "password set in project.config.js → no refusal, probe runs" || bad "project-set password refused (breaks every project after sync)" "$(line CRED_PROJ)"
-case "$(line CRED_TPL)" in *'"abort":2'*'placeholder password'*DEFAULT_PASS*) ok "template placeholder → refused, names DEFAULT_PASS as the fix" ;; *) bad "placeholder not refused" "$(line CRED_TPL)" ;; esac
+case "$(line CRED_TPL)" in *'"abort":2'*'placeholder password'*DEMO_PASSWORD*) ok "template placeholder → refused, names DEMO_PASSWORD in .env as the fix" ;; *) bad "placeholder not refused" "$(line CRED_TPL)" ;; esac
 [ "$(line PS)" = '["env","env","project.config.js","template placeholder"]' ] && ok "passwordSource: env wins; project value is the project's; the template value is the placeholder" || bad "passwordSource wrong" "$(line PS)"
 [ -n "$TPL_PASS" ] && [ "$(line TPL_LISTED)" = true ] && ok "the shipped template's DEFAULT_PASS is the listed placeholder" || bad "template DEFAULT_PASS not in TEMPLATE_PASSWORDS (got '$TPL_PASS')" "$(line TPL_LISTED)"
 

@@ -157,7 +157,7 @@ const DISPLAY_NAME = process.env.PROJECT_DISPLAY_NAME || ID.replace(/[-_]+/g, ' 
 // ── CONFIGURED: credentials ──────────────────────────────────────────────────
 // The demo accounts this app was seeded with. Prefer a non-admin identity so the
 // harness exercises the role grants a real user has.
-// DEFAULT_PASS stays this placeholder: the real demo password is exported as TEST_PASS from git-ignored
+// DEFAULT_PASS stays this placeholder: the real demo password is exported as DEMO_PASSWORD (or TEST_PASS) from git-ignored
 // .env, never typed into this committed file (#893).
 const DEFAULT_USER = 'demo_test_user';
 const DEFAULT_PASS = 'Demo2025!';
@@ -185,7 +185,7 @@ function credentials() {
   }
   return {
     user: process.env.TEST_USER || process.env.APP_USER || DEFAULT_USER,
-    pass: process.env.TEST_PASS || process.env.APP_PASS || DEFAULT_PASS,
+    pass: process.env.TEST_PASS || process.env.APP_PASS || process.env.DEMO_PASSWORD || DEFAULT_PASS,
     fallbackUser: process.env.FALLBACK_USER ?? DEFAULT_FALLBACK_USER,
     fallbackPass: process.env.FALLBACK_PASS ?? DEFAULT_FALLBACK_PASS,
   };

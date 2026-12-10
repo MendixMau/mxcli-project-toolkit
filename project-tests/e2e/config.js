@@ -82,16 +82,16 @@ const PORT = STACK.port;
 const CREDS = PROJ.credentials();
 
 // Where the test password came from, never the password itself (#278, #302 follow-up).
-//   env                  — TEST_PASS (or its APP_PASS alias)
-//   project.config.js    — a password the project set there (the template tells every
-//                          project to put its real demo password in DEFAULT_PASS)
+//   env                  — TEST_PASS (or its APP_PASS alias, or DEMO_PASSWORD from git-ignored .env)
+//   project.config.js    — a password the project set there (still accepted, but do not commit
+//                          a real one: export DEMO_PASSWORD from git-ignored .env instead, #893)
 //   template placeholder — the value the shipped template carries, i.e. nobody set one
 // Only the last is refused by journey-runner's preflight. Refusing every non-env password
 // (as #302 first did) broke every project whose real password lives in project.config.js,
 // because nothing in the toolkit loads an env file before verify-module runs the journeys.
 const TEMPLATE_PASSWORDS = ['Demo2025!'];   // project.config.template.js DEFAULT_PASS
 function passwordSource({ env = process.env, creds = CREDS } = {}) {
-  if (env.TEST_PASS || env.APP_PASS) return 'env';
+  if (env.TEST_PASS || env.APP_PASS || env.DEMO_PASSWORD) return 'env';
   if (TEMPLATE_PASSWORDS.includes(creds.pass)) return 'template placeholder';
   return 'project.config.js';
 }
@@ -176,7 +176,7 @@ const cfg = {
   // the TEMPLATE PLACEHOLDER only (#278): a runner started without the project's env-loading
   // step submitted the template password, then the admin fallback, and locked two demo
   // accounts for ~5 min each. A password the project set in project.config.js is accepted.
-  passFromEnv: !!(process.env.TEST_PASS || process.env.APP_PASS),
+  passFromEnv: !!(process.env.TEST_PASS || process.env.APP_PASS || process.env.DEMO_PASSWORD),
   passSource: passwordSource(),
   // Last-resort identity so a credential problem degrades to a reported finding
   // instead of a zero-coverage run. Set FALLBACK_USER='' to disable.

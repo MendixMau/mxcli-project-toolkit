@@ -23,11 +23,11 @@ plan() {
 NOTE='literal password in'
 V="$(plan clean 'Demo users: hq.user, ops.user.')"
 case "$V" in *PASS*) case "$V" in *"$NOTE"*) bad "clean plan got the note: $V" ;; *) ok "a plan with no password is clean (and the fixture plan passes)" ;; esac ;; *) bad "fixture plan does not pass Stage 4: $V" ;; esac
-for ok_line in 'Demo password: $DEMO_PASSWORD (in .env)' 'Demo password: ${DEMO_PASSWORD}' 'Demo password: DEMO_PASSWORD' "create demo user 'x' password '<project demo password>' (User);" 'The demo user password policy needs 12 characters.' 'A demo password is mandatory in the grammar.'; do
+for ok_line in 'Password: HashString' 'ConfirmPassword: String' 'ResetPassword: microflow' '- **Password:** HashString (hidden)' 'Test: login with password "wrong" is refused' 'Demo password: $DEMO_PASSWORD (in .env)' 'Demo password: ${DEMO_PASSWORD}' 'Demo password: DEMO_PASSWORD' "create demo user 'x' password '<project demo password>' (User);" 'The demo user password policy needs 12 characters.' 'A demo password is mandatory in the grammar.'; do
   V="$(plan okline "$ok_line")"; case "$V" in *"$NOTE"*) bad "false note on: $ok_line" ;; *) ok "no note: $ok_line" ;; esac
 done
 SECRET='Hq7!Lm2x'   # a fake sample, kept under 12 characters so it is not credential-shaped for the leak guard
-for bad_line in "Demo password: $SECRET" "- admin password = \`$SECRET\`" "create demo user 'x' password '$SECRET' (User);"; do
+for bad_line in "Demo password: $SECRET" "- admin password = \`$SECRET\`" "create demo user 'x' password '$SECRET' (User);" "**Password:** $SECRET" "Demo password \`$SECRET\`" "NewPassword: $SECRET"; do
   V="$(plan badline "$bad_line")"
   case "$V" in *"$NOTE"*build-plan.md*) case "$V" in *"$SECRET"*) bad "the note printed the value: $V" ;; *) ok "noted, value not printed: $bad_line" ;; esac ;; *) bad "literal not noted: $bad_line => $V" ;; esac
 done

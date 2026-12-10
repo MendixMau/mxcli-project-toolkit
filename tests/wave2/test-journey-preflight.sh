@@ -126,6 +126,14 @@ out('PS', [
   ps({ env: {}, creds: { pass: 'Real-Proj-Pass' } }),
   ps({ env: {}, creds: { pass: 'Demo2025!' } }),
 ]);
+// #893: DEMO_PASSWORD (git-ignored .env) fills in only where an OLDER project.config.js (which never reads it) still has the placeholder
+const ep = typeof C.effectivePass === 'function' ? C.effectivePass : () => 'NOFN';
+const OLD = { pass: 'Demo2025!' }, REAL = { pass: 'Real-Proj-Pass' };
+out('EP', [
+  [ep({ env: { DEMO_PASSWORD: 'dp-value' }, creds: OLD }), ps({ env: { DEMO_PASSWORD: 'dp-value' }, creds: OLD })],
+  [ep({ env: {}, creds: OLD }), ps({ env: {}, creds: OLD })],
+  [ep({ env: { DEMO_PASSWORD: 'dp-value' }, creds: REAL }), ps({ env: { DEMO_PASSWORD: 'dp-value' }, creds: REAL })],
+]);
 // the shipped template's DEFAULT_PASS is the placeholder this list names
 out('TPL_LISTED', (C.TEMPLATE_PASSWORDS || []).includes(E.TPL_PASS));
 
@@ -266,6 +274,7 @@ echo "== T2b': only the template placeholder is refused (#302 follow-up) =="
 [ "$(line CRED_PROJ)" = '{"abort":null,"calls":1,"cred":false}' ] && ok "password set in project.config.js → no refusal, probe runs" || bad "project-set password refused (breaks every project after sync)" "$(line CRED_PROJ)"
 case "$(line CRED_TPL)" in *'"abort":2'*'placeholder password'*DEMO_PASSWORD*) ok "template placeholder → refused, names DEMO_PASSWORD in .env as the fix" ;; *) bad "placeholder not refused" "$(line CRED_TPL)" ;; esac
 [ "$(line PS)" = '["env","env","project.config.js","template placeholder"]' ] && ok "passwordSource: env wins; project value is the project's; the template value is the placeholder" || bad "passwordSource wrong" "$(line PS)"
+[ "$(line EP)" = '[["dp-value","env"],["Demo2025!","template placeholder"],["Real-Proj-Pass","project.config.js"]]' ] && ok "#893: older config + placeholder + DEMO_PASSWORD → DEMO_PASSWORD, src env; no DEMO_PASSWORD → still the refused placeholder; a real DEFAULT_PASS stays the project's" || bad "DEMO_PASSWORD fallback wrong (a placeholder could be submitted as env)" "$(line EP)"
 [ -n "$TPL_PASS" ] && [ "$(line TPL_LISTED)" = true ] && ok "the shipped template's DEFAULT_PASS is the listed placeholder" || bad "template DEFAULT_PASS not in TEMPLATE_PASSWORDS (got '$TPL_PASS')" "$(line TPL_LISTED)"
 
 echo "== T2c: resetsData / --protect-state (#279) =="

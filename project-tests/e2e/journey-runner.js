@@ -2040,7 +2040,11 @@ function journeyIdProblems(loaded, files) {
   // Identity, not presence. A silent degrade to admin bypasses the role grants the
   // journey exists to exercise, and every assertion below would be measuring an
   // access path no real user takes.
-  if (!li.ok && li.fault) {
+  if (!li.ok && li.noLogin) {
+    // No login form: the app opened already signed in and no credential was sent (#859).
+    // INVALID: every journey would measure the app's own session, not the declared persona.
+    record('ui', 'login', 'INVALID', `${li.reason} No rung below this ran.`);
+  } else if (!li.ok && li.fault) {
     // The runtime refused the login for a reason that is not the credential.
     // INVALID, not FAIL: nothing was measured, so there is no finding to report.
     record('ui', 'login', 'INVALID',

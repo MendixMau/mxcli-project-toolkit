@@ -417,7 +417,8 @@ async function switchTo(page, roleKey, handoffMeta) {
 
   if (!li.ok) {
     step(handoffMeta, false, `sign in as ${role.label || roleKey} ("${role.user}")`,
-      li.fault
+      li.noLogin ? li.reason
+      : li.fault
         ? `the runtime REFUSED the session: "${li.reason}" — this is not a credential failure and not a `
           + 'finding about the app. Check the runtime log (a trial licence\'s concurrent-session cap looks '
           + 'exactly like a wrong password in the UI).'
@@ -426,10 +427,13 @@ async function switchTo(page, roleKey, handoffMeta) {
   }
   // usedFallback cannot be true here (the fallback is disabled above); assert it
   // anyway, so that re-enabling it later can never make this pass quietly.
-  step(handoffMeta, !li.usedFallback, `signed in as the configured identity "${role.user}"`,
-    li.usedFallback ? `fell back to "${li.user}" — every role assertion below is measuring the wrong access path` : '');
+  // ALLOW_NO_LOGIN: ok, but the session is the app's, not this role's (#859).
+  const asRole = !li.usedFallback && !li.noLogin;
+  step(handoffMeta, asRole, `signed in as the configured identity "${role.user}"`,
+    li.usedFallback ? `fell back to "${li.user}" — every role assertion below is measuring the wrong access path`
+    : li.noLogin ? 'no login form (ALLOW_NO_LOGIN): the app opened already signed in — this role was never signed in' : '');
   currentRole = roleKey;
-  return !li.usedFallback;
+  return asRole;
 }
 
 // ── Main ─────────────────────────────────────────────────────────────────────

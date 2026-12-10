@@ -413,6 +413,9 @@ module.exports = {
   mxcli: process.env.MXCLI || './mxcli',
   credentials,
   readySelectors: READY_SELECTORS,
+  // true only for an app with no sign-in at all: login() then accepts a root that opens already
+  // signed in (no form at /) instead of trying /login.html or failing (#859). Env: ALLOW_NO_LOGIN=1.
+  allowNoLogin: false,
   // Sign-out captions monkey.js must never click, ADDED to its built-in list (English, Dutch,
   // German, French, Spanish, Portuguese, Italian). Set it when the app's sign-out control
   // reads otherwise, e.g. /\bkirjaudu ulos\b/i — a monkey that signs itself out scores the

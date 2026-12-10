@@ -234,6 +234,40 @@ _ob_modules() {
   } 2>/dev/null | sed '/^$/d' | sort -u
 }
 
+# ── the brief row's scope: modules a build has REACHED (#896) ───────────────
+#
+# stage4_briefs_missing (gate-check.sh) owes only the plan's FIRST BRIEF row, and _ob_modules
+# keys scope to brief DIRECTORIES — so a module with no brief has no directory and was owed
+# nothing: 1 brief of 6 modules passed every gate while the other five were built with no access
+# table or test plan (field, 3 of 4 unattended builds). This is the scope that closes it: every
+# module an APPLIED script wrote to (docs/BUILD-LOG.md "applied" rows, written by exec.sh itself,
+# so true when nobody remembers to say so), plus modules with a dispatch or verify run. A planned
+# module the build has not reached owes nothing yet — briefs are written just in time, never
+# stockpiled. Prints one module per line. The platform list is exec.sh's own (its brief advisory).
+_ob_brief_units() {
+  local root="$1" log n f mdir
+  {
+    for log in "$root/docs/BUILD-LOG.md" "$root/app/docs/BUILD-LOG.md"; do
+      [ -f "$log" ] || continue
+      tr -d '\r' < "$log" | awk -F'|' '
+        NF >= 6 && tolower($5) ~ /applied/ && tolower($5) !~ /(blocked|failed|refused|rolled)/ && $3 !~ /patch:/ {
+          x = $3; gsub(/[ `]/, "", x); sub(/^done-/, "", x); print x }' | sort -u | while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        find "$root" \( -name node_modules -o -name .git \) -prune -o -type f \
+             \( -name "$n" -o -name "done-$n" \) -path '*mdlsource*' -print 2>/dev/null | while IFS= read -r f; do
+          # Comments stripped first (a `-- CREATE MODULE errors if` line named a module "errors").
+          sed -e 's#--.*$##' "$f" 2>/dev/null \
+            | grep -oiE '(create|alter|drop)[[:space:]]+(or[[:space:]]+modify[[:space:]]+)?(persistent[[:space:]]+|non-persistent[[:space:]]+)?[a-z_ ]*[[:space:]]"?([A-Za-z_][A-Za-z0-9_]*)"?\.' \
+            | grep -oE '"?[A-Za-z_][A-Za-z0-9_]*"?\.$' | tr -d '".'
+        done
+      done
+    done
+    for mdir in "$root/.claude/loop/dispatch" "$root/.claude/loop/verify"; do
+      [ -d "$mdir" ] && for f in "$mdir"/*/; do [ -d "$f" ] && basename "$f"; done
+    done
+  } 2>/dev/null | sed '/^$/d' | grep -vxE 'System|Administration|Atlas_Core|Atlas_Web_Content|Atlas_UI_Resources|MxModelReflection|CommunityCommons|Encryption|NanoflowCommons|WebActions|DeepLink|MxTest' | LC_ALL=C sort -u
+}
+
 # ── the floor: owed by what was BUILT when nothing was planned ──────────────
 #
 # WHY (two field runs, 2026-11). Both were unattended requirements-driven builds with a full spec,
@@ -353,6 +387,18 @@ _ob_built_scope() {
 # Does the artifact exist for this unit? Echoes the file that discharges it, or nothing.
 _ob_find() {
   local root="$1" match="$2" pattern="$3" unit="$4" resolved f
+  if [ "$match" = "brief" ]; then
+    # Any recognised brief form (gate-check.sh stage4_briefs_missing reads the same three):
+    # <M>/module-brief.md, <M>-brief.md, or a `## Module brief — <M>` section in the plan.
+    for f in "$root/architecture/modules/$unit/module-brief.md" "$root/architecture/modules/$unit-brief.md"; do
+      [ -s "$f" ] && { printf '%s\n' "$f"; return 0; }
+    done
+    f="$root/architecture/build-plan.md"
+    if [ -s "$f" ] && tr -d '\r' < "$f" | sed -nE 's/^#+[[:space:]]+Module brief[[:space:]]+(—|–|-|:)[[:space:]]*([A-Za-z0-9_]+).*/\2/p' | grep -qx -- "$unit"; then
+      printf '%s\n' "$f"
+    fi
+    return 0
+  fi
   if [ "$match" = "path" ]; then
     resolved="${pattern//<Module>/$unit}"
     [ -s "$root/$resolved" ] && printf '%s\n' "$root/$resolved"
@@ -737,7 +783,7 @@ mxtk_obligations_report() {
 
   local modules; modules="$(_ob_modules "$root")"
   # The floor (see _ob_built_pages): an empty planned scope falls back to the built one.
-  local floor=0 floor_fault_counted=0 build_ev=""
+  local floor=0 floor_fault_counted=0 build_ev="" brief_floor=0
   if [ -z "$modules" ]; then
     _ob_built_scope "$root" "$mode"
     if [ -n "$_OB_BUILT_MODS" ]; then modules="$_OB_BUILT_MODS"; floor=1
@@ -798,7 +844,11 @@ mxtk_obligations_report() {
 
     local units
     case "$scope" in
-      module)  units="$modules" ;;
+      module)  if [ "$match" = brief ]; then
+                 # No applied-script evidence but pages were built (the floor): the built modules are owed.
+                 units="$(_ob_brief_units "$root")"; brief_floor=0
+                 [ -z "$units" ] && [ "$floor" = 1 ] && { units="$modules"; brief_floor=1; }
+               else units="$modules"; fi ;;
       cluster|project) units="$scope" ;;
       *) printf 'Obligation %-10s FAULT — unknown scope "%s" in %s\n' "$ob" "$scope" "$OBLIGATIONS_TSV"
          MXTK_OB_STATUS="FAULT"; continue ;;
@@ -951,7 +1001,7 @@ mxtk_obligations_report() {
       printf 'Obligation %-10s PASS — %d of %d discharged%s (%s)\n' "$ob" "$done_n" "$scoped" "$tail" "$skill"
     fi
     # The floor's denominator, under whichever verdict won: what the scope was taken from.
-    if [ "$floor" = 1 ] && [ "$scope" = "module" ]; then
+    if [ "$floor" = 1 ] && [ "$scope" = "module" ] && { [ "$match" != brief ] || [ "$brief_floor" = 1 ]; }; then
       printf 'Obligation %-10s   OWED BY WHAT WAS BUILT: %s, %d of %d module(s) discharged — no module brief or verify run exists, so the scope is the modules that hold pages (source: %s)\n' \
         "$ob" "$_OB_BUILT_SUMMARY" "$done_n" "$scoped" "$_OB_BUILT_SRC"
     fi

@@ -174,7 +174,7 @@ prove. (#149: a journey declaring a non-admin persona walked green under the adm
 | # | Rung | Asserts | Why it is not covered by the rung above |
 |---|---|---|---|
 | 1 | **Landing guard** | the step's `ready` widget is visible | Without it, every later assertion runs against the *previous* page and screenshots it under the new page's title |
-| 2 | **What the screen says** | `textPresent` / `textAbsent` | The machine can do the work correctly and the screen still lie about it. This is the rung that found the one real product defect in the pilot |
+| 2 | **What the screen says** | `textPresent` / `textAbsent`; scoped to one widget, `textPresentIn` / `textAbsentIn` (the form a state change needs, `journey-examples.md` §ui) | The machine can do the work correctly and the screen still lie about it. This is the rung that found the one real product defect in the pilot |
 | 3 | **Ordered spans** | microflows fired, **in order**, plus `mustNotFire` | `assertFired` is existence-only: it cannot tell a skipped step from a reordered one. A `mustNotFire`-only claim needs a liveness reference — see below |
 | 4 | **Data effects** | row-count delta, `assocMustBeSet`, `mustPointAt` | See below — three distinct claims that look like one |
 | 5 | **Outcome** | one OQL query over the end state | Per-step deltas can each be right while the journey's net result is wrong |

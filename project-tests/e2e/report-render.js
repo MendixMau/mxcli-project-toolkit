@@ -1136,6 +1136,12 @@ function renderExpects(step) {
   rows.push(['Page says', arr(e.pageSays).length ? declared(list(e.pageSays)) : nothing]);
   rows.push(['Page does not say',
     arr(e.pageDoesNotSay).length ? declared(list(e.pageDoesNotSay)) : nothing]);
+  // Scoped text (#864): a row only when the step declares some, so older walks render as before.
+  const inList = (m) => Object.entries(m && typeof m === 'object' ? m : {})
+    .filter(([, ts]) => arr(ts).length)
+    .map(([w, ts]) => 'in <code>' + esc(w) + '</code>: ' + list(ts)).join('; ');
+  if (inList(e.pageSaysIn)) rows.push(['Widget says', declared(inList(e.pageSaysIn))]);
+  if (inList(e.pageDoesNotSayIn)) rows.push(['Widget does not say', declared(inList(e.pageDoesNotSayIn))]);
   rows.push(['Microflows, in order',
     arr(e.microflows).length
       ? declared(arr(e.microflows).map((m, i) => '<code>' + (i + 1) + '. ' + esc(m) + '</code>')
@@ -2604,6 +2610,9 @@ function withDisplayNames(d) {
   if (!seedsBy.size) return d;
   const sub = (s, v) => (typeof s !== 'string' || !v) ? s
     : s.replace(/\{\{(\w+)\}\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(v, k) && v[k] != null ? String(v[k]) : m));
+  // { widget: [text] } (#864); absent on walks written before it, and kept absent.
+  const subIn = (m, v) => (m && typeof m === 'object')
+    ? Object.fromEntries(Object.entries(m).map(([w, ts]) => [w, arr(ts).map((t) => sub(t, v))])) : m;
   return Object.assign({}, d, {
     checks: arr(d.checks).map((c) => {
       const v = seedsBy.get(c.journey);
@@ -2616,7 +2625,9 @@ function withDisplayNames(d) {
         Object.assign({}, s, { name: sub(s.name, v),
           expects: s.expects ? Object.assign({}, s.expects, {
             pageSays: arr(s.expects.pageSays).map((t) => sub(t, v)),
-            pageDoesNotSay: arr(s.expects.pageDoesNotSay).map((t) => sub(t, v)) }) : s.expects,
+            pageDoesNotSay: arr(s.expects.pageDoesNotSay).map((t) => sub(t, v)),
+            pageSaysIn: subIn(s.expects.pageSaysIn, v),
+            pageDoesNotSayIn: subIn(s.expects.pageDoesNotSayIn, v) }) : s.expects,
           checks: arr(s.checks).map((c) =>
           Object.assign({}, c, { name: sub(c.name, v) })) })) });
     }),

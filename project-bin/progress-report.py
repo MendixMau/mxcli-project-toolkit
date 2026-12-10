@@ -462,7 +462,7 @@ def cost_of(u, model, rates):
 
 def scan_transcript(path, is_main=False, clip=None):
     """Returns messages (dedup by message.id, max of each counter), event times, compactions, prompts, tool events."""
-    flag_1m = False; msgs = {}; times = []; compacts = []; prompts = 0; tools = []; gate = []; calls = {}
+    flag_1m = False; msgs = {}; times = []; compacts = []; prompts = 0; tools = []; gate = []; calls = {}; pids = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try: o = json.loads(line)
@@ -477,8 +477,8 @@ def scan_transcript(path, is_main=False, clip=None):
                 cm = o["compactMetadata"]; compacts.append({"t": ts, "pre": cm.get("preTokens"), "post": cm.get("postTokens"), "trig": cm.get("trigger") or "auto"})
             if t == "user" and is_main and not o.get("isMeta") and not o.get("isCompactSummary"):
                 c = o.get("message", {}).get("content")
-                if isinstance(c, str) and not c.lstrip().startswith("<"): prompts += 1
-                elif isinstance(c, list) and any(b.get("type") == "text" for b in c) and not any(b.get("type") == "tool_result" for b in c): prompts += 1
+                if (isinstance(c, str) and not c.lstrip().startswith("<")) or (isinstance(c, list) and any(b.get("type") == "text" for b in c) and not any(b.get("type") == "tool_result" for b in c)):
+                    prompts += 1; pids.append(o.get("uuid") or (path, prompts))
             if t == "user" and isinstance(o.get("message", {}).get("content"), list):
                 for b in o["message"]["content"]:
                     if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
@@ -503,7 +503,7 @@ def scan_transcript(path, is_main=False, clip=None):
                     word = re.match(r"\s*(?:\w+=\S+\s+)*([A-Za-z0-9_.-]{1,30})", cmd.split("&&")[-1] if "&&" in cmd else cmd) if cmd and not sm else None
                     arg = re.search(r"gate-check\.sh\s+\S+\s+(P|[0-6]|build-ready)\b", cmd) if cmd else None
                     f_ = i.get("file_path") or i.get("notebook_path") or ""
-                    calls[b["id"]] = {"t0": ts, "t1": None, "name": n, "script": (sm.group(1) if sm else word.group(1) if word else ""),
+                    calls[b["id"]] = {"id": b["id"], "t0": ts, "t1": None, "name": n, "script": (sm.group(1) if sm else word.group(1) if word else ""),
                                       "variant": arg.group(1) if arg else "", "file": f_ if n in ("Write", "Edit", "MultiEdit", "NotebookEdit") else "",
                                       "bg": bool(i.get("run_in_background")), "waity": bool(WAITY_RE.search(cmd)) or n == "Monitor",
                                       "killed": n in ("TaskStop", "KillShell", "KillBash"), "timeout": False, "err": False, "rchars": 0, "who": "main" if is_main else "agent"}
@@ -511,13 +511,13 @@ def scan_transcript(path, is_main=False, clip=None):
                 for b in m.get("content", []):
                     if b.get("type") == "tool_use":
                         i = b.get("input", {}); n = b.get("name")
-                        ev = {"t": ts, "name": n}
+                        ev = {"t": ts, "name": n, "id": b.get("id")}
                         if n == "Bash": ev["cmd"] = (i.get("command") or "")[:400]
                         elif n in ("Write", "Edit"): ev["file"] = i.get("file_path", "")
                         elif n in ("Agent", "Task"): ev["desc"] = i.get("description", "")
                         elif n == "Skill": ev["skill"] = i.get("skill", "")
                         tools.append(ev)
-    return {"flag_1m": flag_1m, "msgs": list(msgs.values()), "times": times, "compacts": compacts, "prompts": prompts, "tools": tools, "calls": list(calls.values())}
+    return {"flag_1m": flag_1m, "msgs": [dict(v, id=k) for k, v in msgs.items()], "times": times, "compacts": compacts, "prompts": prompts, "prompt_ids": pids, "tools": tools, "calls": list(calls.values())}
 
 IS_WIN = os.name == "nt"
 _MSYS_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
@@ -789,6 +789,31 @@ def session_in_project(path, proj, win=None):
     except Exception: pass
     return False
 
+def merge_mains(mains, extra_calls=()):
+    """One main thread from every main log. A forked or resumed session leaves logs that share history, so each response
+    (message id), tool call (tool_use id), prompt (uuid), compaction and event time counts once across them, as
+    bin/token-burn.sh does (#877). Within one log nothing changes: counters take the maximum, as scan_transcript does."""
+    msgs = {}; calls = {}; tools = {}; pids = set(); times = collections.Counter(); comp = collections.Counter(); first = {}
+    for m in mains:
+        for r in m["msgs"]:
+            cur = msgs.setdefault(r["id"], dict(r))
+            for k, v in r.items():
+                if k not in ("id", "t") and isinstance(v, (int, float)): cur[k] = max(cur.get(k) or 0, v)
+        for i, e in enumerate(m["tools"]): tools.setdefault(e.get("id") or (id(m), i), e)
+        pids.update(m["prompt_ids"])
+        # no id on these: a value counts as often as the log that holds it most often
+        for k, n in collections.Counter(m["times"]).items(): times[k] = max(times[k], n)
+        cc = collections.Counter()
+        for c in m["compacts"]:
+            key = (c["t"], c["pre"], c["post"], c["trig"]); cc[key] += 1; first.setdefault(key, c)
+        for k, n in cc.items(): comp[k] = max(comp[k], n)
+    for c in [c for m in mains for c in m["calls"]] + list(extra_calls):
+        if c["id"] not in calls or (calls[c["id"]]["t1"] is None and c["t1"] is not None): calls[c["id"]] = c
+    seen = collections.Counter(r["id"] for m in mains for r in m["msgs"])   # ids are unique within one log
+    return {"msgs": list(msgs.values()), "times": list(times.elements()), "compacts": [first[k] for k in comp for _ in range(comp[k])],
+            "prompts": len(pids), "tools": list(tools.values()), "calls": list(calls.values()), "shared_msgs": sum(1 for n in seen.values() if n > 1),
+            "flag_1m": any(m["flag_1m"] for m in mains)}
+
 def load_sessions(paths):
     mains = []; agents = []; extra_calls = []
     for session in paths:
@@ -806,11 +831,7 @@ def load_sessions(paths):
             agents.append({"desc": str(meta.get("description") or meta.get("label") or "sub-agent")[:80], "model": model, "wf": wf,
                            "wf_id": os.path.basename(os.path.dirname(f)) if wf else None, "phase": meta.get("phase"),
                            "t0": min(d["times"]), "t1": max(d["times"]), "times": d["times"], "turns": len(d["msgs"]), "msgs": d["msgs"]})
-    main = {"msgs": [], "times": [], "compacts": [], "prompts": 0, "tools": [], "calls": [], "flag_1m": any(m["flag_1m"] for m in mains)}
-    for m in mains:
-        for k in ("msgs", "times", "compacts", "tools", "calls"): main[k] += m[k]
-        main["prompts"] += m["prompts"]
-    main["calls"] += extra_calls
+    main = merge_mains(mains, extra_calls)
     main["msgs"].sort(key=lambda m: m["t"] or 0); main["tools"].sort(key=lambda e: e["t"] or 0); main["times"].sort()
     return main, agents
 
@@ -2324,7 +2345,8 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     if L:
         sg = an["sig"]
         nd = [s for s in STAGES[1:6] if not sg.get(s) and not skip_reason(s, info, gate)]; na = [s for s in STAGES[1:6] if not sg.get(s) and skip_reason(s, info, gate)]
-        w("<li><b>Source.</b> The Claude Code session logs of this project on this machine (%d session file(s), %d sub-agent log(s)). Usage is counted once per message id, taking the maximum of each counter, because the log writes one record per streamed block (same method as the toolkit's token-burn.sh). Synthetic records are skipped. New tokens = input + output + cache write; cache reads are shown apart. Only numbers, timestamps, tool names and sub-agent short descriptions are used; no prompt or message text is copied into this page.</li>" % (args.n_sessions, len(agents)))
+        w("<li><b>Source.</b> The Claude Code session logs of this project on this machine (%d session file(s), %d sub-agent log(s)). Usage is counted once per message id across all session files, taking the maximum of each counter, because the log writes one record per streamed block (same method as the toolkit's token-burn.sh)%s. Synthetic records are skipped. New tokens = input + output + cache write; cache reads are shown apart. Only numbers, timestamps, tool names and sub-agent short descriptions are used; no prompt or message text is copied into this page.</li>" % (args.n_sessions, len(agents),
+          "; %d response(s) appeared in more than one session file (a forked or resumed session) and were counted once" % main["shared_msgs"] if main.get("shared_msgs") else ""))
         w("<li><b>Cost.</b> Estimate only: tokens times placeholder list prices (see the token table), not an invoice. Cache write and read are priced separately. Set your own rates with a rates file (same format as token-burn.sh --rates) at .claude/progress-report-rates.txt.</li>")
         w("<li><b>Stage windows (approximate).</b> A stage starts at the first signal found, strongest first: a gate-check call for the previous stage in the main thread (any path, flags anywhere, parsed not pattern-matched), then the previous stage's sign-off time in PROJECT.md, then the git commit time of its artifacts (triage, BRD JSON, architecture and design files, build plan), and only then agent description words; P = toolkit-init skill; 0 = first gate-check run; 2 = the first write of the BRD contract comes first. A stage with no signal is shown as boundary not detected. 5 = the first row of the exec log (metrics ledger, else BUILD-LOG) or the timed Stage 4 sign-off, whichever is earlier; only with no exec log rows, the first exec.sh call, a build skill or an mdlsource write in the session log. Windows are made monotonic. Detected starts: %s.</li>" %
           esc(", ".join("%s %s (%s)" % (s, local_hm(sg[s]), BSRC.get(s, "session log")) for s in STAGES if sg.get(s)) or "none") + (" Boundary not detected: %s." % esc(", ".join(nd)) if nd else "") + (" Not applicable here: %s." % esc(", ".join(na)) if na else ""))

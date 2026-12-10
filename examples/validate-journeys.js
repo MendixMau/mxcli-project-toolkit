@@ -157,6 +157,21 @@ function validate(j, brds) {
       for (const t of ui[key] || [])
         if (typeof t !== 'string')
           add(`${at}.ui.${key}`, 'contains a non-string — comment objects inside these arrays become assertions');
+    // Scoped text (#864): { <bare widget name>: [strings] } — the runner reads .mx-name-<widget>.
+    for (const key of ['textPresentIn', 'textAbsentIn']) {
+      const m = ui[key];
+      if (m === undefined) continue;
+      if (!m || typeof m !== 'object' || Array.isArray(m)) {
+        add(`${at}.ui.${key}`, 'must be an object { "<bare widget name>": ["text", ...] }');
+        continue;
+      }
+      for (const [w, ts] of Object.entries(m)) {
+        if (/^[.#[]/.test(w))
+          add(`${at}.ui.${key}`, `"${w}" looks like a selector — keys are bare widget names, the runner prepends .mx-name-`);
+        if (!Array.isArray(ts) || ts.some(t => typeof t !== 'string'))
+          add(`${at}.ui.${key}.${w}`, 'must be an array of strings');
+      }
+    }
 
     // A negative-only claim (`mustNotFire` with no `ordered`) is evaluated since #150: the
     // runner judges it once tracing is shown live — the step's `liveness` span, or any span from
@@ -298,6 +313,10 @@ function selftest() {
     ['device object with a bad viewport', j => { j.device = { name: 'iPhone 13', viewport: { width: '390' } }; return j; }, 'Playwright device name'],
     ['viewport not whole pixels', j => { j.viewport = { width: 390.5, height: 844, isMobile: true }; return j; }, 'whole pixels'],
     ['pseudoText strings are accepted', j => { j.steps[0].ui.pseudoText = ['No rows yet']; return j; }, null],
+    ['scoped text maps are accepted (#864)', j => { Object.assign(j.steps[0].ui, { textPresentIn: { listBoard: ['{{a}}'] }, textAbsentIn: { listNew: ['{{a}}'] } }); return j; }, null],
+    ['scoped text keyed by a selector', j => { j.steps[0].ui.textAbsentIn = { '.mx-name-listNew': ['x'] }; return j; }, 'keys are bare widget names'],
+    ['scoped text given as an array', j => { j.steps[0].ui.textPresentIn = ['x']; return j; }, 'must be an object'],
+    ['scoped text value not an array', j => { j.steps[0].ui.textAbsentIn = { listNew: 'x' }; return j; }, 'array of strings'],
     ['comment object inside pseudoText', j => { j.steps[0].ui.pseudoText = [{ _note: 'x' }]; return j; }, 'non-string'],
     ['row-scoped click is accepted', j => { j.steps[0].actions[0].row = '{{a}}'; j.steps[0].actions[0].in = 'gridOrders'; return j; }, null],
     ['row-scoped fill is accepted (#760)', j => { j.steps[0].actions.push({ do: 'fill', widget: 'tb', value: 'x', row: 'A', in: 'lv' }); return j; }, null],

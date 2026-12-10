@@ -101,7 +101,7 @@ has "$out" "NOTE|configuration" && ok "configuration is a NOTE, not a block" || 
 cp "$FX/readiness-signoff.json" "$P/docs/reports/prerelease/2026-12-10/readiness.json"
 chk docs/reports/prerelease/2026-12-10
 { [ $crc = 1 ] && ! has "$out" "BLOCK|release:" && has "$out" "BLOCK|readiness:"; } && ok "signed-off release item (real sign-off capture) no longer blocks via release" || bad "signoff" "$out"
-mut() {  # $1 name  $2 python expression mutating dict d (readiness) or the file named by $3
+mut() {  # $1 name  $2 a "$PY" expression mutating dict d (readiness) or the file named by $3
   cp -r "$FX/prerelease" "$P/docs/reports/prerelease/$1"
 }
 pyj() { "$PY" -I - "$@" <<'E'

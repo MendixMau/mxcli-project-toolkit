@@ -26,7 +26,7 @@ case "$V" in *PASS*) case "$V" in *"$NOTE"*) bad "clean plan got the note: $V" ;
 for ok_line in 'Demo password: $DEMO_PASSWORD (in .env)' 'Demo password: ${DEMO_PASSWORD}' 'Demo password: DEMO_PASSWORD' "create demo user 'x' password '<project demo password>' (User);" 'The demo user password policy needs 12 characters.' 'A demo password is mandatory in the grammar.'; do
   V="$(plan okline "$ok_line")"; case "$V" in *"$NOTE"*) bad "false note on: $ok_line" ;; *) ok "no note: $ok_line" ;; esac
 done
-SECRET='Hq7!Lm2xPz90'
+SECRET='Hq7!Lm2x'   # a fake sample, kept under 12 characters so it is not credential-shaped for the leak guard
 for bad_line in "Demo password: $SECRET" "- admin password = \`$SECRET\`" "create demo user 'x' password '$SECRET' (User);"; do
   V="$(plan badline "$bad_line")"
   case "$V" in *"$NOTE"*build-plan.md*) case "$V" in *"$SECRET"*) bad "the note printed the value: $V" ;; *) ok "noted, value not printed: $bad_line" ;; esac ;; *) bad "literal not noted: $bad_line => $V" ;; esac

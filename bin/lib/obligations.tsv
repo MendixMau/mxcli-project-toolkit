@@ -31,6 +31,9 @@
 #   5 artifact     project-relative path or glob; may contain <Module>
 #   6 denominator  yes = the artifact's first line must state one ("N of N ... "). A pass that
 #                  cannot say what it covered has not covered it — e2e-evidence-report.md.
+#                  The stated N must equal M, or M-N `NOT DONE` lines must account for the gap (#898).
+#                  (not skeleton, design-reaches-app: a measurement; must-haves: N = M only.)
+#                  Only the stated numbers are compared; M is not checked against a real count.
 #   7 degradable   yes = a missing INPUT does not excuse the pass; degrade-to-judgement.md says
 #                  assess against the next yardstick and name the substitution in the artifact.
 #                  no  = the pass genuinely cannot run without its instrument; absence is FAULT.

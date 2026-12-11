@@ -44,11 +44,11 @@ done
 s=$SECONDS; out="$( with_timeout "$BUDGET" true; echo done )"; el=$((SECONDS - s))
 [ "$out" = done ] && [ "$el" -le 5 ] && ok "W2 \$(...) returns in ${el}s" || bad "W2 \$(...) took ${el}s, out=$out"
 
-if command -v pgrep >/dev/null 2>&1; then
+if command -v pgrep >/dev/null 2>&1; then  # portability-ok: guarded, skipped without pgrep
   sleep 1
-  [ -z "$pre" ] && [ -z "$(leaked)" ] && ok "W3 no watchdog sleep survives" || bad "W3 a watchdog sleep is still running" "$(pgrep -fa "sleep $BUDGET")"
+  [ -z "$pre" ] && [ -z "$(leaked)" ] && ok "W3 no watchdog sleep survives" || bad "W3 a watchdog sleep is still running" "$(pgrep -f "sleep $BUDGET")"  # portability-ok: diagnostic only, guarded by the pgrep check above
 else
-  ok "W3 skipped (no pgrep)"
+  ok "W3 skipped (no pgrep)"  # portability-ok: skip message
 fi
 
 s=$SECONDS; with_timeout 2 sleep 45 >/dev/null 2>&1; rc=$?; el=$((SECONDS - s))

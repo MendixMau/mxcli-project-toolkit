@@ -26,7 +26,7 @@ Configuration, quality, architecture, security, tests, traceability never block 
 - architecture: a domain cycle needs a person's verdict (navigation cycles are not to be "fixed"); unused documents are candidates, not deletions.
 - security: findings the build will not fix before release go in the register; `project-bin/security-check.sh` stays (person-approved baselines, tamper checks): the report adds flow-trust and secret-constant findings and does not replace it.
 - tests: gaps are a work queue; do not chase 100%.
-- traceability reads mxcli's project brain, not our BRDs. No brain plan = a NOTE, not a fault. Feed it: `mxcli brain init`, `bin/brd-to-brain.sh <project> > docs/brain-import.json`, `mxcli brain capture --from-json docs/brain-import.json -p <mpr>`, a person runs `mxcli brain promote`. The converter anchors a use case from its `implementedBy`, its `screens`, or page/microflow names in its own text; a use case with none reads `not traceable`, which is true.
+- traceability reads mxcli's project brain, not our BRDs. No brain plan = a NOTE, not a fault. Feed it: `mxcli brain init`, `<toolkit>/bin/brd-to-brain.sh <project> > docs/brain-import.json` (run from the toolkit clone with the project as the argument; it is not installed into projects), `mxcli brain capture --from-json docs/brain-import.json -p <mpr>`, a person runs `mxcli brain promote`. The converter anchors a use case from its `implementedBy`, its `screens`, or page/microflow names in its own text; a use case with none reads `not traceable`, which is true.
 - configuration does not replace `project-bin/constants-audit.sh`: that one reads "exposed to client", sentinel defaults and waivers, which the report does not. Keep both.
 
 ## Cost

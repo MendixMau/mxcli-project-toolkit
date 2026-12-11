@@ -3,10 +3,10 @@
 # queues, so `mxcli report traceability` has requirements to trace. Prints the JSON array on stdout,
 # one line of counts on stderr. It writes NOTHING into the brain: a person promotes what it queues.
 #
-#   bin/brd-to-brain.sh <project-root> > docs/brain-import.json
+#   <toolkit>/bin/brd-to-brain.sh <project-root> > docs/brain-import.json
 #   mxcli brain capture --from-json docs/brain-import.json -p app/<App>.mpr     # queues, duplicates skipped
 #   mxcli brain staged -p app/<App>.mpr ; mxcli brain promote <ids> -p app/<App>.mpr   # a person promotes
-#   bin/brd-to-brain.sh --brd F001.brd.json                                      # one file, no discovery
+#   <toolkit>/bin/brd-to-brain.sh --brd F001.brd.json                                      # one file, no discovery
 #
 # One entry per use case: text "<title> (<BRD id> <UC id>)", slice "<brd id>-<title slug>" (lower case),
 # anchors "@Module.Element". Where the anchors come from, first match wins:
@@ -26,7 +26,9 @@
 # Golden input: tests/wave2/fixtures/mxcli-reports-0.35.0/handwritten-F001.brd.json (hand-written, five use
 # cases) and examples/brd/F101-purchase-requests.brd.json (the brd-generation.md shape).
 set -uo pipefail
-_h="${BASH_SOURCE[0]%/*}"; [ "$_h" != "${BASH_SOURCE[0]}" ] || _h=.
+# libs resolve from this script's real location (symlinks followed), so a link from anywhere works
+_s="${BASH_SOURCE[0]}"; while [ -L "$_s" ]; do _t="$(readlink "$_s")"; case "$_t" in /*) _s="$_t" ;; *) _s="$(dirname "$_s")/$_t" ;; esac; done
+_h="$(cd "$(dirname "$_s")" && pwd)"
 . "$_h/lib/discover-brds.sh"
 if ! type resolve_py >/dev/null 2>&1; then . "$_h/lib/portable.sh"; fi
 PY="$(resolve_py)" || { echo "brd-to-brain: Python 3 is required" >&2; exit 2; }

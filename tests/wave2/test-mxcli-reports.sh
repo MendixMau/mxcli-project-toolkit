@@ -152,6 +152,15 @@ out=$(run "$P" env STUB_FIX="$FX/prerelease" bash bin/mxcli-reports.sh prereleas
 { [ $rc = 2 ] && has "$out" "needs --against"; } && ok "prerelease without --against: usage error naming why" || bad "no --against rc=$rc" "$out"
 out=$(run "$P" env STUB_FIX="$FX/prerelease" bash bin/mxcli-reports.sh prerelease --against v1.0.0 --milestone M1); rc=$?
 { [ $rc = 1 ] && has "$out" "BLOCK|readiness" && grep -q -- '--against v1.0.0 --skip map --annotations-dir docs/reports/prerelease --milestone M1' "$P/mxcli.calls"; } && ok "prerelease: one report-all run (--against, --milestone, annotations kept above the date), verdicts, exit 1" || bad "prerelease run rc=$rc" "$out"
+out=$(run "$P" env STUB_FIX="$FX/prerelease" bash bin/mxcli-reports.sh prerelease --against "$WORK"); rc=$?
+{ [ $rc = 2 ] && has "$out" "not a folder"; } && ok "prerelease --against <folder>: exit 2 naming the .mpr or git revision" || bad "--against folder rc=$rc" "$out"
+out=$(run "$P" env STUB_FIX="$FX/prerelease" bash bin/mxcli-reports.sh prerelease --against app/App.mpr); rc=$?
+[ $rc = 1 ] && ok "prerelease --against <.mpr file> still runs" || bad "--against .mpr rc=$rc" "$out"
+has "$out" "9 of 9 kinds wrote JSON (report all)" && head -1 "$P/docs/reports/prerelease/$(date +%F)/summary.md" | grep -q 'ran=9 of 9' && ok "prerelease summary states the kinds: 9 of 9, marker ran=9 of 9" || bad "prerelease kinds line" "$out"
+mkdir -p "$WORK/fx8"; cp "$FX"/prerelease/*.json "$WORK/fx8/"; rm "$WORK/fx8/quality.json"
+P8=$(mkproj r8 "$WORK/fx8"); out=$(run "$P8" env STUB_FIX="$WORK/fx8" bash bin/mxcli-reports.sh prerelease --against v1)
+D8="$P8/docs/reports/prerelease/$(date +%F)/"
+{ has "$out" "8 of 9 kinds wrote JSON (report all)" && has "$out" "no JSON for: quality" && grep -q 'report all: 8 of 9 kinds wrote JSON' "${D8}summary.md" && head -1 "${D8}summary.md" | grep -q 'ran=8 of 9'; } && ok "one kind missing: 8 of 9 in the line, summary.md and marker, the missing kind named" || bad "8 of 9" "$out"
 
 echo "== R5 BRD -> brain converter"
 B="$TK/bin/brd-to-brain.sh"
@@ -163,6 +172,8 @@ printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin); a=d[0]["
   && ok "brd-generation.md example: pages named in the use case text become anchors (Request_List matches 'Request List')" || bad "example BRD anchors" "$(cat "$WORK/c2.err")"
 mkdir -p "$WORK/cp/analysis/src/knowledge-base/brd"; cp "$FX/handwritten-F001.brd.json" "$WORK/cp/analysis/src/knowledge-base/brd/F001-x.brd.json"
 out=$(bash "$B" "$WORK/cp" 2>/dev/null); [ "$(printf '%s' "$out" | "$PY" -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 5 ] && ok "reads BRDs through discover-brds.sh (analysis/*/knowledge-base/brd)" || bad "discovery"
+mkdir -p "$WORK/elsewhere"; ln -s "$B" "$WORK/elsewhere/b2b"; ln -s "$WORK/elsewhere/b2b" "$WORK/elsewhere/b2b-chain"
+out=$(cd "$WORK/elsewhere" && ./b2b-chain --brd "$FX/handwritten-F001.brd.json" 2>/dev/null); [ "$(printf '%s' "$out" | "$PY" -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" = 5 ] && ok "converter via a (chained) symlink from outside the toolkit finds its libs" || bad "symlinked converter"
 bash "$B" "$WORK/nobrds" >/dev/null 2>&1; [ $? = 2 ] && ok "no BRDs: exit 2" || bad "no BRDs exit"
 
 echo "== R6 wiring: module-close section 2b, gate-check Stage 6"

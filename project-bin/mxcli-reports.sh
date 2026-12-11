@@ -199,7 +199,9 @@ case "$moment" in
   module) tag="$mod"; kinds="quality architecture tests traceability security" ;;
   prerelease)
     tag=prerelease; kinds="all"
-    [ -n "$against" ] || { echo "mxcli-reports: prerelease needs --against <the deployed git revision or .mpr>: release is a blocking report and compares with what is deployed" >&2; exit 2; } ;;
+    [ -n "$against" ] || { echo "mxcli-reports: prerelease needs --against <the deployed git revision or .mpr>: release is a blocking report and compares with what is deployed" >&2; exit 2; }
+    # a folder is neither: `report release` would find no deployed model and the release verdict would sit PENDING for good
+    [ -d "$against" ] && { echo "mxcli-reports: --against takes the deployed .mpr or a git revision, not a folder ($against)" >&2; exit 2; } ;;
 esac
 final="docs/reports/$tag/$(date +%F)"
 # Build into a hidden folder (the `*/` globs that read reports skip it) and replace today's folder
@@ -221,7 +223,9 @@ step() { # step <kind> <args…>: runs `report <kind>`; json goes to $out/<kind>
   fi
 }
 if [ "$moment" = prerelease ]; then
-  want=1; t0=$(date +%s)
+  # the kinds `report all --skip map` writes (the v0.35.0 capture in tests/wave2/fixtures/mxcli-reports-0.35.0/prerelease/): `ran` counts these, not the one `all` call
+  pre_kinds="architecture configuration dependencies quality readiness release security tests traceability"
+  want=$(set -- $pre_kinds; echo $#); t0=$(date +%s)
   if ! supports all; then echo "NOTE: this mxcli has no \`report all\`" >> "$out/notes.txt"
   else
     mkdir -p docs/reports/prerelease
@@ -231,7 +235,10 @@ if [ "$moment" = prerelease ]; then
     [ "$offline" = 1 ] && set -- "$@" --offline
     "$MX" report "$@" >/dev/null 2>"$out/all.err" < /dev/null; rc=$?
     printf '%s\t%s\t%s\n' all "$rc" "$(( $(date +%s) - t0 ))" >> "$out/run.tsv"
-    [ "$rc" = 0 ] && ran=1 || echo "NOTE: report all exited $rc: $(grep -v -i 'warning\|^$' "$out/all.err" | tail -2 | tr '\n' ' ')" >> "$out/notes.txt"
+    if [ "$rc" = 0 ]; then
+      miss=""; for k in $pre_kinds; do if [ -s "$out/$k.json" ]; then ran=$((ran+1)); else miss="$miss $k"; fi; done
+      [ -n "$miss" ] && echo "NOTE: report all wrote no JSON for:$miss" >> "$out/notes.txt"
+    else echo "NOTE: report all exited $rc: $(grep -v -i 'warning\|^$' "$out/all.err" | tail -2 | tr '\n' ' ')" >> "$out/notes.txt"; fi
   fi
 else
   for k in $kinds; do
@@ -245,7 +252,7 @@ else
   done
   # traceability refuses without a brain plan: that is a missing input, said with its fix, not a fault
   if [ -s "$out/traceability.err" ] && [ ! -s "$out/traceability.json" ] && grep -q 'no requirements' "$out/traceability.err"; then
-    echo "NOTE: traceability has no requirements to read: convert the BRDs, then a person promotes them: mxcli brain init; bin/brd-to-brain.sh <project> > docs/brain-import.json; mxcli brain capture --from-json docs/brain-import.json -p $MPR; mxcli brain promote <ids>" >> "$out/notes.txt"
+    echo "NOTE: traceability has no requirements to read: convert the BRDs, then a person promotes them: mxcli brain init; <toolkit>/bin/brd-to-brain.sh <project> > docs/brain-import.json; mxcli brain capture --from-json docs/brain-import.json -p $MPR; mxcli brain promote <ids>" >> "$out/notes.txt"
   fi
 fi
 
@@ -257,7 +264,8 @@ heads="$(read_reports headline "$out")"
 {
   echo "<!-- mxtk-reports: moment=$moment tag=$tag ran=$ran of $want -->"
   echo "# mxcli reports: $moment${mod:+ $mod} ($(date +%F), $(( $(date +%s) - t_all )) s)"
-  echo; echo "$ran of $want report run(s) wrote JSON. Report only; read them with skills/mxcli-reports.md."
+  if [ "$moment" = prerelease ]; then echo; echo "report all: $ran of $want kinds wrote JSON. Report only; read them with skills/mxcli-reports.md."
+  else echo; echo "$ran of $want report run(s) wrote JSON. Report only; read them with skills/mxcli-reports.md."; fi
   echo; echo "| Report | Found |"; echo "|---|---|"
   printf '%s\n' "$heads" | awk -F'|' 'NF>1{printf "| %s | %s |\n",$1,$2}'
   [ -s "$out/notes.txt" ] && { echo; sed 's/^/- /' "$out/notes.txt"; }
@@ -265,7 +273,8 @@ heads="$(read_reports headline "$out")"
   if [ "$moment" = prerelease ]; then echo; echo "## Verdicts"; echo; read_reports verdict "$out" | sed 's/^/- /'; fi
 } > "$out/summary.md"
 oneline=$(printf '%s\n' "$heads" | awk -F'|' 'NF>1{printf "%s%s: %s", (n++?"; ":""),$1,$2}')
-echo "mxcli-reports $moment${mod:+ $mod}: $ran of $want ran in $(( $(date +%s) - t_all )) s -> $out/ | ${oneline:-nothing to read}"
+unit=ran; [ "$moment" = prerelease ] && unit="kinds wrote JSON (report all)"
+echo "mxcli-reports $moment${mod:+ $mod}: $ran of $want $unit in $(( $(date +%s) - t_all )) s -> $out/ | ${oneline:-nothing to read}"
 [ -s "$out/notes.txt" ] && sed 's/^/  /' "$out/notes.txt"
 if [ "$moment" = prerelease ]; then v=$(read_reports verdict "$out"); printf '%s\n' "$v" | sed 's/^/  /'; case "$v" in "BLOCK|"*|*"
 BLOCK|"*) exit 1 ;; esac; fi

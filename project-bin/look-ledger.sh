@@ -2,6 +2,7 @@
 # look-ledger.sh — which built pages are owed a LOOK, and which screenshots were actually seen.
 #
 #   bin/look-ledger.sh owe <script.mdl>   called by bin/exec.sh after a script lands
+#                                         (MXTK_LOOK_COUNT=1, a UI exec: also prints "LOOK owed: N of M built page(s)")
 #   bin/look-ledger.sh seen               PostToolUse(Read) hook; reads the hook JSON on stdin
 #   bin/look-ledger.sh status [--shots]   prints one line per owed page: SEEN or OWED (--shots: state, page,
 #                                         and the screenshot that saw it — bin/ready.sh's evidence list)
@@ -165,6 +166,12 @@ EOF
     echo "  👁  $n page(s) built — each is owed a LOOK: screenshot it, open the PNG, compare to its"
     echo "     wireframe (skills/ui-loop.md). Stage 5 will not pass while one is unseen."
   fi
+  # The running total, on every UI exec (exec.sh sets MXTK_LOOK_COUNT=1 when CHANGE_UI=1, #858):
+  # 64 owed page rows piled up unseen in one field build because nothing printed the number.
+  # Advisory; one awk, and none for a non-UI exec.
+  if [ "${MXTK_LOOK_COUNT:-0}" = 1 ]; then
+    if [ -s "$OWED" ]; then _look_join count; else echo "  LOOK owed: 0 (no page built through exec.sh yet)"; fi
+  fi
   return 0
 }
 
@@ -203,14 +210,17 @@ cmd_seen() {
 look_status() { _look_status_ex | cut -f1-3; }
 # _look_status_ex — look_status plus, for a SEEN page, the epoch and path of its newest matching screenshot
 # (cols 4, 5; 0 and empty when OWED). `status` still prints cols 1-3 only: other tools parse those.
-_look_status_ex() {
+_look_status_ex() { _look_join | sort -k2,2; }
+# _look_join [count] — the join itself, unsorted. With `count`, prints ONE line instead of the rows:
+# "  LOOK owed: <OWED> of <pages> page(s) ...", which exec.sh shows on every UI exec (#858). One awk.
+_look_join() {
   [ -s "$OWED" ] || return 0
   local seenf=/dev/null shotf=/dev/null
   [ -s "$SEEN" ] && seenf="$SEEN"
   [ -s "$SHOTS" ] && shotf="$SHOTS"
   # The seen ledger is read with getline in BEGIN, not as a first file: FNR==NR is also true
   # for the second file when the first is empty, which would read owed rows as screenshots.
-  awk -F'\t' -v seenf="$seenf" -v shotf="$shotf" '
+  awk -F'\t' -v seenf="$seenf" -v shotf="$shotf" -v count="${1:-}" '
     function norm(s) { s=tolower(s); gsub(/[^a-z0-9]/, "", s); return s }
     BEGIN {
       while ((getline line < seenf) > 0) {
@@ -233,9 +243,11 @@ _look_status_ex() {
             ok=1; if (at[i]>=sa) { sa=at[i]; si=full[i] }
           }
         }
+        if (count != "") { np++; if (!ok) no++; continue }
         print (ok ? "SEEN" : "OWED") "\t" p "\t" last[p] "\t" sa "\t" si
       }
-    }' "$OWED" 2>/dev/null | sort -k2,2
+      if (count != "") printf "  LOOK owed: %d of %d built page(s) not looked at since their last build (bin/look-ledger.sh status lists them; Stage 5 will not pass while one is owed)\n", no, np
+    }' "$OWED" 2>/dev/null
 }
 
 # cmd_shots [findings.json...] — rebuild shots.tsv from journey findings, then list every OWED page

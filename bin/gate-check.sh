@@ -1994,11 +1994,38 @@ stage4_content() {
     ?*) notes="${notes:+$notes; }$r" ;;
   esac
   unset -f _s4_add
+  r="$(stage4_literal_passwords "$plan" "$arch")"
+  [ -n "$r" ] && notes="${notes:+$notes; }$r"
   if [ -n "$why" ]; then
     echo "FAIL|$why — fix the plan/ledger/brief, or excuse one: gate-check.sh <project> --waive artifact/<id> --reason \"...\" (ids: build-plan, module-brief, wireframes, coverage-ledger)${notes:+ ($notes)}"
   else
     printf '%s' "$notes"
   fi
+}
+
+# stage4_literal_passwords <build-plan.md> <architecture-dir> → a NOTE (never a FAIL), or nothing.
+# A plan or brief that writes `password: <literal>` / `password = '<literal>'` / `password '<literal>'` puts the demo or admin
+# password in git (#893: three of four unattended builds). A NOTE, not a block: the plan is prose and
+# the scan is a pattern, so a false positive must not stop Stage 4, and it never prints the value.
+# `<placeholder>`, `$VAR`, `${VAR}` and an UPPER_SNAKE variable name are fine. Fix: brd-to-build-plan.md Step 7.
+stage4_literal_passwords() {
+  local f hits="" n
+  for f in "$1" "$2"/modules/*/module-brief.md "$2"/modules/*-brief.md; do
+    [ -f "$f" ] || continue
+    n="$(awk -v q="'" '{ l = tolower($0); p = index(l, "password"); if (!p) next
+      if (l ~ /(wrong|invalid|incorrect|negative|unhappy|lockout|too short)/) next   # a test input, not a real credential
+      r = substr($0, p + 8); sub(/^[`*_ ]*/, "", r)
+      if (r ~ /^(:|=)/) sub(/^(:|=)[ ]*/, "", r)
+      else if (substr(r, 1, 1) != q && substr(r, 1, 1) != "\"" && substr($0, p + 8, 2) !~ /^ ?`/) next
+      while (substr(r, 1, 1) ~ /[`"*_ ]/ || substr(r, 1, 1) == q) r = substr(r, 2)
+      t = r; sub(/[ `",;)|*].*$/, "", t); i = index(t, q); if (i) t = substr(t, 1, i - 1)
+      if (length(t) < 4 || t ~ /^[$<{%(]/ || t ~ /^[A-Z][A-Z0-9_]*$/) next
+      if (tolower(t) ~ /^(hashstring|string|integer|long|decimal|boolean|datetime|binary|enum|microflow|nanoflow|page|attribute|field|input|text|required|optional|hidden|masked|mandatory)$/) next   # attribute/type rows
+      c++ } END { print c + 0 }' "$f" 2>/dev/null)"
+    [ "${n:-0}" -gt 0 ] && hits="${hits:+$hits, }$(basename "$f") ($n)"
+  done
+  [ -n "$hits" ] && printf 'literal password in %s — the plan names the variable (DEMO_PASSWORD), the value lives in git-ignored .env (brd-to-build-plan.md Step 7)' "$hits"
+  return 0
 }
 
 # stage4_ref_docs <architecture-dir> — the Stage-4 documents that cite wireframes: the build plan

@@ -709,6 +709,67 @@ GATE_ERRORS="?"        # mxbuild error count behind a pass (0 = clean); recorded
 MXB_WHY=""             # mxbuild's errors[] reason when it exited without checking the model
 MXB_LOG_NOTE=""        # "mxbuild log: <path>" when the gate's full output was saved (BUILD-LOG detail)
 GATE_NOTE=""           # "retry after infra exit" when a gate mxbuild was run twice
+UI_NOTE=""; _UI_SHELL_RAN=0   # "shell: … · no-wireframe:<Page>" on a UI exec's applied row (ui_shell_check)
+
+# ── Page shell, advisory (#858 option 2; the exec half of #860) ──────────────
+# A UI exec (CHANGE_UI=1: any page/snippet/layout statement) runs bin/check-page-shell.sh over
+# its script when its row is written as applied, and the row says what it found:
+#   shell: ok | shell: N violation(s) | shell: NOT RUN (<why>)   + one " · no-wireframe:<Page>"
+#   per page the script creates with no wireframe (check-page-shell.sh "has no wireframe").
+# WHY (field, #858): 30 page scripts over two days, every BUILD-LOG row green, check-page-shell
+# never run once; the client demo found grey buttons, a cramped column and pages that ignored
+# their wireframes. A green row said nothing about visuals, and nothing said so.
+# WARN ONLY: never blocks, never changes the exit code or the MXTK-RESULT line. Runs once per
+# exec, from log_build, only on an applied row (a refused or rolled-back script built nothing).
+# No process start unless the project has design/wireframes/ AND the script creates a page:
+# without either, check-page-shell.sh would exit 2 having inspected nothing, so the row says
+# NOT RUN from a [ -d ] and an in-shell match. Non-UI execs never reach it.
+ui_shell_check() {
+  _UI_SHELL_RAN=1
+  local _wf="$PROJECT_ROOT/design/wireframes" _src="" _out="" _rc=0 _l _p _nw="" _nnw=0 _nv=0 _ci
+  if [ ! -d "$_wf" ]; then
+    UI_NOTE="shell: NOT RUN (no design/wireframes)"
+    echo "  page shell (advisory): NOT RUN — no design/wireframes/, so no page here has a wireframe (ui-preflight-pages.md Step 1)"
+    return 0
+  fi
+  [ -f "$_XD/check-page-shell.sh" ] || { UI_NOTE="shell: NOT RUN (check-page-shell.sh not installed)"; return 0; }
+  IFS= read -r -d '' _src < "$SCRIPT" || true
+  _ci=0; shopt -q nocasematch && _ci=1; shopt -s nocasematch
+  if ! [[ "$_src" =~ create([[:space:]]+or[[:space:]]+(modify|replace))?[[:space:]]+page[[:space:]] ]]; then
+    [ "$_ci" = 1 ] || shopt -u nocasematch
+    UI_NOTE="shell: NOT RUN (no CREATE PAGE)"; return 0
+  fi
+  [ "$_ci" = 1 ] || shopt -u nocasematch
+  _out="$(WF_DIR="$_wf" bash "$_XD/check-page-shell.sh" "$SCRIPT" 2>&1)" || _rc=$?
+  step_done shell   # its own entry in `steps:`, not folded into whatever step comes next
+  # Report lines are "<where>: <message>" at column 0, each followed by an indented hint line.
+  while IFS= read -r _l; do
+    case "$_l" in
+      ''|' '*|check-page-shell:*) continue ;;
+      *": page "*" has no wireframe"*)
+        _p="${_l#*: page }"; _p="${_p%% has no wireframe*}"
+        _nw="$_nw · no-wireframe:$_p"; _nnw=$((_nnw + 1)) ;;
+      *) _nv=$((_nv + 1)) ;;
+    esac
+  done <<< "$_out"
+  case "$_rc" in
+    0) UI_NOTE="shell: ok" ;;
+    1) if [ "$_nv" -gt 0 ]; then UI_NOTE="shell: $_nv violation(s)"; else UI_NOTE="shell: ok"; fi ;;
+    2) if [ "$_nnw" -gt 0 ]; then UI_NOTE="shell: NOT RUN (no page with a wireframe)"; else UI_NOTE="shell: NOT RUN (nothing inspected)"; fi ;;
+    *) UI_NOTE="shell: NOT RUN (check-page-shell exit $_rc)" ;;
+  esac
+  UI_NOTE="$UI_NOTE$_nw"
+  if [ "$_rc" = 0 ]; then
+    echo "  page shell (advisory): ok"
+  else
+    _l="${UI_NOTE#shell: }"; echo "  ⚠ page shell (advisory, never blocks): ${_l// · /; }"
+    while IFS= read -r _l; do
+      case "$_l" in ''|' '*|check-page-shell:*) ;; *) echo "    $_l" ;; esac
+    done <<< "$_out"
+    echo "    details: ./bin/check-page-shell.sh ${SCRIPT#"$PROJECT_ROOT"/}"
+  fi
+  return 0
+}
 
 # ── Exec approval (auto records itself) ──────────────────────────────────────
 # bin/exec-approval.sh decides ask vs auto; the ASKING happens before exec.sh ever runs (in
@@ -785,7 +846,10 @@ HDR2
   # The gate cell is read from GATE_STATE rather than passed in, so no caller
   # can omit it — a blank cell in this table reads as "fine", which is the exact
   # false-green the gate exists to prevent.
-  _detail="$2${3:+ · guard=$3}${CHANGE_CLASS:+ · change: $CHANGE_CLASS}${CR_ID:+ · cr: $CR_ID}${POS_NOTE:+ · $POS_NOTE}${SCAN_NOTE:+ · $SCAN_NOTE}${ROWS_NOTE:+ · $ROWS_NOTE}${MKT_NOTE:+ · $MKT_NOTE}${RESTATE_NOTE:+ · $RESTATE_NOTE}${GATE_NOTE:+ · $GATE_NOTE}${MXB_LOG_NOTE:+ · $MXB_LOG_NOTE}${HV_NOTE:+ · $HV_NOTE}${SCOPE_NOTE:+ · $SCOPE_NOTE}$_EXEC_APPROVAL_SUFFIX${STEP_TIMES:+ · steps: $STEP_TIMES}"
+  # The page-shell tag (ui_shell_check, above) sits before the approval suffix and `steps:`, which
+  # stays last: doctor.sh reads `steps: ` to the end of the cell.
+  case "$1" in *applied*) [ "$CHANGE_UI" = 1 ] && [ "$PATCH_MODE" = 0 ] && [ "$_UI_SHELL_RAN" = 0 ] && { ui_shell_check || true; } ;; esac
+  _detail="$2${3:+ · guard=$3}${CHANGE_CLASS:+ · change: $CHANGE_CLASS}${CR_ID:+ · cr: $CR_ID}${POS_NOTE:+ · $POS_NOTE}${SCAN_NOTE:+ · $SCAN_NOTE}${ROWS_NOTE:+ · $ROWS_NOTE}${MKT_NOTE:+ · $MKT_NOTE}${RESTATE_NOTE:+ · $RESTATE_NOTE}${GATE_NOTE:+ · $GATE_NOTE}${MXB_LOG_NOTE:+ · $MXB_LOG_NOTE}${HV_NOTE:+ · $HV_NOTE}${SCOPE_NOTE:+ · $SCOPE_NOTE}${UI_NOTE:+ · $UI_NOTE}$_EXEC_APPROVAL_SUFFIX${STEP_TIMES:+ · steps: $STEP_TIMES}"
   if [ -n "${EPOCHSECONDS:-}" ]; then printf -v _when '%(%Y-%m-%dT%H:%M:%S%z)T' -1; else _when="$(date '+%Y-%m-%dT%H:%M:%S%z')"; fi
   printf '| %s | `%s` | %s | %s | %s |\n' \
     "$_when" "$LOG_NAME" \
@@ -2968,6 +3032,9 @@ fi
 # built every page and opened no screenshot of any). Written here, after the restore branch,
 # because a restored script built nothing. Never blocks this exec or the next one — only
 # gate-check.sh's Stage 5 "done" claim reads it. Not for --patch: a patch is opaque.
+# A UI exec also prints the running total, "LOOK owed: N of M built page(s)" (#858: 64 owed rows
+# piled up over 30 green page scripts because nothing printed the number). MXTK_LOOK_COUNT=1 asks
+# look-ledger.sh owe for it: one awk inside a call that already runs; a non-UI exec passes 0.
 # First page row of a module (PR #700 run-2 experiment: a 390 LOOK at a module's first page row
 # caught a phone-layout defect at row 8 instead of at module close). Every mode but high-speed. A
 # module is "new" when owed.tsv held no page of it before this script's rows; builtins only (the
@@ -2978,7 +3045,7 @@ if [ "$PATCH_MODE" = 0 ] && [ "$CHANGE_UI" = 1 ] && [ "$PIPELINE_MODE" != high-s
   while IFS=$'\t' read -r _e _i _pg _s; do _owed_n0=$((_owed_n0 + 1)); _owed_mods="$_owed_mods${_pg%%.*} "; done < "$_owed"
 fi
 if [ "$PATCH_MODE" = 0 ] && [ -f "$_XD/look-ledger.sh" ]; then
-  bash "$_XD/look-ledger.sh" owe "$SCRIPT" || true
+  MXTK_LOOK_COUNT="$CHANGE_UI" bash "$_XD/look-ledger.sh" owe "$SCRIPT" || true
 fi
 if [ "$PATCH_MODE" = 0 ] && [ "$CHANGE_UI" = 1 ] && [ "$PIPELINE_MODE" != high-speed ] && [ -f "$_owed" ]; then
   _k=0

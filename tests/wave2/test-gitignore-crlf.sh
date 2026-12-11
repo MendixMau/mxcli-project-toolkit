@@ -68,9 +68,9 @@ for COPY in "bin/lib/gitignore-ensure.sh" "project-bin/_common.sh"; do
 done
 
 # ---- the real scripts -------------------------------------------------------------------------
-echo "== init-project.sh on a CRLF .gitignore that already has all four entries"
+echo "== init-project.sh on a CRLF .gitignore that already has all five entries"
 P="$WORK/init-present"; mkdir -p "$P"
-printf 'sources/\r\n.mxtk/\r\n.claude/settings.local.json\r\n/.claude/progress-report-sessions.txt\r\n' > "$P/.gitignore"
+printf 'sources/\r\n.mxtk/\r\n.claude/settings.local.json\r\n/.claude/progress-report-sessions.txt\r\n.env\r\n' > "$P/.gitignore"
 cp "$P/.gitignore" "$WORK/before"
 ( HOME="$WORK/home" bash "$TOOLKIT/bin/init-project.sh" "$P" --ignore-sources </dev/null >"$WORK/init.out" 2>&1 )
 cmp -s "$WORK/before" "$P/.gitignore" && ok ".gitignore byte-identical (no duplicate entries)" || bad "init duplicated entries: $(tr -d '\r' < "$P/.gitignore" | sort | uniq -d | tr '\n' ' ')"

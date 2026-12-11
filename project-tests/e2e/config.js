@@ -82,16 +82,24 @@ const PORT = STACK.port;
 const CREDS = PROJ.credentials();
 
 // Where the test password came from, never the password itself (#278, #302 follow-up).
-//   env                  — TEST_PASS (or its APP_PASS alias)
-//   project.config.js    — a password the project set there (the template tells every
-//                          project to put its real demo password in DEFAULT_PASS)
+//   env                  — TEST_PASS (or its APP_PASS alias, or DEMO_PASSWORD from git-ignored .env)
+//   project.config.js    — a password the project set there (still accepted, but do not commit
+//                          a real one: export DEMO_PASSWORD from git-ignored .env instead, #893)
 //   template placeholder — the value the shipped template carries, i.e. nobody set one
 // Only the last is refused by journey-runner's preflight. Refusing every non-env password
 // (as #302 first did) broke every project whose real password lives in project.config.js,
 // because nothing in the toolkit loads an env file before verify-module runs the journeys.
 const TEMPLATE_PASSWORDS = ['Demo2025!'];   // project.config.template.js DEFAULT_PASS
+// DEMO_PASSWORD (git-ignored .env, #893) is used only where the config password is still the
+// placeholder: an older project.config.js never reads it, and a real DEFAULT_PASS must keep working.
+function effectivePass({ env = process.env, creds = CREDS } = {}) {
+  if (env.TEST_PASS || env.APP_PASS) return creds.pass;   // the config already read these
+  if (env.DEMO_PASSWORD && TEMPLATE_PASSWORDS.includes(creds.pass)) return env.DEMO_PASSWORD;
+  return creds.pass;
+}
 function passwordSource({ env = process.env, creds = CREDS } = {}) {
   if (env.TEST_PASS || env.APP_PASS) return 'env';
+  if (env.DEMO_PASSWORD && effectivePass({ env, creds }) === env.DEMO_PASSWORD) return 'env';
   if (TEMPLATE_PASSWORDS.includes(creds.pass)) return 'template placeholder';
   return 'project.config.js';
 }
@@ -170,13 +178,13 @@ const cfg = {
   // does fail, check Administration → Accounts before believing the password
   // is wrong: the login page shows the same generic message either way.
   user: CREDS.user,
-  pass: CREDS.pass,
+  pass: effectivePass(),
   // Whether the test password came from the environment (TEST_PASS, or its APP_PASS alias),
   // and passSource (see passwordSource above). journey-runner's preflight refuses to log in on
   // the TEMPLATE PLACEHOLDER only (#278): a runner started without the project's env-loading
   // step submitted the template password, then the admin fallback, and locked two demo
   // accounts for ~5 min each. A password the project set in project.config.js is accepted.
-  passFromEnv: !!(process.env.TEST_PASS || process.env.APP_PASS),
+  passFromEnv: passwordSource() === 'env',
   passSource: passwordSource(),
   // Last-resort identity so a credential problem degrades to a reported finding
   // instead of a zero-coverage run. Set FALLBACK_USER='' to disable.
@@ -254,5 +262,5 @@ function navIsTemplate({ nav = NAV, env = process.env } = {}) {
   return navHash(nav) === TEMPLATE_NAV_SHA256;
 }
 
-module.exports = { cfg, NAV, TARGETS, resolveTarget, resolveAdmin, passwordSource, TEMPLATE_PASSWORDS,
+module.exports = { cfg, NAV, TARGETS, resolveTarget, resolveAdmin, passwordSource, effectivePass, TEMPLATE_PASSWORDS,
                    TEMPLATE_NAV_SHA256, navHash, navIsTemplate };

@@ -234,6 +234,101 @@ _ob_modules() {
   } 2>/dev/null | sed '/^$/d' | sort -u
 }
 
+# ── the brief row's scope: modules a build has REACHED (#896) ───────────────
+#
+# stage4_briefs_missing (gate-check.sh) owes only the plan's FIRST BRIEF row, and _ob_modules
+# keys scope to brief DIRECTORIES — so a module with no brief has no directory and was owed
+# nothing: 1 brief of 6 modules passed every gate while the other five were built with no access
+# table or test plan (field, 3 of 4 unattended builds). This is the scope that closes it: every
+# module an APPLIED script wrote to (docs/BUILD-LOG.md "applied" rows, written by exec.sh itself,
+# so true when nobody remembers to say so), plus modules with a dispatch or verify run. A planned
+# module the build has not reached owes nothing yet — briefs are written just in time, never
+# stockpiled. Prints one module per line. The platform list is exec.sh's own (its brief advisory) plus the toolkit's own StyleGallery (Phase 2 gallery scripts) and the scaffold's MyFirstModule.
+_ob_brief_units() {
+  local root="$1" log n f mdir idx names rc tn ti awk_out
+  # ONE index of every script file, built once per call (#896 review: a whole-tree find per applied
+  # script took 0.29 s -> 10.4 s with 120 scripts and a large sources/ tree). Only mdlsource folders
+  # are searched, in the three layouts the floor reads: <root>, <root>/app and <root>/apps/<App>.
+  idx="$(for f in "$root/mdlsource" "$root/app/mdlsource" "$root"/apps/*/mdlsource; do
+           [ -d "$f" ] && find "$f" -type f -name '*.mdl' -print 2>/dev/null
+         done | LC_ALL=C sort -u)"
+  names=""
+  for log in "$root/docs/BUILD-LOG.md" "$root/app/docs/BUILD-LOG.md"; do
+    [ -f "$log" ] || continue
+    # LC_ALL=C: the result cell holds multibyte marks; BSD awk exits 2 on them in a UTF-8 locale.
+    # A failure is "could not measure", said out loud (a "?" line), never an empty scope = PASS.
+    n="$(tr -d '\r' < "$log" | LC_ALL=C awk -F'|' '
+        NF >= 6 && tolower($5) ~ /(applied|partial)/ && tolower($5) !~ /(blocked|failed|refused|rolled)/ && $3 !~ /patch:/ {
+          x = $3; gsub(/[ `]/, "", x); sub(/^done-/, "", x); print x }' 2>/dev/null)"; rc=$?
+    if [ "$rc" -ne 0 ]; then echo "?cannot read ${log#$root/} ($rc)"; continue; fi
+    names="$names
+$n"
+  done
+  {
+    # The log records the BASENAME only (exec.sh LOG_NAME), so a name shared by two files (sales/
+    # 01-domain.mdl, hr/01-domain.mdl) is ambiguous. Over-owing is safer than under-owing: a module
+    # owed but unbuilt is waivable, a built one read as PASS is the bug of #896. So the modules of
+    # EVERY file sharing an applied name are owed (union).
+    # The index and names go to awk as FILES: one -v argument is capped at ~128 KB (1,500 scripts).
+    # ONE awk for the whole set (a fork per script cost 2.4 s for 120 scripts): index x names, then
+    # each chosen file read once, comments stripped (`--` and /* */, exec.sh's own stripper) so a
+    # commented-out statement names no module.
+    tn="$(mktemp "${TMPDIR:-/tmp}/obbrief-n.XXXXXX")"; ti="$(mktemp "${TMPDIR:-/tmp}/obbrief-i.XXXXXX")"
+    if [ -z "$tn" ] || [ -z "$ti" ]; then echo "?cannot create a temp file"; rm -f "$tn" "$ti"; else
+    printf '%s\n' "$names" > "$tn"; printf '%s\n' "$idx" > "$ti"
+    awk_out="$(LC_ALL=C awk -v namesf="$tn" -v idxf="$ti" '
+      BEGIN {
+        while ((getline ln < namesf) > 0) if (ln != "") want[ln] = 1
+        close(namesf)
+        m = 0; while ((getline ln < idxf) > 0) I[++m] = ln
+        close(idxf)
+        for (j = 1; j <= m; j++) {
+          if (I[j] == "") continue
+          b = I[j]; sub(/.*\//, "", b); done = 0
+          if (b ~ /^done-/) { b = substr(b, 6); done = 1 }
+          if (!(b in want)) continue
+          c[b]++; P[b, c[b]] = I[j]; D[b, c[b]] = done; if (done) dn[b]++
+        }
+        re = "(create|alter|drop)[[:space:]]+(or[[:space:]]+modify[[:space:]]+)?(persistent[[:space:]]+|non-persistent[[:space:]]+)?[a-z_ ]*[[:space:]]\"?[A-Za-z_][A-Za-z0-9_]*\"?[.]"
+        for (b in want) {
+          if (!(b in c)) continue
+          keep = 0; delete K
+          for (k = 1; k <= c[b]; k++) K[++keep] = P[b, k]
+          delete cnt
+          for (k = 1; k <= keep; k++) {
+            f = K[k]; inblk = 0; delete seen
+            while ((getline line < f) > 0) {
+              s = line; out = ""; i = 1
+              while (i <= length(s)) {
+                t = substr(s, i, 2)
+                if (!inblk && t == "/*") { inblk = 1; i += 2; continue }
+                if (inblk && t == "*/") { inblk = 0; i += 2; continue }
+                if (!inblk && t == "--") break
+                if (!inblk) out = out substr(s, i, 1)
+                i++
+              }
+              lc = tolower(out)
+              while (match(lc, re)) {
+                tok = substr(out, RSTART, RLENGTH); out = substr(out, RSTART + RLENGTH); lc = substr(lc, RSTART + RLENGTH)
+                sub(/"?[.]$/, "", tok); w = split(tok, W, /[[:space:]]+/); mod = W[w]; gsub(/"/, "", mod)
+                if (mod != "") seen[mod] = 1
+              }
+            }
+            close(f)
+            for (mod in seen) cnt[mod]++
+          }
+          for (mod in cnt) print mod
+        }
+      }' 2>/dev/null)"; rc=$?
+    rm -f "$tn" "$ti"
+    if [ "$rc" -ne 0 ]; then echo "?module scan failed (awk exit $rc)"; else printf '%s\n' "$awk_out"; fi
+    fi
+    for mdir in "$root/.claude/loop/dispatch" "$root/.claude/loop/verify"; do
+      [ -d "$mdir" ] && for f in "$mdir"/*/; do [ -d "$f" ] && basename "$f"; done
+    done
+  } 2>/dev/null | sed '/^$/d' | grep -vxE 'System|Administration|Atlas_Core|Atlas_Web_Content|Atlas_UI_Resources|MxModelReflection|CommunityCommons|Encryption|NanoflowCommons|WebActions|DeepLink|MxTest|StyleGallery|MyFirstModule' | LC_ALL=C sort -u
+}
+
 # ── the floor: owed by what was BUILT when nothing was planned ──────────────
 #
 # WHY (two field runs, 2026-11). Both were unattended requirements-driven builds with a full spec,
@@ -353,6 +448,19 @@ _ob_built_scope() {
 # Does the artifact exist for this unit? Echoes the file that discharges it, or nothing.
 _ob_find() {
   local root="$1" match="$2" pattern="$3" unit="$4" resolved f
+  if [ "$match" = "brief" ]; then
+    # Any recognised brief form (gate-check.sh stage4_briefs_missing reads the same three):
+    # <M>/module-brief.md, <M>-brief.md, or a `## Module brief — <M>` section in the plan.
+    for f in "$root/architecture/modules/$unit/module-brief.md" "$root/architecture/modules/$unit-brief.md"; do
+      [ -s "$f" ] && { printf '%s\n' "$f"; return 0; }
+    done
+    f="$root/architecture/build-plan.md"
+    if [ -s "$f" ]; then
+      local _bp_units; _bp_units="$(tr -d '\r' < "$f" | sed -nE 's/^#+[[:space:]]+Module brief[[:space:]]+(—|–|-|:)[[:space:]]*([A-Za-z0-9_]+).*/\2/p')"
+      grep -qx -- "$unit" <<<"$_bp_units" && printf '%s\n' "$f"
+    fi
+    return 0
+  fi
   if [ "$match" = "path" ]; then
     resolved="${pattern//<Module>/$unit}"
     [ -s "$root/$resolved" ] && printf '%s\n' "$root/$resolved"
@@ -472,6 +580,37 @@ _ob_control_unrecorded() {
 _ob_has_denominator() {
   grep -qiE -- '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+|[0-9]+[[:space:]]*/[[:space:]]*[0-9]+' \
     <<<"$(head -c 4000 "$1" 2>/dev/null | tr -d '\r\0')"
+}
+
+# _ob_denom_shortfall <mark> [<obligation>] -> prints "N of M" (plus the NOT DONE count when there is one) and
+# returns 0 when the stated denominator is NOT met; returns 1 when N = M, when no denominator can
+# be read, or when the shortfall is accounted for (#898). "3 of 8 pages looked at" used to
+# discharge the look because _ob_has_denominator only asked that SOME "N of M" appear.
+# Met = N equals M, or the mark lists each missing item as a `NOT DONE` line (`NOT DONE: <item>`
+# or `<#> NOT DONE — <reason>`, the shapes must-haves.md prescribes) and those lines number M - N.
+# N greater than M is a shortfall too: a count that cannot be read is not a covered one.
+# Same 4 KB window and "N of M" before "N/M" rule as the rest of this file; a slash form that is
+# part of a date (2026/11/17) is skipped. Only the stated numbers are compared: the real page or
+# element count is not cross-checked, because no obligations.tsv column names a source for it
+# (the look report may cover several modules; the sweep's M is the DOM at sweep time).
+_ob_denom_shortfall() {
+  local txt frag n m nd
+  # must-haves: its N already counts rows "ticked or NOT DONE" (skills/must-haves.md), so a NOT DONE
+  # line is never a second way to account for a gap there: N = M only.
+  txt="$(head -c 4000 "$1" 2>/dev/null | tr -d '\r\0')"
+  frag="$(printf '%s\n' "$txt" | grep -oiE -m1 '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+' | head -1)"
+  [ -n "$frag" ] || frag="$(printf '%s\n' "$txt" | grep -oE '(^|[^0-9/])[0-9]+[[:space:]]*/[[:space:]]*[0-9]+($|[^0-9/])' | head -1 | grep -oE '[0-9]+[[:space:]]*/[[:space:]]*[0-9]+')"
+  [ -n "$frag" ] || return 1
+  n="${frag%%[!0-9]*}"; m="${frag##*[!0-9]}"
+  [ -n "$n" ] && [ -n "$m" ] || return 1
+  [ "$n" -eq "$m" ] && return 1
+  nd=0
+  if [ "$n" -lt "$m" ] && [ "${2:-}" != "must-haves" ]; then
+    nd="$(tr -d '\r' < "$1" 2>/dev/null | grep -ciE 'NOT[[:space:]]+DONE[[:space:]]*[:—-]' || true)"
+    [ "${nd:-0}" -eq $((m - n)) ] && return 1
+  fi
+  printf '%s of %s%s' "$n" "$m" "$([ "$nd" -gt 0 ] && printf ', %s NOT DONE line(s) for %s missing' "$nd" $((m - n)))"
+  return 0
 }
 
 # _ob_stale <project-root> <artifact>  → prints "<hash>+<n>" and returns 0 if the mark has
@@ -737,7 +876,7 @@ mxtk_obligations_report() {
 
   local modules; modules="$(_ob_modules "$root")"
   # The floor (see _ob_built_pages): an empty planned scope falls back to the built one.
-  local floor=0 floor_fault_counted=0 build_ev=""
+  local floor=0 floor_fault_counted=0 build_ev="" brief_floor=0
   if [ -z "$modules" ]; then
     _ob_built_scope "$root" "$mode"
     if [ -n "$_OB_BUILT_MODS" ]; then modules="$_OB_BUILT_MODS"; floor=1
@@ -798,7 +937,16 @@ mxtk_obligations_report() {
 
     local units
     case "$scope" in
-      module)  units="$modules" ;;
+      module)  if [ "$match" = brief ]; then
+                 # No applied-script evidence but pages were built (the floor): the built modules are owed.
+                 units="$(_ob_brief_units "$root")"; brief_floor=0
+                 case "$units" in *'?'*) # could not measure: PENDING out loud, never an empty scope read as PASS
+                   printf 'Obligation %-10s PENDING — NOT MEASURED: %s; the scope of modules built could not be read (%s)\n' "$ob" "$(printf '%s\n' "$units" | sed -n 's/^?//p' | head -1)" "$skill"
+                   MXTK_OB_N_PENDING=$((MXTK_OB_N_PENDING+1)); [ "$MXTK_OB_STATUS" = "PASS" ] && MXTK_OB_STATUS="PENDING"
+                   continue ;;
+               esac
+                 [ -z "$units" ] && [ "$floor" = 1 ] && { units="$modules"; brief_floor=1; }
+               else units="$modules"; fi ;;
       cluster|project) units="$scope" ;;
       *) printf 'Obligation %-10s FAULT — unknown scope "%s" in %s\n' "$ob" "$scope" "$OBLIGATIONS_TSV"
          MXTK_OB_STATUS="FAULT"; continue ;;
@@ -829,7 +977,7 @@ mxtk_obligations_report() {
     case "$ob" in look|final-look|prototype-look) is_look=1 ;; esac
     [ "$ob" = "final-look" ] && needs_stamp=1
     [ "$ob" = "prototype-look" ] && needs_proto=1
-    local total=0 done_n=0 waived_n=0 failed="" incomplete="" noctl="" negv pending="" faulted="" stale="" noproof="" unstamped="" noproto="" norun="" u hit reason stale_at proof_why candidates c newest
+    local short total=0 done_n=0 waived_n=0 failed="" incomplete="" noctl="" negv pending="" faulted="" stale="" noproof="" unstamped="" noproto="" norun="" u hit reason stale_at proof_why candidates c newest
     while IFS= read -r u; do
       [ -n "$u" ] || continue
       total=$((total+1))
@@ -874,6 +1022,10 @@ mxtk_obligations_report() {
             FAIL:*)       failed="$failed $u(${negv#FAIL:})" ;;
             INCOMPLETE:*) pending="$pending $u"; incomplete="$incomplete $u(${negv#INCOMPLETE:})" ;;
           esac
+        elif [ "$denom" = "yes" ] && [ "$ob" != "skeleton" ] && [ "$ob" != "design-reaches-app" ] && short="$(_ob_denom_shortfall "$hit" "$ob")"; then
+          # The stated denominator is not met (#898). Owed, not FAULT: the mark is honest, the pass
+          # is partial. skeleton has its own reading of its verdict line (above).
+          pending="$pending $u"; incomplete="$incomplete $u($short)"
         else
           done_n=$((done_n+1))
           [ "$ob" = "journeys" ] && _ob_control_unrecorded "$hit" && noctl="$noctl $u"
@@ -951,7 +1103,7 @@ mxtk_obligations_report() {
       printf 'Obligation %-10s PASS — %d of %d discharged%s (%s)\n' "$ob" "$done_n" "$scoped" "$tail" "$skill"
     fi
     # The floor's denominator, under whichever verdict won: what the scope was taken from.
-    if [ "$floor" = 1 ] && [ "$scope" = "module" ]; then
+    if [ "$floor" = 1 ] && [ "$scope" = "module" ] && { [ "$match" != brief ] || [ "$brief_floor" = 1 ]; }; then
       printf 'Obligation %-10s   OWED BY WHAT WAS BUILT: %s, %d of %d module(s) discharged — no module brief or verify run exists, so the scope is the modules that hold pages (source: %s)\n' \
         "$ob" "$_OB_BUILT_SUMMARY" "$done_n" "$scoped" "$_OB_BUILT_SRC"
     fi
@@ -964,8 +1116,12 @@ mxtk_obligations_report() {
       printf 'Obligation %-10s   STALE:%s — the model was built past the report; re-run the pass (module-review.md stage 5, VALID AT)\n' \
         "$ob" "$stale"
     fi
-    [ -n "$incomplete" ] && printf 'Obligation %-10s   INCOMPLETE:%s — the proof states fewer rows proven than rows owed; a skeleton with a NOT RUN row is not proven (%s)\n' \
-      "$ob" "$incomplete" "$skill"
+    if [ -n "$incomplete" ]; then
+      local inc_why="its own stated denominator is not met (N of M, N not equal M, and no NOT DONE line per missing item); finish the pass or list each missing item as NOT DONE: <reason>"
+      [ "$ob" = "skeleton" ] && inc_why="the proof states fewer rows proven than rows owed; a skeleton with a NOT RUN row is not proven"
+      [ "$ob" = "must-haves" ] && inc_why="its own stated denominator is not met (N of M, N not equal M; N already counts NOT DONE rows); finish every row"
+      printf 'Obligation %-10s   INCOMPLETE:%s — %s (%s)\n' "$ob" "$incomplete" "$inc_why" "$skill"
+    fi
     [ -n "$noctl" ] && printf 'Obligation %-10s   NO CONTROL VERDICT RECORDED:%s — summary.tsv has no positive-control PASS/FINDING row (--quick, or the control rung did not run); the journeys ran, but nothing shows they can fail\n' \
       "$ob" "$noctl"
     [ -n "$norun" ] && printf 'Obligation %-10s   NOT RUN:%s — summary.tsv has no journeys PASS/FINDING row (runtime down, skipped, or the runner faulted); run bin/verify-module.sh with the app up\n' \

@@ -827,6 +827,7 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | Exposing a container-run app at a public URL (mxcli run --hub) — demo/stakeholder preview: the db-name default trap, the runtime REST client ignoring JVM proxy settings (GenAI 403 "Host not in allowlist" that is really a proxy bypass), and stale-app detection | `skills/preview-over-hub-tunnel.md` |
 | Starting a hub-tunnelled preview with the flags outbound calls actually need — wraps mxcli run --hub with db-name and the runtime proxy settings from preview-over-hub-tunnel.md | `bin/run-hub.sh` |
 | Before any first deploy to a new environment, and after installing or updating any marketplace module — which constants would be blank where nobody can set them, and which now carry a secret in the model. Never prints a value | `project-bin/constants-audit.sh` |
+| MODULE CLOSE, the end of Stage 4, or pre-release (Stage 6-7), or any `mxcli report` page to run or read (quality score, architecture, security, tests, traceability, dependencies, configuration, release, readiness) — which report runs when, who reads it, what blocks the release gate (readiness, release destroys data, high/critical vulnerability), and the BRD-to-brain converter that feeds traceability; runs as bin/mxcli-reports.sh | `skills/mxcli-reports.md` |
 
 **Diagnose — something is broken and it may be the tooling**
 

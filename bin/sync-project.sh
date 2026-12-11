@@ -1729,14 +1729,14 @@ if [ "$WIRED" -eq 1 ] && [ -x "$SCRIPT_DIR/install-harness-permissions.sh" ]; th
   if [ -x "$SCRIPT_DIR/install-claude-permissions.sh" ] && [ ! -f "$PROJECT_DIR/.mxtk/no-hook-repair" ] \
      && ! "$SCRIPT_DIR/install-claude-permissions.sh" "$PROJECT_DIR" --hooks-only --check >/dev/null 2>&1; then
     if ! "$SCRIPT_DIR/install-claude-permissions.sh" "$PROJECT_DIR" --consent-check >/dev/null 2>&1; then
-      warn "the project's .claude/settings.json is missing a toolkit hook (session-check / look-ledger / raw-exec-guard), and this project has not installed the permission profile, so sync did not add them. The look ledger reads 0 seen without the look hook. To add just the hooks:" \
+      warn "the project's .claude/settings.json has no look-ledger / session-check hook (or no raw-exec-guard hook), and this project has not installed the permission profile, so sync did not add them. The look ledger reads 0 seen without the look hook. To add just the hooks:" \
            "$_HOOKS_CMD" \
            "(to stop this warning: touch $PROJECT_DIR/.mxtk/no-hook-repair)"
     elif [ "$DRY_RUN" -eq 1 ]; then
-      echo "Would add: missing Claude Code hooks (session-check, look-ledger seen, raw-exec-guard) to .claude/settings.json"
+      echo "Would add: Claude Code hooks (session-check, look-ledger seen, raw-exec-guard) to .claude/settings.json"
       CHANGES=$((CHANGES + 1))
     elif "$SCRIPT_DIR/install-claude-permissions.sh" "$PROJECT_DIR" --hooks-only >/dev/null 2>&1; then
-      echo "Added: missing Claude Code hooks (session-check, look-ledger seen, raw-exec-guard) to .claude/settings.json. Opt out: touch $PROJECT_DIR/.mxtk/no-hook-repair"
+      echo "Added: Claude Code hooks (session-check, look-ledger seen, raw-exec-guard) to .claude/settings.json (it was missing one or more). Opt out: touch $PROJECT_DIR/.mxtk/no-hook-repair"
       CHANGES=$((CHANGES + 1))
     else
       warn "could not add the Claude Code hooks to $PROJECT_DIR/.claude/settings.json (hand-formatted or invalid JSON; it was not touched). Add the hook lines yourself, or run:" \

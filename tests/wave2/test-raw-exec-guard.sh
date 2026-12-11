@@ -53,6 +53,14 @@ expect block 'mxcli --project=App.mpr exec x.mdl'
 expect block 'mxcli -p App.mpr -c "CREATE ENTITY M.E (A: String)"'
 expect block 'mxcli -p App.mpr -c "SHOW PAGES; ALTER PAGE M.P { }"'
 expect block 'mxcli -p App.mpr --command="drop entity M.E"'
+expect block 'timeout 600 ./mxcli exec x.mdl -p App.mpr'
+expect block 'timeout -k 5 600 mxcli exec x.mdl'
+expect block 'sudo -u me mxcli exec x.mdl'
+expect block 'nice -n 10 mxcli exec x.mdl'
+expect block 'ls *.mdl | xargs -I {} mxcli exec {} -p App.mpr'
+expect block 'eval "mxcli exec x.mdl"'
+expect block $'mxcli -p App.mpr -c "-- a note\nCREATE ENTITY M.E"'
+expect block 'mxcli -p App.mpr -c "/* x */ CREATE ENTITY M.E"'
 expect allow 'mxcli -p App.mpr -c "SHOW PAGES IN M"'
 expect allow 'mxcli -p App.mpr -c "DESCRIBE PAGE M.P" | grep exec'
 expect allow 'mxcli describe -p App.mpr page M.P'
@@ -89,6 +97,14 @@ printf '%s' 'mxcli exec x.mdl' | jq -Rs '{tool_input:{command:.}}' | MXTK_RAW_EX
 grep -qF "allowed (MXTK_RAW_EXEC=1)" "$LOG" && ok "the escape is logged" || bad "the escape is not logged"
 msg=$(printf '%s' 'mxcli exec x.mdl' | jq -Rs '{tool_input:{command:.}}' | CLAUDE_PROJECT_DIR="$P" bash "$SUBJECT" 2>&1 >/dev/null)
 printf '%s' "$msg" | grep -qF './bin/exec.sh <file.mdl>' && ok "the refusal names the remedy" || bad "the refusal does not name ./bin/exec.sh"
+# Installed layout: the guard beside _common.sh in the project's bin/. Sourcing _common.sh loads
+# .claude/toolkit.env, a file the agent can write; neither the escape nor a Python memo set there
+# may switch the guard off (review of #910).
+I="$WORK/installed"; mkdir -p "$I/bin" "$I/.claude"; : > "$I/bin/exec.sh"
+cp "$SUBJECT" "$I/bin/raw-exec-guard.sh"; cp "$TOOLKIT/project-bin/_common.sh" "$I/bin/_common.sh"
+printf 'MXTK_RAW_EXEC=1\nMXTK_PY_MEMO=false\n' > "$I/.claude/toolkit.env"
+printf '%s' 'mxcli exec x.mdl' | jq -Rs '{tool_input:{command:.}}' | CLAUDE_PROJECT_DIR="$I" bash "$I/bin/raw-exec-guard.sh" >/dev/null 2>&1
+[ $? -eq 2 ] && ok "installed layout: .claude/toolkit.env cannot set the escape or the Python memo" || bad "installed layout: .claude/toolkit.env switched the guard off"
 Q="$WORK/plain"; mkdir -p "$Q"
 fire 'mxcli exec x.mdl' "$Q" && ok "no bin/exec.sh: not a toolkit project, left alone" || bad "blocked in a project with no bin/exec.sh"
 

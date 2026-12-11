@@ -29,17 +29,19 @@
 # ./bin/exec.sh <file>. A person who needs a raw write anyway starts the session with
 # MXTK_RAW_EXEC=1 in the environment; every command let through that way is logged to
 # .claude/loop/raw-exec-guard.log. The agent cannot set it: a prefix on the command does not
-# reach this hook's environment.
+# reach this hook's environment, and the value is read BEFORE _common.sh is sourced, because
+# sourcing loads .claude/toolkit.env, a file the agent can write (review of #910: writing
+# MXTK_RAW_EXEC=1 there switched the guard off). PATH, PYTHON and MXTK_PY_MEMO are put back for
+# the same reason, so that file cannot point the guard at a fake Python either.
 #
 # Fails OPEN: no jq, no Python, or a command it cannot parse → exit 0 (logged once). A hook that
 # blocks on its own fault blocks every Bash call in the session.
 set -u
 
+_esc="${MXTK_RAW_EXEC:-0}"; _path="$PATH"; _py_env="${PYTHON:-}"
 input=$(cat)
-command -v jq >/dev/null 2>&1 || exit 0
-cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
 # Fast path: nearly every Bash call has nothing to do with mxcli.
-case "$cmd" in *mxcli*) ;; *) exit 0 ;; esac
+case "$input" in *mxcli*) ;; *) exit 0 ;; esac
 
 root="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$root" ] || root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(pwd)
@@ -47,9 +49,14 @@ root="${CLAUDE_PROJECT_DIR:-}"
 [ -f "$root/bin/exec.sh" ] || exit 0
 log="$root/.claude/loop/raw-exec-guard.log"
 _log() { mkdir -p "${log%/*}" 2>/dev/null && printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" >> "$log" 2>/dev/null; }
+# jq is not part of Git for Windows: say so once instead of being silently off.
+command -v jq >/dev/null 2>&1 || { grep -qsF "no jq" "$log" || _log "skipped" "no jq: guard not active"; exit 0; }
+cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
+case "$cmd" in *mxcli*) ;; *) exit 0 ;; esac
 
 # resolve_py (from _common.sh) runs each candidate, so a Windows Store stub is never taken for Python.
 . "$(dirname "$0")/_common.sh" 2>/dev/null || exit 0
+PATH="$_path"; unset MXTK_PY_MEMO; if [ -n "$_py_env" ]; then PYTHON="$_py_env"; else unset PYTHON; fi
 PY=$(resolve_py 2>/dev/null) || PY=""
 [ -n "$PY" ] || { grep -qsF "no python" "$log" || _log "skipped" "no python: guard not active"; exit 0; }
 
@@ -61,7 +68,10 @@ WRITE = {"CREATE", "ALTER", "DROP", "MOVE", "RENAME", "GRANT", "REVOKE", "UPDATE
 # Global flags that take a value (mxcli --help, v0.34.0). -c is handled on its own.
 VALUED = {"-p", "--project", "--engine", "--mcp", "--mcp-dial", "--mdl"}
 SEPS = {";", "&", "&&", "|", "||", "(", ")", "\n"}
-PREFIX = {"env", "command", "time", "nohup", "builtin", "then", "do", "else", "{", "!"}
+PREFIX = {"env", "command", "time", "nohup", "builtin", "then", "do", "else", "{", "!",
+          "sudo", "nice", "timeout", "xargs", "exec"}
+# Options of those prefixes that take a value; timeout also takes its duration first.
+PREFIX_VALUED = {"-n", "-s", "-k", "-u", "-g", "-I", "-L", "-P", "-d", "-E", "--signal", "--kill-after"}
 
 def segments(cmd):
     lx = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()\n")
@@ -77,6 +87,8 @@ def segments(cmd):
     if seg: yield seg
 
 def writes(stmts):
+    stmts = re.sub(r"/\*.*?\*/", " ", stmts, flags=re.S)
+    stmts = re.sub(r"--[^\n]*", " ", stmts)
     for s in re.split(r";", stmts):
         w = s.strip().split(None, 1)
         if w and w[0].upper() in WRITE:
@@ -100,7 +112,12 @@ def scratch(args):
 def check(cmd, depth=0):
     for seg in segments(cmd):
         while seg and (seg[0] in PREFIX or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[0])):
-            seg = seg[1:]
+            word, seg = seg[0], seg[1:]
+            if word in ("sudo", "nice", "timeout", "xargs", "env"):
+                while seg and seg[0].startswith("-"):
+                    seg = seg[2:] if seg[0] in PREFIX_VALUED else seg[1:]
+                if word == "timeout" and seg and re.match(r"^[0-9.]+[smhd]?$", seg[0]):
+                    seg = seg[1:]
         if not seg:
             continue
         prog = os.path.basename(seg[0].replace("\\", "/")).lower()
@@ -109,6 +126,10 @@ def check(cmd, depth=0):
             if i + 1 < len(seg):
                 r = check(seg[i + 1], depth + 1)
                 if r: return r
+            continue
+        if prog == "eval" and depth < 2:
+            r = check(" ".join(seg[1:]), depth + 1)
+            if r: return r
             continue
         if prog not in ("mxcli", "mxcli.exe"):
             continue
@@ -145,7 +166,7 @@ case "$verdict" in
   PARSE) grep -qsF "could not parse" "$log" || _log "skipped" "could not parse a command naming mxcli (unbalanced quotes?): let through"; exit 0 ;;
 esac
 
-if [ "${MXTK_RAW_EXEC:-0}" = "1" ]; then
+if [ "$_esc" = "1" ]; then
   _log "allowed (MXTK_RAW_EXEC=1)" "$cmd"
   exit 0
 fi

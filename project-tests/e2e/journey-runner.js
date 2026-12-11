@@ -731,7 +731,8 @@ async function traceRung(step, { t0, since, rec, capture = null, live = O.livene
     rec(`${step.name}: tracing live`, 'PASS', lv.detail);
   } else if (!real) {
     rec(`${step.name}: spans`, 'INVALID',
-        'zero spans captured — Jaeger down or OTel off. Trace rung did NOT run.');
+        'zero spans captured — Jaeger down or OTel off. Trace rung did NOT run.' +
+        (spans && spans.fetchError ? ` Last Jaeger query failed: ${spans.fetchError}.` : ''));
     return;
   }
   // Positive control only (controlMutants' trace-negative branch for a negative-only claim):

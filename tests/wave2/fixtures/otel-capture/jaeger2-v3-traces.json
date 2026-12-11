@@ -1,0 +1,46 @@
+{
+  "_provenance": "NOT a live capture. Derived from the documented Jaeger 2.x /api/v3/traces response (OTLP/JSON: result.resourceSpans[].scopeSpans[].spans[], hex ids, nanosecond string timestamps, status.code as STATUS_CODE_*). Minimal, fictional names. Replace with a redacted capture from a real Jaeger 2.x when one is available (issue #802).",
+  "result": {
+    "resourceSpans": [
+      {
+        "resource": { "attributes": [ { "key": "service.name", "value": { "stringValue": "fixture-app" } } ] },
+        "scopeSpans": [
+          {
+            "scope": { "name": "fixture" },
+            "spans": [
+              {
+                "traceId": "0af7651916cd43dd8448eb211c80319c",
+                "spanId": "b7ad6b7169203331",
+                "parentSpanId": "",
+                "name": "Microflow Orders.ACT_Order_Save",
+                "kind": "SPAN_KIND_INTERNAL",
+                "startTimeUnixNano": "1767225600000000000",
+                "endTimeUnixNano": "1767225600250000000",
+                "attributes": [
+                  { "key": "mx.microflow.name", "value": { "stringValue": "Orders.ACT_Order_Save" } },
+                  { "key": "mx.microflow.loop.item_count", "value": { "intValue": "3" } }
+                ],
+                "status": { "code": "STATUS_CODE_OK" }
+              },
+              {
+                "traceId": "0af7651916cd43dd8448eb211c80319c",
+                "spanId": "00f067aa0ba902b7",
+                "parentSpanId": "b7ad6b7169203331",
+                "name": "CallRest",
+                "kind": "SPAN_KIND_INTERNAL",
+                "startTimeUnixNano": "1767225600100000000",
+                "endTimeUnixNano": "1767225600200000000",
+                "attributes": [ { "key": "mx.activity.name", "value": { "stringValue": "Call REST (GET)" } } ],
+                "events": [
+                  { "timeUnixNano": "1767225600150000000", "name": "exception",
+                    "attributes": [ { "key": "exception.message", "value": { "stringValue": "connection refused" } } ] }
+                ],
+                "status": { "code": "STATUS_CODE_ERROR", "message": "Error calling REST service\n  at Orders.ACT_Order_Save (CallRest : 'Call REST (GET)')" }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

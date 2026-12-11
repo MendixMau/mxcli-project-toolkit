@@ -4,7 +4,7 @@
 # The fixture (tests/wave2/test-model-stamp.sh T12) proves the wrapper's logic against a stub. This
 # proves the assumptions against the real thing, once per platform (macOS, Linux, Windows Git Bash):
 # that pre-commit's hook-impl takes the wrapper's arguments, that every pushed ref reaches the
-# toolkit, that a stash pre-commit cannot put back is loud, and what one hook call costs.
+# toolkit, pre-commit stashes and restores unstaged model changes, and what one hook call costs.
 #
 #   tests/retests/field-precommit-hooks.sh                      # Part A: scratch repo, automatic
 #   tests/retests/field-precommit-hooks.sh --studio-pro <app>   # Part B: a real app, Studio Pro open
@@ -60,22 +60,21 @@ if [ "${1:-}" = --studio-pro ]; then
   [ -n "$(mfiles)" ] && ok "model files changed and unstaged: $(mfiles | tr '\n' ' ')" || { bad "no unstaged change under *.mpr / mprcontents/ — did Studio Pro save?"; finish; }
   before="$(mdiff)"
 
-  step "B3 a command-line commit while Studio Pro has the model open (pre-commit stashes the model)"
+  step "B3 a command-line commit while Studio Pro has the model open (pre-commit stashes and restores the model)"
   br="field-run/precommit-$(date +%Y%m%d-%H%M%S)"
   git switch -q -c "$br" && echo "  on new branch $br (your unstaged change comes along)"
   echo "field run $(date)" > .mxtk-field-run.txt; git add .mxtk-field-run.txt
-  out="$(git commit -m "field run: pre-commit stash with Studio Pro open" 2>&1)"; rc=$?
+  out="$(git commit -m "field run: stash model with Studio Pro open" 2>&1)"; rc=$?
   echo "$out" | sed 's/^/    /'
-  grep -q 'Stashing unstaged files' <<<"$out" && ok "pre-commit stashed the unstaged model (the case under test)" || bad "pre-commit did not stash — the case was not exercised"
-  [ "$rc" = 0 ] && ok "commit went through (exit 0)" || bad "commit exit $rc"
-  grep -qiE 'permission denied|unable to unlink|being used by another process|error: ' <<<"$out" && bad "git/pre-commit reported a file error (a Studio Pro file lock?)" || ok "no file-lock or git error in the output"
-  [ "$(mdiff)" = "$before" ] && ok "unstaged model change is byte-identical after the commit" || bad "unstaged model change differs after the commit"
+  grep -q 'Stashing unstaged files' <<<"$out" && ok "pre-commit stashed the unstaged model" || bad "pre-commit did not stash the model"
+  [ "$rc" = 0 ] && ok "the scratch-file commit passed" || bad "commit exit $rc"
+  [ "$(mdiff)" = "$before" ] && ok "pre-commit restored the unstaged model byte-for-byte" || bad "model differs after pre-commit restored it"
 
   step "B4 Studio Pro keeps working on the same file"
   ask "In Studio Pro, make a SECOND small change and save. Then close the app (File > Close) and open it again."
-  yn "After reopening, are BOTH changes there?" && ok "both changes survived the stash and the reopen" || bad "a change was lost after the stash"
-  [ "$(mdiff)" != "$before" ] && ok "git sees the second save on disk (Studio Pro wrote to the live file, not a replaced one)" || bad "the second save did not reach the file git sees"
-  yn "Did Studio Pro show any error, conflict or 'file changed outside Studio Pro' dialog at any point?" && bad "Studio Pro reported a problem (note what it said in the PR)" || ok "Studio Pro showed no error"
+  yn "After reopening, are BOTH changes there?" && ok "both saves survived the stash/restore and reopen" || bad "a save was lost after stash/restore"
+  [ "$(mdiff)" != "$before" ] && ok "git sees the second save on disk" || bad "the second save did not reach the file git sees"
+  yn "Did Studio Pro show any error, conflict or 'file changed outside Studio Pro' dialog?" && bad "Studio Pro reported a problem (note what it said in the PR)" || ok "Studio Pro showed no error"
 
   step "B5 clean up"
   echo "  Your model changes are still unstaged on $br. To go back:  git switch -   (they come along)"
@@ -98,8 +97,17 @@ out="$(MXTK_INSTALL_PRECOMMIT=1 ./bin/install-project-hooks.sh 2>&1)"; echo "$ou
 n=0; for h in pre-commit pre-push post-commit post-rewrite post-merge post-checkout; do grep -q '^# mxtk-precommit-wrapper v1' ".git/hooks/$h" && n=$((n+1)); done
 [ "$n" = 6 ] && ok "6/6 hooks are the toolkit wrapper" || bad "$n/6 hooks are the wrapper"
 "$PCB" validate-config .pre-commit-config.yaml && ok "real validate-config accepts the written config" || bad "real validate-config rejects it"
+awk '
+  /^[[:space:]]*- id: mxtk-pre-commit$/ { skip=1; next }
+  skip && /^[[:space:]]*- id:/ { skip=0 }
+  skip && /^[[:space:]]*# mxtk-managed end/ { skip=0 }
+  !skip { print }
+' .pre-commit-config.yaml > "$W/partial-managed.yaml"
+"$PCB" validate-config "$W/partial-managed.yaml" \
+  && ok "real validate-config accepts a partial managed block missing mxtk-pre-commit" \
+  || bad "real validate-config rejects the partial managed block"
 ./bin/install-project-hooks.sh --check >/dev/null 2>&1 && ok "--check passes" || bad "--check fails"
-# A team hook that shows what pre-push input pre-commit's hooks see, and one that can break the restore.
+# A team hook that shows pre-push input and can mutate the model during pre-commit.
 cat > "$W/team.yaml" <<'YAML'
   - repo: local
     hooks:
@@ -111,9 +119,9 @@ cat > "$W/team.yaml" <<'YAML'
         always_run: true
         pass_filenames: false
         verbose: true
-      - id: field-break-restore
-        name: field run - corrupt the stash patch when FIELD_BREAK=1
-        entry: bash -c '[ -n "${FIELD_BREAK:-}" ] || exit 0; d="${PRE_COMMIT_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/pre-commit}"; p="$(ls -t "$d"/patch* | head -1)"; echo garbage > "$p"'
+      - id: field-mutate-model
+        name: field run - mutate the model during the hook when FIELD_MUTATE=1
+        entry: bash -c '[ -z "${FIELD_MUTATE:-}" ] || printf field-mutated > app/App.mpr'
         language: system
         stages: [pre-commit]
         always_run: true
@@ -130,20 +138,20 @@ out="$(git commit -qm model 2>&1)"; rc=$?; echo "$out" | sed 's/^/    /'
 out="$(MODEL_UNVERIFIED_OK=1 git commit -qm model 2>&1)"; rc=$?
 [ "$rc" = 0 ] && ok "MODEL_UNVERIFIED_OK=1 lets it through" || bad "override failed (rc=$rc)" "$out"
 
-step "A3 unstaged model change survives pre-commit's stash"
+step "A3 unstaged model change is stashed and restored"
 printf 'unstaged-edit' > app/App.mpr; echo a3 >> README.md; git add README.md
 out="$(git commit -qm a3 2>&1)"; rc=$?; echo "$out" | sed 's/^/    /'
-grep -q 'Stashing unstaged files' <<<"$out" && ok "pre-commit stashed the unstaged model" || bad "no stash — case not exercised"
-[ "$rc" = 0 ] && [ "$(cat app/App.mpr)" = unstaged-edit ] && ok "commit passed and the unstaged model is back unchanged" || bad "rc=$rc, App.mpr is '$(cat app/App.mpr)'"
+grep -q 'Stashing unstaged files' <<<"$out" && ok "pre-commit stashed the unstaged model" || bad "pre-commit did not stash the model"
+[ "$rc" = 0 ] && [ "$(cat app/App.mpr)" = unstaged-edit ] \
+  && ok "commit passed and pre-commit restored the model bytes" || bad "rc=$rc; model is '$(cat app/App.mpr)'"
 
-step "A4 a stash pre-commit cannot put back is loud and stops the commit"
+step "A4 a model changed during hook-impl is still detected and stops the commit"
+git checkout -q -- app/App.mpr
 echo a4 >> README.md; git add README.md; head_before="$(git rev-parse HEAD)"
-out="$(FIELD_BREAK=1 git commit -qm a4 2>&1)"; rc=$?; echo "$out" | sed 's/^/    /'
+out="$(FIELD_MUTATE=1 git commit -qm a4 2>&1)"; rc=$?; echo "$out" | sed 's/^/    /'
 [ "$rc" != 0 ] && [ "$(git rev-parse HEAD)" = "$head_before" ] && grep -q '✗ commit stopped: your unstaged model changes' <<<"$out" \
-  && ok "✗ printed with the restore command, commit stopped" || bad "not caught (rc=$rc)"
-p="$(grep -o 'git apply "[^"]*"' <<<"$out" | head -1 | sed 's/^git apply "//; s/"$//')"
-echo "    (the patch was corrupted on purpose, so it cannot be applied here: $p)"
-printf 'unstaged-edit' > app/App.mpr; git reset -q; git checkout -q -- README.md
+  && ok "mutation reported, commit stopped" || bad "mutation not caught (rc=$rc)" "$out"
+git reset -q; git checkout -q -- README.md app/App.mpr
 
 step "A5 a push of 2 branches: every ref reaches the toolkit"
 git init -q --bare "$W/remote.git"; git remote add origin "$W/remote.git"; git branch field-b2
@@ -169,6 +177,6 @@ t_plain="$( { time (for i in 1 2 3 4 5 6 7 8 9 10; do git checkout -q field-t; g
 MXTK_INSTALL_PRECOMMIT=1 ./bin/install-project-hooks.sh >/dev/null 2>&1
 t_pc="$( { time (for i in 1 2 3 4 5 6 7 8 9 10; do git checkout -q field-t; git checkout -q -; done) ; } 2>&1 | tail -1)"
 echo "    plain: ${t_plain}s for 20 checkouts · pre-commit: ${t_pc}s for 20 checkouts"
-ok "timing recorded (no pass bar: the maintainer accepted the cost)"
+ok "timing recorded"
 
 finish

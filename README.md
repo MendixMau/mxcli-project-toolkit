@@ -231,10 +231,10 @@ CI on every PR, every instrument proven to fail where it must, every merge indep
   - **Skipping a hook, once.** `SKIP=mxtk-pre-commit git commit ...` skips the model check
     (any `mxtk-<type>` id works the same way). `MODEL_UNVERIFIED_OK=1` is the toolkit's own
     override, and also works with plain hooks.
-  - **Unstaged model files.** pre-commit sets unstaged changes aside while hooks run, in every
-    hook stage, and puts them back afterwards. The wrapper compares your unstaged `.mpr` /
-    `mprcontents/` changes before and after. If they differ, it prints a ✗ with the
-    `git apply` command that restores them. A commit or push is then stopped.
+  - **Unstaged model files.** In opt-in mode, pre-commit stashes and restores unstaged changes,
+    including `.mpr` and `mprcontents/` files. The wrapper compares the model diff before and
+    after hook execution; if it changes while hooks run or is not restored exactly, the operation
+    stops with a warning and recovery guidance.
 
 </details>
 

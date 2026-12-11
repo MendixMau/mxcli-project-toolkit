@@ -1,0 +1,139 @@
+{
+  "kind": "traceability",
+  "schema": 1,
+  "project": "ExampleApp",
+  "generated": "2026-12-10 08:06",
+  "mxcli": "v0.35.0",
+  "method": [
+    "Requirements, decisions and open questions are read from the project brain (`docs/brain/`) with `brain list`; each requirement's anchor resolutions come from the same check `brain plan` uses, so \"built\" is defined in one place.",
+    "Status is derived, never ticked off: built when every anchor resolves in the model; not built when one does not; not traceable without anchors; partial or changed when a decision says ``Partly meets requirement `\u003cid\u003e`: …`` or ``Changes requirement `\u003cid\u003e`: …`` (validated by `brain check`).",
+    "Footprint: the microflows that implement a requirement — an anchored microflow plus its same-module callees; microflows a page, workflow, scheduled event or published service anchor calls, plus their same-module callees; microflows that write an anchored entity or retrieve an anchored view entity; microflows that use an anchored attribute or association. A calculated attribute's footprint is its entity's calculation microflows and the microflows that retrieve the entity, since the runtime calculates it on retrieval (approximate). Helpers with more than three callers are left out.",
+    "A microflow test proves a requirement when what it calls, with their call closure, touches the footprint. A journey proves it when a footprint microflow appears in its spans, or its log names an anchored page.",
+    "Decisions bear on a requirement when they share an anchor (module anchors excluded) or cite its id; open questions also when filed on its slice.",
+    "Milestones come from the plan: a slice's frontmatter (`milestone:`), or a requirement's ``Milestone: `\u003cname\u003e` `` line (`mxcli brain milestone`); without any, each slice is a milestone. They are ordered by first appearance, walking the slices in name order."
+  ],
+  "limits": [
+    "A requirement appears only once it is captured in the brain. A PRD item nobody captured is invisible here — the report pushes the brain to be complete, it does not read the PRD.",
+    "\"Built\" means its anchors exist, not that they do what was asked; that is what the tests column and the decisions are for.",
+    "Pages whose data comes only from database data sources run no microflow, so spans cannot show a journey reaching them unless a journey-log record lists the page in `pages`.",
+    "Footprints miss microflows reached only from Java actions (ako/mxcli#1819) and nanoflows."
+  ],
+  "data": {
+    "hasTests": false,
+    "hasJourneys": false,
+    "milestones": [
+      {
+        "name": "M1 - example",
+        "requirements": [
+          {
+            "id": "0474fb",
+            "slice": "01-example",
+            "title": "User sees the home page after sign-in (UC001)",
+            "spec": "docs/requirements/F001-example.brd.json",
+            "status": "built",
+            "anchors": [
+              {
+                "anchor": "@MyFirstModule.Home_Web",
+                "state": "resolved",
+                "kind": "page"
+              }
+            ],
+            "footprint": null,
+            "footprintNote": "no microflow implements it yet (nothing writes or calls what it is anchored on)",
+            "tests": null,
+            "journeys": null,
+            "decisions": null,
+            "questions": null
+          },
+          {
+            "id": "303b06",
+            "slice": "01-example",
+            "title": "Startup logic runs without error (UC002)",
+            "spec": "docs/requirements/F001-example.brd.json",
+            "status": "built",
+            "anchors": [
+              {
+                "anchor": "@MyFirstModule.MyFirstLogic",
+                "state": "resolved",
+                "kind": "microflow"
+              }
+            ],
+            "footprint": [
+              "MyFirstModule.MyFirstLogic"
+            ],
+            "tests": null,
+            "journeys": null,
+            "decisions": null,
+            "questions": null
+          },
+          {
+            "id": "1da5a6",
+            "slice": "01-example",
+            "title": "Manager approves an order (UC003)",
+            "spec": "docs/requirements/F001-example.brd.json",
+            "status": "partial",
+            "statusReason": "open question 8b00b2: until answered: not built",
+            "anchors": [
+              {
+                "anchor": "@ExampleMod.ACT_ApproveOrder",
+                "state": "not found"
+              }
+            ],
+            "footprint": null,
+            "footprintNote": "no microflow implements this: it is anchored on a role, enumeration, constant or module",
+            "tests": null,
+            "journeys": null,
+            "decisions": null,
+            "questions": [
+              "8b00b2: Is order approval in scope for M1?"
+            ]
+          },
+          {
+            "id": "eceedd",
+            "slice": "01-example",
+            "title": "Feedback text is validated before sending (UC004)",
+            "spec": "docs/requirements/F001-example.brd.json",
+            "status": "built",
+            "anchors": [
+              {
+                "anchor": "@FeedbackModule.VAL_Feedback",
+                "state": "resolved",
+                "kind": "microflow"
+              }
+            ],
+            "footprint": [
+              "FeedbackModule.VAL_Feedback"
+            ],
+            "tests": null,
+            "journeys": null,
+            "decisions": null,
+            "questions": null
+          },
+          {
+            "id": "813e4a",
+            "slice": "01-example",
+            "title": "Nightly export to finance (UC005)",
+            "spec": "docs/requirements/F001-example.brd.json",
+            "status": "not traceable",
+            "statusReason": "no anchor: nothing in the model can be checked against it",
+            "anchors": null,
+            "footprint": null,
+            "tests": null,
+            "journeys": null,
+            "decisions": null,
+            "questions": null
+          }
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "id": "8b00b2",
+        "title": "Is order approval in scope for M1?",
+        "requirements": [
+          "1da5a6"
+        ]
+      }
+    ]
+  }
+}

@@ -33,6 +33,8 @@ name.
 command is refused or errors, the brief asks "is this good / correct / ready", or the step needs
 judgment.
 
+**mxcli reports.** A brief that names `bin/mxcli-reports.sh <stage4|module M|prerelease --against X|check>` is a named command like any other: run it as written (10-50 s on a cold catalog) and return every line, `NOTE`/`BLOCK`/`PENDING` lines included, verbatim. You do not interpret them; `gate-agent` / `review-agent` / `architect-agent` do (skills/mxcli-reports.md).
+
 Failure this prevents: told "check the gate", a helper read `index.html`, wrote "looks all green"
 and the lead recorded PASS while `gate-check.sh` printed `FAIL`. The verdict lines are the only
 evidence; your paraphrase is not.

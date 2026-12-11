@@ -57,6 +57,81 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PAGE_LIMIT = 400;
 const MAX_PAGES = Number(process.env.OTEL_MAX_PAGES) || 25;
 
+// Jaeger 2.x removed the v1 query API (`/api/traces` answers 404) and serves OTLP-shaped JSON at
+// `/api/v3/traces` instead. Issue #802: on Jaeger 2.23 every journey with a spans claim read the
+// 404 body as `data: []` and reported "zero spans captured, Jaeger down or OTel off" on a healthy
+// stack. v1 stays the first call (Jaeger 1.x is untouched); only a 404 falls through to v3, and the
+// v3 reply is mapped onto the v1 shape every caller below reads. Any other non-2xx status throws
+// naming the status, so it is never mistaken for an empty window.
+let apiMode = null;   // 'v3' once a v3 query has answered 2xx; v1 is retried on every call otherwise
+
+const attrVal = v => {
+  if (!v || typeof v !== 'object') return v;
+  if ('stringValue' in v) return v.stringValue;
+  if ('boolValue' in v) return v.boolValue;
+  if ('intValue' in v) return Number(v.intValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  return JSON.stringify(v);
+};
+const attrTags = a => (a || []).map(x => ({ key: x.key, value: attrVal(x.value) }));
+const nanoToUs = n => Number(BigInt(n || 0) / 1000n);
+const STATUS = { 1: 'OK', 2: 'ERROR', STATUS_CODE_OK: 'OK', STATUS_CODE_ERROR: 'ERROR' };
+
+/** OTLP/JSON resourceSpans (Jaeger 2.x /api/v3/traces) -> the v1 `[{traceID, spans:[...]}]` shape. */
+function v3ToV1(resourceSpans) {
+  const traces = new Map();
+  for (const rs of resourceSpans || []) for (const ss of rs.scopeSpans || rs.instrumentationLibrarySpans || []) {
+    for (const sp of ss.spans || []) {
+      const tags = attrTags(sp.attributes);
+      const have = k => tags.some(t => t.key === k);
+      const st = sp.status && STATUS[sp.status.code];
+      if (st && !have('otel.status_code')) tags.push({ key: 'otel.status_code', value: st });
+      if (st === 'ERROR' && !have('error')) tags.push({ key: 'error', value: true });
+      if (sp.status && sp.status.message && !have('otel.status_description'))
+        tags.push({ key: 'otel.status_description', value: sp.status.message });
+      const start = nanoToUs(sp.startTimeUnixNano);
+      const t = traces.get(sp.traceId) || { traceID: sp.traceId, spans: [] };
+      t.spans.push({
+        traceID: sp.traceId, spanID: sp.spanId, operationName: sp.name,
+        startTime: start, duration: nanoToUs(sp.endTimeUnixNano) - start,
+        tags,
+        logs: (sp.events || []).map(e => ({ timestamp: nanoToUs(e.timeUnixNano),
+          fields: [{ key: 'event', value: e.name }, ...attrTags(e.attributes)] })),
+      });
+      traces.set(sp.traceId, t);
+    }
+  }
+  return [...traces.values()];
+}
+
+// The v3 handler answers one `{"result":{"resourceSpans":[...]}}` document; tolerate a stream of
+// them (one JSON object per line) in case a deployment chunks the reply.
+function parseV3(text) {
+  let docs;
+  try { docs = [JSON.parse(text)]; }
+  catch (e) { docs = text.split('\n').map(l => l.trim()).filter(Boolean).map(l => JSON.parse(l)); }
+  return docs.flatMap(d => (d.result || d).resourceSpans || []);
+}
+
+async function queryTraces(startUs, endUs) {
+  if (apiMode !== 'v3') {
+    const url = `${JAEGER}/api/traces?service=${SVC}&limit=${PAGE_LIMIT}&start=${startUs}&end=${endUs}`;
+    const r = await fetch(url);
+    if (r.status !== 404) {
+      if (r.ok === false) throw Object.assign(new Error(`Jaeger answered HTTP ${r.status} at ${JAEGER}/api/traces`), { code: `HTTP_${r.status}` });
+      return (await r.json()).data || [];
+    }
+  }
+  const iso = us => new Date(Math.floor(us / 1000)).toISOString();
+  const q = `query.service_name=${encodeURIComponent(SVC)}&query.num_traces=${PAGE_LIMIT}` +
+    `&query.start_time_min=${encodeURIComponent(iso(startUs))}&query.start_time_max=${encodeURIComponent(iso(endUs))}`;
+  const r = await fetch(`${JAEGER}/api/v3/traces?${q}`);
+  if (r.ok === false || r.status === 404)
+    throw Object.assign(new Error(`Jaeger answered HTTP ${r.status} at both ${JAEGER}/api/traces (v1) and /api/v3/traces`), { code: `HTTP_${r.status}` });
+  apiMode = 'v3';
+  return v3ToV1(parseV3(await r.text()));
+}
+
 async function fetchSince(t0) {
   const t0Us = Math.floor(t0 * 1000);
   const nowUs = Date.now() * 1000;
@@ -65,8 +140,7 @@ async function fetchSince(t0) {
   const byId = new Map();
   let pages = 0, truncated = false;
   for (;;) {
-    const r = await fetch(`${JAEGER}/api/traces?service=${SVC}&limit=${PAGE_LIMIT}&start=${startUs}&end=${endUs}`);
-    const data = (await r.json()).data || [];
+    const data = await queryTraces(startUs, endUs);
     pages++;
     let oldest = Infinity;
     for (const t of data) {
@@ -81,16 +155,19 @@ async function fetchSince(t0) {
 }
 
 async function capture(t0, { min = 1, retries = 8, waitMs = 1500, until = null } = {}) {
-  let out = [];
+  let out = [], lastErr = null;
   for (let i = 0; i < retries; i++) {
     await sleep(waitMs);
     let data = [], pages = 0, truncated = false;
     try {
       ({ data, pages, truncated } = await fetchSince(t0));
     } catch (e) {
-      // A flaky query shouldn't kill a run mid-suite; retry.
+      // A flaky query shouldn't kill a run mid-suite; retry. The reason is kept (`.fetchError`)
+      // so an empty capture can say HTTP 500 / refused instead of a bare "zero spans".
+      lastErr = e.message || String(e.code);
       continue;
     }
+    lastErr = null;
     out = [];
     out.pages = pages;
     if (truncated) out.truncated = true;
@@ -110,6 +187,7 @@ async function capture(t0, { min = 1, retries = 8, waitMs = 1500, until = null }
     }
     if (out.length >= min && (!until || until(out))) break;
   }
+  if (lastErr) out.fetchError = lastErr;
   return out;
 }
 
@@ -265,7 +343,7 @@ function assertSequence(spans, names, reporter, label = null) {
 }
 
 module.exports = {
-  capture, guard, liveness,
+  capture, guard, liveness, v3ToV1,
   microflowSpans, activitySpans, microflowNames, errorSpans, describeError,
   assertFired, assertNoErrors, assertNotFired, assertLoopCount, assertSequence,
   JAEGER, SVC,

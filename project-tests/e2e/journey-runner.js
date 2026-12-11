@@ -1541,8 +1541,8 @@ function preflight(journeys, { env = process.env, probe = runAdminProbe, admin =
   // (nobody set TEST_PASS, nobody edited project.config.js's DEFAULT_PASS) then tries the admin
   // fallback; each rejected submit counts toward Mendix's 3-attempt lockout, and in the field
   // two demo accounts were locked for ~5 min each. So no login is attempted at all.
-  // A password the PROJECT set in project.config.js is accepted: the template tells every
-  // project to put its real demo password there, and nothing in the toolkit loads an env file
+  // A password the PROJECT set in project.config.js is still accepted (older projects put it
+  // there; new ones keep it in git-ignored .env as DEMO_PASSWORD, #893), and nothing in the toolkit loads an env file
   // before verify-module runs the journeys — refusing it (#302 as first shipped) faulted every
   // journeys rung after the next sync. ALLOW_CONFIG_CREDENTIALS=1 overrides when the
   // placeholder really is the demo password. An admin object without passSource (older
@@ -1553,9 +1553,9 @@ function preflight(journeys, { env = process.env, probe = runAdminProbe, admin =
   if (placeholder && env.ALLOW_CONFIG_CREDENTIALS !== '1') {
     setup('credentials', `TEST_PASS is unset — the run would log in as "${admin.user}" with ` +
       "project.config.template.js's placeholder password and then try the fallback account, and each " +
-      'rejected attempt counts toward the account lockout. Put the real demo password in ' +
-      "project.config.js's DEFAULT_PASS, or load the project env first (export TEST_USER / " +
-      'TEST_PASS, e.g. `set -a; . ./.env; set +a`), or set ALLOW_CONFIG_CREDENTIALS=1 if the ' +
+      'rejected attempt counts toward the account lockout. Keep the real demo password in ' +
+      "git-ignored .env as DEMO_PASSWORD (never in the committed project.config.js) and load it first (export TEST_USER / " +
+      'TEST_PASS or DEMO_PASSWORD, e.g. `set -a; . ./.env; set +a`), or set ALLOW_CONFIG_CREDENTIALS=1 if the ' +
       'placeholder is the real demo password. Suite ABORTED before any login');
     return { lines, rows, skip, abort: 2 };
   }

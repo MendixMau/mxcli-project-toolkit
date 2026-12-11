@@ -117,7 +117,7 @@ fatigue hollows out RULE 1 as surely as an opaque mega-script does.
 
 None of these needs a STOP; each passed `mxcli check` on the version named and failed later — at native `mx check`, on SP open, or silently at runtime. The generated project `CLAUDE.md` already covers `EXTENDS` placement and the missing `CASE`/`TRY` statements; [[learned-microflow-patterns]] covers `toString()` on enums. Only what lives nowhere else is kept here.
 
-- **Demo users:** one throwaway policy-compliant password per project, recorded in the build plan (`brd-to-build-plan.md` Step 7). Never wipe, reset or re-create MxAdmin. It exists only where the runtime host created it (Studio Pro's own run, or the buildpack's `ADMIN_PASSWORD`); `run --local` never creates it — sign in as a demo user.
+- **Demo users:** one throwaway policy-compliant password per project; the build plan names `DEMO_PASSWORD`, the value lives in git-ignored `.env` (`brd-to-build-plan.md` Step 7). Never wipe, reset or re-create MxAdmin. It exists only where the runtime host created it (Studio Pro's own run, or the buildpack's `ADMIN_PASSWORD`); `run --local` never creates it — sign in as a demo user.
 
 > Source: `skills/learned-microflow-patterns.md` § Current User — Two Separate Mechanisms
 ## Current User — Two Separate Mechanisms

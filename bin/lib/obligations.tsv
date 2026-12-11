@@ -31,6 +31,9 @@
 #   5 artifact     project-relative path or glob; may contain <Module>
 #   6 denominator  yes = the artifact's first line must state one ("N of N ... "). A pass that
 #                  cannot say what it covered has not covered it — e2e-evidence-report.md.
+#                  The stated N must equal M, or M-N `NOT DONE` lines must account for the gap (#898).
+#                  (not skeleton, design-reaches-app: a measurement; must-haves: N = M only.)
+#                  Only the stated numbers are compared; M is not checked against a real count.
 #   7 degradable   yes = a missing INPUT does not excuse the pass; degrade-to-judgement.md says
 #                  assess against the next yardstick and name the substitution in the artifact.
 #                  no  = the pass genuinely cannot run without its instrument; absence is FAULT.
@@ -218,3 +221,16 @@ prototype-look	review	project	names	design/ui-reviews/prototype-look-*.html	yes	
 # on the first line: "N of N rows ticked or NOT DONE with a reason". Owed by built modules when no
 # brief exists (the floor in obligation-check.sh), like every module row.
 must-haves	review	module	path	docs/progress/must-haves/<Module>.md	yes	yes	5	skills/must-haves.md	migration,requirements,existing-app-change
+
+# brief owes, per module a build has REACHED, the module brief (#896): the access table, test plan,
+# coverage checklist and wireframe map the mdl-agent builds from. Stage 4 owes only the plan's FIRST
+# brief (gate-check.sh stage4_briefs_missing); briefs 2..N are written just in time, and nothing
+# owed them. Field, 3 of 4 unattended builds: 1 brief for 6, 1 for 6, 1 for 2 modules, and the worst
+# defects QA found (a missing four-eyes check, operators writing status fields, a race in a swap
+# flow) sat in the unbriefed ones. Scope is NOT _ob_modules (a missing brief has no directory to
+# find): it is _ob_brief_units — modules an applied script wrote to — so a planned module not yet
+# reached owes nothing and briefs are never stockpiled. match=brief accepts the three brief forms.
+# Presence only: whether the Ready-check is ticked is the module-brief skill's verdict, not a
+# script's. Not owed in existing-app-change (a slice carries a change brief, not a module brief).
+# Waive one: --waive brief/<Module> --reason "...".
+brief	ba	module	brief	architecture/modules/<Module>/module-brief.md	no	no	5	skills/module-brief.md	migration,requirements

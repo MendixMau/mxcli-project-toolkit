@@ -1431,7 +1431,7 @@ fi
 # Never blocked (guard rule 7): `mxcli marketplace install` does not go through exec.sh, and
 # neither does `gate-check.sh --waive marketplace/<Name>`; --patch is never checked.
 # Cost: awk over fit-gap.md on every such script; SHOW MODULES only while a confirmed Buy is
-# not yet known to be installed. A PASS for the same confirmed list (written by this check
+# not yet known to be installed. A PASS for the same confirmed list and waiver lines (written by this check
 # whichever caller ran it — gate-check's full run or build-ready, or this) is remembered in
 # .claude/loop/marketplace-ok.txt, so a passing project pays one read, not one per exec.
 # Override, with a reason that lands in the BUILD-LOG row: MXTK_MKT_OVERRIDE="<why>".
@@ -1447,7 +1447,7 @@ if [ "$PATCH_MODE" != "1" ] && [ -f "$SCRIPT" ] && [ -n "$_MKT_LIB" ] \
                _c="$(mxtk_mkt_buys "$PROJECT_ROOT/architecture/fit-gap.md" | awk -F'\t' '$1=="confirmed"{print tolower($2)}' | sort -u | tr '\n' ' ')"
                [ -n "$_c" ] || exit 0
                _ok="$PROJECT_ROOT/.claude/loop/marketplace-ok.txt"
-               [ -f "$_ok" ] && [ "$(cat "$_ok" 2>/dev/null)" = "$_c" ] && exit 0
+               [ -f "$_ok" ] && [ "$(cat "$_ok" 2>/dev/null)" = "$(mxtk_mkt_cache_key "$PROJECT_ROOT/PROJECT.md" "$_c")" ] && exit 0
                mxtk_mkt_report "$PROJECT_ROOT" "$PROJECT_ROOT/PROJECT.md" "$PROJECT_ROOT/architecture/fit-gap.md" >/dev/null
                printf '%s\t%s\n' "${MXTK_MKT_STATUS:-}" "${MXTK_MKT_NOTE:-}" )"
   _mkt_st="${_mkt_out%%$'\t'*}"; _mkt_nt="${_mkt_out#*$'\t'}"

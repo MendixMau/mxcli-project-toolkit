@@ -105,6 +105,13 @@ cp "$SUBJECT" "$I/bin/raw-exec-guard.sh"; cp "$TOOLKIT/project-bin/_common.sh" "
 printf 'MXTK_RAW_EXEC=1\nMXTK_PY_MEMO=false\n' > "$I/.claude/toolkit.env"
 printf '%s' 'mxcli exec x.mdl' | jq -Rs '{tool_input:{command:.}}' | CLAUDE_PROJECT_DIR="$I" bash "$I/bin/raw-exec-guard.sh" >/dev/null 2>&1
 [ $? -eq 2 ] && ok "installed layout: .claude/toolkit.env cannot set the escape or the Python memo" || bad "installed layout: .claude/toolkit.env switched the guard off"
+# A shadow module on PYTHONPATH, or a PYTHONHOME pointing nowhere, must not break the guard open.
+mkdir -p "$WORK/shadow"; printf 'raise SystemExit(0)\n' > "$WORK/shadow/shlex.py"
+for envline in "PYTHONPATH=$WORK/shadow" "PYTHONHOME=/nonexistent"; do
+  printf '%s\n' "$envline" > "$I/.claude/toolkit.env"
+  printf '%s' 'mxcli exec x.mdl' | jq -Rs '{tool_input:{command:.}}' | CLAUDE_PROJECT_DIR="$I" bash "$I/bin/raw-exec-guard.sh" >/dev/null 2>&1
+  [ $? -eq 2 ] && ok "installed layout: $envline in toolkit.env does not switch the guard off" || bad "installed layout: $envline in toolkit.env switched the guard off"
+done
 Q="$WORK/plain"; mkdir -p "$Q"
 fire 'mxcli exec x.mdl' "$Q" && ok "no bin/exec.sh: not a toolkit project, left alone" || bad "blocked in a project with no bin/exec.sh"
 

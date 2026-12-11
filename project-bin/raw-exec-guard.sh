@@ -29,16 +29,17 @@
 # ./bin/exec.sh <file>. A person who needs a raw write anyway starts the session with
 # MXTK_RAW_EXEC=1 in the environment; every command let through that way is logged to
 # .claude/loop/raw-exec-guard.log. The agent cannot set it: a prefix on the command does not
-# reach this hook's environment, and the value is read BEFORE _common.sh is sourced, because
-# sourcing loads .claude/toolkit.env, a file the agent can write (review of #910: writing
-# MXTK_RAW_EXEC=1 there switched the guard off). PATH, PYTHON and MXTK_PY_MEMO are put back for
-# the same reason, so that file cannot point the guard at a fake Python either.
+# reach this hook's environment. The hook deliberately does NOT source _common.sh: that loads
+# .claude/toolkit.env, a file the agent can write, and the review of #910 switched the guard off
+# through it three ways (MXTK_RAW_EXEC=1, a PYTHONPATH with a fake shlex.py, PYTHONHOME pointing
+# nowhere). Python is probed and run here with -I, which ignores PYTHON* variables and the
+# user site directory.
 #
 # Fails OPEN: no jq, no Python, or a command it cannot parse → exit 0 (logged once). A hook that
 # blocks on its own fault blocks every Bash call in the session.
 set -u
 
-_esc="${MXTK_RAW_EXEC:-0}"; _path="$PATH"; _py_env="${PYTHON:-}"
+_esc="${MXTK_RAW_EXEC:-0}"
 input=$(cat)
 # Fast path: nearly every Bash call has nothing to do with mxcli.
 case "$input" in *mxcli*) ;; *) exit 0 ;; esac
@@ -54,13 +55,14 @@ command -v jq >/dev/null 2>&1 || { grep -qsF "no jq" "$log" || _log "skipped" "n
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
 case "$cmd" in *mxcli*) ;; *) exit 0 ;; esac
 
-# resolve_py (from _common.sh) runs each candidate, so a Windows Store stub is never taken for Python.
-. "$(dirname "$0")/_common.sh" 2>/dev/null || exit 0
-PATH="$_path"; unset MXTK_PY_MEMO; if [ -n "$_py_env" ]; then PYTHON="$_py_env"; else unset PYTHON; fi
-PY=$(resolve_py 2>/dev/null) || PY=""
+# Probe by running each candidate (a Windows Store stub fails the run), isolated with -I.
+PY=""
+for _c in "${PYTHON:-}" python3 python py; do  # portability-ok: the interpreter probe, inline on purpose (header: not _common.sh)
+  [ -n "$_c" ] && "$_c" -I -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1 && { PY="$_c"; break; }
+done
 [ -n "$PY" ] || { grep -qsF "no python" "$log" || _log "skipped" "no python: guard not active"; exit 0; }
 
-verdict=$(printf '%s' "$cmd" | GUARD_ROOT="$root" "$PY" -c '
+verdict=$(printf '%s' "$cmd" | GUARD_ROOT="$root" "$PY" -I -c '
 import os, re, shlex, sys
 
 WRITE = {"CREATE", "ALTER", "DROP", "MOVE", "RENAME", "GRANT", "REVOKE", "UPDATE",

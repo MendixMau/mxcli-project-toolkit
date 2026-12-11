@@ -73,17 +73,20 @@ mxtk_mkt_buys() {
     function bare(s) { s = tolower(s); gsub(/[*_`]/, "", s); return trim(s) }
     function tick(s,   t) { if (match(s, /`[^`]+`/)) { t = substr(s, RSTART + 1, RLENGTH - 2)
         sub(/^widgets\//, "", t); sub(/\.mpk$/, "", t); return trim(t) } return "" }
-    !/^[ \t]*\|/ { row = 0; vcol = 0; acol = 0; next }
+    !/^[ \t]*\|/ { row = 0; vcol = 0; acol = 0; xv = 0; xd = 0; next }
     /^[ \t]*\|[ \t:|-]+$/ { next }
     {
       row++
       if (row == 1) {
         alt = 0
         for (i = 2; i < NF; i++) { h = bare($i)
+          if (h == "verdict" && !xv) xv = i
+          if (h == "decision" && !xd) xd = i
           if (!vcol && h ~ /^verdict([^a-z]|$)/) vcol = i
           if (!alt && (h ~ /^decision([^a-z]|$)/ || h ~ /(^|\/) *buy *\/|\/ *buy *$/)) alt = i
           if (h ~ /approach/) acol = i }
         if (!vcol) vcol = alt
+        if (xv) vcol = xv; else if (xd) vcol = xd
         if (vcol) ntab++
         next
       }
@@ -92,7 +95,12 @@ mxtk_mkt_buys() {
       v = bare($vcol)
       if (mode == "rows") { w = v; sub(/[^a-z].*$/, "", w); t = tolower($0); gsub(/\t/, " ", t)
         print "row\t" NR "\t" w "\t" t; next }
-      if (v != "buy") { if (v ~ /(^|[^a-z])buy([^a-z]|$)/) print "unresolved\t-\t" NR; next }
+      if (v != "buy") {
+        # "Build - no Buy": a non-Buy verdict that mentions Buy only to deny it is not a Buy row.
+        u = v
+        if (u ~ /^(build|config|native|gap|workaround)([^a-z]|$)/) gsub(/(^|[^a-z])(no|not|without|never)[ ]+buy([^a-z]|$)/, " ", u)
+        if (u ~ /(^|[^a-z])buy([^a-z]|$)/) print "unresolved\t-\t" NR
+        next }
       name = ""
       if (acol) name = tick($acol)
       if (name == "") name = tick($vcol)
@@ -207,7 +215,7 @@ mxtk_mkt_report() {
 
   _mkt_confirmed "$root" "$reg" "$rows"
   MXTK_MKT_CONF_STATUS="$_MKT_C_STATUS"
-  _mkt_remember "$root" "$rows" "$_MKT_C_STATUS"
+  _mkt_remember "$root" "$rows" "$_MKT_C_STATUS" "$reg"
   if [ "$_MKT_C_STATUS" = FAIL ]; then
     _mkt_set FAIL "$_MKT_C_NOTE${open_note:+; also $open_note}"
   elif [ -n "$open_note" ]; then
@@ -218,7 +226,22 @@ mxtk_mkt_report() {
   return 0
 }
 
-# _mkt_remember <root> <rows> <confirmed-status> — project-bin/exec.sh's install gate skips the
+# mxtk_mkt_cache_key <register> <confirmed-list> — what marketplace-ok.txt must hold for a hit:
+# the confirmed list (lower case, sorted, space-separated), "|", then the register's
+# "Waived marketplace ..." keys. A waiver added or removed after a PASS changes the key, so the
+# cached PASS goes stale and the check re-reads the model. Module REMOVAL is not in the key
+# (it would mean one SHOW MODULES per domain-model exec); gate-check / build-ready re-read it.
+mxtk_mkt_cache_key() {
+  local reg="$1" w=""
+  if [ -f "$reg" ]; then
+    type _ob_register_norm >/dev/null 2>&1 || . "$_MKT_LIB_DIR/obligation-check.sh"
+    _ob_register_norm "$reg"
+    w="$(printf '%s\n' "$_OB_REG_NORM" | awk -F'\t' '$1 ~ /^waived marketplace/{print $1}' | sort -u | tr '\n' ' ')"
+  fi
+  printf '%s|%s' "$2" "$w"
+}
+
+# _mkt_remember <root> <rows> <confirmed-status> <register> — project-bin/exec.sh's install gate skips the
 # SHOW MODULES read when .claude/loop/marketplace-ok.txt holds exactly the current confirmed list
 # (lower case, sorted, space-separated). Written on PASS/WAIVED by whichever caller ran the check,
 # removed on FAIL; a project with no .claude/ gets no file (nothing is created for it).
@@ -228,7 +251,7 @@ _mkt_remember() {
   case "$3" in
     PASS|WAIVED)
       list="$(printf '%s\n' "$2" | awk -F'\t' '$1=="confirmed"{print tolower($2)}' | sort -u | tr '\n' ' ')"
-      mkdir -p "${f%/*}" 2>/dev/null && printf '%s' "$list" > "$f" 2>/dev/null ;;
+      mkdir -p "${f%/*}" 2>/dev/null && printf '%s' "$(mxtk_mkt_cache_key "$4" "$list")" > "$f" 2>/dev/null ;;
     FAIL) rm -f "$f" 2>/dev/null ;;
   esac
   return 0

@@ -19,6 +19,8 @@
 #   K8  pre-push hook: full build only when the stamp says mx check; refuses on errors
 #       (K8c-e run with MXTK_PREPUSH_BUILD=always; the once-per-module default is test-module-close-cadence.sh)
 set -uo pipefail
+# These check the plain git hooks: keep pre-commit out of the run, even where it is installed.
+export MXTK_INSTALL_PRECOMMIT=0 MXTK_PRECOMMIT_BIN=none
 EXEC="${1:?usage: test-exec-gate-kind.sh /path/to/exec.sh}"
 TK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FX="$TK/tests/wave2/fixtures/mx-check"

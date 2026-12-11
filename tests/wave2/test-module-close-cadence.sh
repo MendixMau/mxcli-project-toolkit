@@ -35,6 +35,8 @@
 #          75/2 high-speed, 90/5 high-quality; PROJECT.md `UI polish:` overrides both numbers.
 # Golden MDL input is the toolkit's own shipped scripts (as test-exec-change-class.sh uses).
 set -uo pipefail
+# These check the plain git hooks: keep pre-commit out of the run, even where it is installed.
+export MXTK_INSTALL_PRECOMMIT=0 MXTK_PRECOMMIT_BIN=none
 TK="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/mc-cadence.XXXXXX")"
 export MXTK_LEAKGUARD_DENYFILE="$WORK/denylist"

@@ -32,6 +32,8 @@
 #      taken over; the lock is released after the build; 12 contenders on a stale lock → ≤1 holder
 #   B9 check-design-portability.sh reads the copy's compiled theme when it is the newer one
 set -uo pipefail
+# These check the plain git hooks: keep pre-commit out of the run, even where it is installed.
+export MXTK_INSTALL_PRECOMMIT=0 MXTK_PRECOMMIT_BIN=none
 
 TOOLKIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PB="${1:-$TOOLKIT/project-bin}"

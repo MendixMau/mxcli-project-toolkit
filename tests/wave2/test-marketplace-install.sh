@@ -253,6 +253,11 @@ H_DN='| Capability | Decision notes | Mendix approach | Decision |
 |---|---|---|---|'
 P="$(printf '%s\n%s\n' "$H_DN" "$R_VN" | mkraw t15b "$CAP_MKT")"; V="$(lib "$P")"
 case "$V" in *"NOT INSTALLED: Encryption"*) ok "T15b: exact Decision column beats 'Decision notes'" ;; *) bad "T15b: $V" ;; esac
+H_VD='| Capability | Verdict (Buy/Build) | Mendix approach | Decision |
+|---|---|---|---|'
+R_VD='| field encryption | **Buy** | `Encryption` module (marketplace) | Build |'
+P="$(printf '%s\n%s\n' "$H_VD" "$R_VD" | mkraw t15g "$CAP_MKT")"; V="$(lib "$P")"
+case "$V" in *"NOT INSTALLED: Encryption"*) ok "T15g: a prefix Verdict column beats an exact Decision column (no false green)" ;; *) bad "T15g: $V" ;; esac
 R_NOBUY1='| Orders | Entity `Order`, pages | Build - no Buy | custom |'
 R_NOBUY2='| Auth | Native login | **Native**, not Buy | — |'
 P="$(printf '%s\n%s\n%s\n' "$H_V" "$R_NOBUY1" "$R_NOBUY2" | mkraw t15c "$CAP_MKT")"; V="$(lib "$P")"

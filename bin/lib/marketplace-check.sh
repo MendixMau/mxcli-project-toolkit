@@ -85,8 +85,9 @@ mxtk_mkt_buys() {
           if (!vcol && h ~ /^verdict([^a-z]|$)/) vcol = i
           if (!alt && (h ~ /^decision([^a-z]|$)/ || h ~ /(^|\/) *buy *\/|\/ *buy *$/)) alt = i
           if (h ~ /approach/) acol = i }
+        # exact Verdict, then a prefix Verdict column, then exact Decision, then the other alternatives
+        if (xv) vcol = xv; else if (!vcol && xd) vcol = xd
         if (!vcol) vcol = alt
-        if (xv) vcol = xv; else if (xd) vcol = xd
         if (vcol) ntab++
         next
       }

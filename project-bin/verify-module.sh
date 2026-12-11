@@ -231,7 +231,21 @@ _kill_tree() {
 with_timeout() {
   local secs="$1"; shift
   "$@" 3>&- 4>&- & local child=$!
-  ( trap 'kill "$s" 2>/dev/null; exit 0' TERM; sleep "$secs" & s=$!; wait "$s"; kill -STOP "$child" 2>/dev/null; _kill_tree "$child" ) 3>&- 4>&- & local watchdog=$!
+  # The sleep's own stdout/stderr go to /dev/null so a sleep that does leak can never hold a pipe
+  # the caller reads (#908). Root cause of the leak: TERM landing after `sleep &` forked but before
+  # `s=$!` ran (a fast instrument is cancelled within microseconds of the watchdog starting) made
+  # the trap `kill ""` and exit, orphaning the sleep for the full budget. The trap now only exits
+  # once it knows the sleep's pid; if TERM came first it leaves `stop` set and the body kills the
+  # sleep itself the moment `$!` is known. Second cause, found by running 80 cancellations: a plain
+  # TERM sent to the sleep in the window between its fork and its exec is swallowed by the copy of
+  # this subshell's TERM trap it still carries (bash only sets a flag), so the sleep lives on. SIGKILL
+  # cannot be caught, hence `kill -9` (a sleep has nothing to clean up).
+  ( s=""; stop=""
+    trap 'stop=1; if [ -n "$s" ]; then kill -9 "$s" 2>/dev/null; exit 0; fi' TERM
+    sleep "$secs" >/dev/null 2>&1 & s=$!
+    [ -n "$stop" ] && { kill -9 "$s" 2>/dev/null; exit 0; }
+    wait "$s"
+    kill -STOP "$child" 2>/dev/null; _kill_tree "$child" ) 3>&- 4>&- & local watchdog=$!
   wait "$child" 2>/dev/null; local rc=$?
   kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
   # 137 = SIGKILL from the watchdog. Remap to 2 so it lands in the FAULT bucket.
@@ -724,7 +738,7 @@ if [ "$SKIP_JOURNEYS" -eq 0 ] || [ "$SKIP_MONKEY" -eq 0 ]; then
         CRED_OK=0
         fault "e2e credentials" "credentials: TEST_PASS unset, template placeholder password" \
               "$(printf '%s\n' "SETUP  credentials: TEST_PASS is unset — journeys and monkey would log in as \"${_cred#placeholder?}\" with project.config.template.js's placeholder password, then the fallback account; each rejected attempt counts toward the account lockout." \
-                 "      Fix: put the real demo password in tests/e2e/project.config.js's DEFAULT_PASS, or export TEST_USER / TEST_PASS (e.g. \`set -a; . ./.env; set +a\`), or ALLOW_CONFIG_CREDENTIALS=1 if the placeholder is the real demo password." \
+                 "      Fix: keep the real demo password in git-ignored .env as DEMO_PASSWORD (never in the committed project.config.js), and export TEST_USER / TEST_PASS or DEMO_PASSWORD (e.g. \`set -a; . ./.env; set +a\`), or ALLOW_CONFIG_CREDENTIALS=1 if the placeholder is the real demo password." \
                  "      Not run because of it: journeys and monkey. No login was attempted.")"
         ;;
     esac

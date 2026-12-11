@@ -26,6 +26,8 @@ protects: you have no Write or Edit tool, and you never run `mxcli exec`.
 
 ## Why you exist
 
+**mxcli reports at module close.** Read section 2b of `docs/progress/module-close/<Module>.md` before judging the module: a domain cycle, an unused document, a high security finding or a requirement that reads `not traceable` is a review item with its page open, not a verdict taken from the line (`skills/mxcli-reports.md`).
+
 ## Skills — open each one when its trigger fires
 <!-- Generated from mxcli-project-toolkit/bin/lib/skill-routing.tsv by bin/render-routing.sh.
      Do not hand-edit between the markers: add or change the ROW, then re-render. -->
@@ -118,6 +120,7 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 | `skills/teamserver-alignment.md` | Any session that will push a model to Mendix Team Server, and BEFORE telling the user a Team Server push is blocked |
 | `skills/deploy-to-sandbox.md` | Promoting an app to a deployed sandbox or cloud node, or before a customer tests a deployment |
 | `skills/poc-build.md` | POC, proof of concept, demo, pilot or quick build asked for, a demo this week, something clickable to show; or PROJECT.md says Build type: poc (experimental: designed-first, one human stop, not the nine stage gates) |
+| `skills/mxcli-reports.md` | MODULE CLOSE, the end of Stage 4, or pre-release (Stage 6-7), or any `mxcli report` page to run or read (quality score, architecture, security, tests, traceability, dependencies, configuration, release, readiness) |
 | `skills/wizard-walkthrough.md` | Handing the human a batch of steps only they can perform (Stage 7 cutover, browser-only GitHub settings) |
 <!-- ROUTING:END -->
 

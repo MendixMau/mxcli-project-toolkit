@@ -42,8 +42,8 @@ mkdir -p "$PROJ" "$WORK/home" "$(dirname "$OUT")" "$LOGDIR"
 
 export HOME="$WORK/home"
 export MXTK_NO_GUIDE=1 MXTK_NO_FETCH=1
-export GIT_AUTHOR_NAME=perf GIT_AUTHOR_EMAIL=perf@example.invalid
-export GIT_COMMITTER_NAME=perf GIT_COMMITTER_EMAIL=perf@example.invalid
+export GIT_AUTHOR_NAME=perf GIT_AUTHOR_EMAIL=perf@example.com
+export GIT_COMMITTER_NAME=perf GIT_COMMITTER_EMAIL=perf@example.com
 export GIT_TERMINAL_PROMPT=0
 
 case "$(uname -s 2>/dev/null)" in

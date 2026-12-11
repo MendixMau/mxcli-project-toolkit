@@ -90,7 +90,9 @@ M21="$WORK/m21/.claude/loop/metrics-ledger.tsv"; cp "$FIX/ledger-new-21col.captu
 [ "$(head -n 1 "$M21" | awk -F'\t' '{print NF}')" = 21 ] && ok "B3: the captured ledger is 21 columns" || bad "B3: captured shape"
 ( cd "$WORK/m21" && MXTK_STEP_KV="exec=4" bash bin/metrics-ledger.sh exec --script n.mdl --gate pass --result applied --elapsed 3 >/dev/null 2>&1 )
 [ "$(head -n 1 "$M21" | awk -F'\t' '{print NF" "$20" "$21" "$22" "$23" "$24}')" = "24 platform step_s builds mx_errors mx_warnings" ] && ok "B3: first row after the upgrade names 24 columns" || bad "B3: 21-col header not upgraded" "$(head -n 1 "$M21")"
-[ "$(sed -n "2,${n21}p" "$M21" | cksum)" = "$(sed -n "2,${n21}p" "$FIX/ledger-new-21col.captured.tsv" | cksum)" ] && [ "$(grep -c '' "$M21")" = $((n21 + 1)) ] && [ "$(awk -F'\t' 'NR==2{print NF}' "$M21")" = 21 ] && [ "$(tail -n 1 "$M21" | awk -F'\t' '{print NF}')" = 24 ] && ok "B3: the $((n21 - 1)) old rows stay 21 fields byte for byte, the new row is 24" || bad "B3: old rows or widths"
+same21=no; [ "$(sed -n "2,${n21}p" "$M21" | cksum)" = "$(sed -n "2,${n21}p" "$FIX/ledger-new-21col.captured.tsv" | cksum)" ] && same21=yes
+[ "$(grep -c '' "$M21")" = $((n21 + 1)) ] || same21=no
+[ $same21 = yes ] && [ "$(awk -F'\t' 'NR==2{print NF}' "$M21")" = 21 ] && [ "$(tail -n 1 "$M21" | awk -F'\t' '{print NF}')" = 24 ] && ok "B3: the $((n21 - 1)) old rows stay 21 fields byte for byte, the new row is 24" || bad "B3: old rows or widths"
 mkdir -p "$WORK/c/bin" "$WORK/c/.claude/loop"; cp "$WORK/p/bin/"* "$WORK/c/bin/"
 printf 'ts\tscript\tcustom\n2026-01-01T00:00:00Z\tx\ty\n' > "$WORK/c/.claude/loop/metrics-ledger.tsv"
 ( cd "$WORK/c" && bash bin/metrics-ledger.sh exec --script n.mdl --gate pass --result applied --elapsed 1 >/dev/null 2>&1 )

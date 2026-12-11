@@ -1,0 +1,115 @@
+{"expect": "block", "command": "./mxcli exec mdlsource/200-demo-accounts.mdl -p App.mpr 2>&1"}
+{"expect": "block", "command": "./mxcli exec mdlsource/201-changerequest-api.mdl -p App.mpr 2>&1"}
+{"expect": "block", "command": "git status --short | head -20\necho \"--- rerun check 200 (expect clean, ok) ---\"\n./mxcli exec mdlsource/200-demo-accounts.mdl -p App.mpr 2>&1\ngit status --short | head -20"}
+{"expect": "block", "command": "./mxcli exec mdlsource/201b-import-mapping-fix.mdl -p App.mpr 2>&1\necho \"--- also fix 201 file itself for the record since script content on disk should now match what was applied (I already edited it) ---\"\necho \"--- docker check again ---\"\n./mxcli docker check -p App.mpr 2>&1 | tail -30"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1"}
+{"expect": "allow", "command": "./mxcli exec --help 2>&1 | head -60"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 | tail -5"}
+{"expect": "allow", "command": "cat /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 | tail -5"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh /path/to/Mendix/ProjectX 2>&1 | tail -10"}
+{"expect": "block", "command": "./mxcli exec mdlsource/140-closure-empty-db-gaps.mdl -p App.mpr --no-project 2>&1 | tail -5\necho \"=== idempotency re-exec via bin/exec.sh ===\"\n./bin/exec.sh mdlsource/140-closure-empty-db-gaps.mdl 2>&1 | tail -20"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh \"$(pwd)\" 2>&1"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh /path/to/Mendix/ProjectX-wt-closure"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh /path/to/Mendix/ProjectX-wt-closure 2>&1"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh \"$PWD\"; ./bin/exec.sh mdlsource/503-cr-263-phone-signout-all-pages.mdl 2>&1 | tail -25"}
+{"expect": "block", "command": "cd /path/to/Mendix/ProjectX-wt-cr-290; SP=/private/tmp/claude-502/-Users-me-visser-Mendix-ProjectX-wt-cr-290/SESSION/scratchpad; ./mxcli -p App.mpr -c \"DESCRIBE PAGE App.Home_MyWork\" > $SP/home.mdl 2>/dev/null; ./bin/check-page-shell.sh $SP/home.mdl 2>&1 | tail -5; ./mxcli exec mdlsource/503-cr-290-orange-blue-theme.mdl -p App.mpr --dry-run 2>&1 | tail -3; ./mxcli run wait -p App.mpr 2>&1 | tail -2; node $SP/shots.js after docs/cr-runner/290 2>&1 | tail -4"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh \"$PWD\"; ./bin/exec.sh mdlsource/503-cr-291-lang-toggle-active-state.mdl 2>&1 | tail -30"}
+{"expect": "block", "command": "./mxcli lint -p App.mpr 2>&1 | tail -3; ./mxcli -p App.mpr -c \"DESCRIBE PAGE App.Plant_Overview\" 2>&1 | grep -n -A6 radClosedTrendPeriod; ./mxcli exec mdlsource/503-cr-302-plant-closed-items-charts.mdl -p App.mpr --dry-run 2>&1 | tail -3"}
+{"expect": "allow", "command": "ls *.mpr && /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 | tail -2; ls docs/cr-runner/302/ ; ls tests/e2e/ | head -30; which mxcli; ls ./mxcli 2>&1"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh \"$PWD\" 2>&1 | tail -2; ./bin/exec.sh mdlsource/503-cr-302-plant-closed-items-charts.mdl 2>&1 | tail -25"}
+{"expect": "block", "command": "mxcli -p App.mpr -c \"DESCRIBE PAGE App.Question_Answer_Popup\" 2>&1 | grep -E 'PopupWidth|txtAnswerPopup|dvAnswerPopup|Class'; mxcli exec mdlsource/503-cr-304-bigger-answer-popup.mdl -p App.mpr --dry-run 2>&1 | tail -3; git status --short"}
+{"expect": "allow", "command": "./bin/check-page-shell.sh mdlsource/507-cr-333-planner-buddy-next-moves.mdl 2>&1 | tail -15; /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 | tail -2"}
+{"expect": "block", "command": "mxcli exec mdlsource/507-cr-333-planner-buddy-next-moves.mdl -p App.mpr --dry-run 2>&1 | tail -5; git status --short | head -20"}
+{"expect": "block", "command": "ls -t .claude/loop/ 2>/dev/null | head; ls -t /tmp/*exec* 2>/dev/null | head -3; ./mxcli exec /private/tmp/claude-502/-Users-me-visser-Mendix-ProjectX-wt-cr-333/SESSION/scratchpad/507-rebuild.mdl -p App.mpr --dry-run 2>&1 | grep -i -B2 -A6 \"error\\|✗\" | head -30"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . ; ls *.mpr mxcli bin/ tests/e2e/ docs/cr-runner/339/; cat docs/cr-runner/339/build-plan.md | head -80"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh \"$PWD\" 2>&1 | tail -2; ./bin/exec.sh mdlsource/507-cr-339-job-waiting-days.mdl 2>&1 | tail -25"}
+{"expect": "block", "command": "mxcli -p App.mpr -c \"DESCRIBE ENTITY App.Job\" | grep -n -E 'DaysWaiting|grant read \\*'; mxcli exec mdlsource/507-cr-339-job-waiting-days.mdl -p App.mpr --dry-run 2>&1 | tail -6; mxcli -p App.mpr -c \"DESCRIBE PAGE App.Requests_And_Jobs\" | grep -n -E 'txt(Req|Jcp|Jci|Jcw|Jcd)Waiting'"}
+{"expect": "allow", "command": "cat .exec-approval 2>/dev/null; /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 | tail -10"}
+{"expect": "block", "command": "./mxcli exec mdlsource/500-cr-runner-api.mdl -p App.mpr 2>&1 | tail -30"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 || true"}
+{"expect": "allow", "command": "cd /path/to/Mendix/ProjectX-wt-g6-scratch\ngrep -n \"^MXCLI\\|mxcli=\" bin/exec.sh | head -5\nmxcli version 2>&1 | head -3"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh /path/to/Mendix/ProjectX-wt-crapi 2>&1 | tail -20"}
+{"expect": "allow", "command": "ls mdlsource/ | sort && echo \"---\" && /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1"}
+{"expect": "block", "command": "./mxcli exec mdlsource/300-notification-domain.mdl -p App.mpr 2>&1 | tail -30"}
+{"expect": "block", "command": "./mxcli exec mdlsource/301-notification-flows.mdl -p App.mpr 2>&1 | tail -40"}
+{"expect": "block", "command": "./mxcli exec mdlsource/300-notification-domain.mdl -p App.mpr 2>&1 | tail -10 && echo \"=== 301 ===\" && ./mxcli exec mdlsource/301-notification-flows.mdl -p App.mpr 2>&1 | tail -20"}
+{"expect": "block", "command": "./mxcli check mdlsource/300-notification-domain.mdl -p App.mpr --references 2>&1 | tail -20 && echo \"=== exec (should be unchanged) ===\" && ./mxcli exec mdlsource/300-notification-domain.mdl -p App.mpr 2>&1 | tail -10"}
+{"expect": "block", "command": "./mxcli exec mdlsource/302-notification-ui.mdl -p App.mpr 2>&1 | tail -30"}
+{"expect": "block", "command": "./mxcli exec mdlsource/09b-nav.mdl -p App.mpr 2>&1 | tail -10"}
+{"expect": "block", "command": "./mxcli exec mdlsource/302-notification-ui.mdl -p App.mpr 2>&1 | tail -30 && echo \"=== git status ===\" && git status --porcelain | head -20"}
+{"expect": "block", "command": "./mxcli exec mdlsource/303-pwa.mdl -p App.mpr 2>&1 | tail -30"}
+{"expect": "block", "command": "./mxcli check mdlsource/303-pwa.mdl -p App.mpr --references 2>&1 | tail -30 && echo \"=== exec ===\" && ./mxcli exec mdlsource/303-pwa.mdl -p App.mpr 2>&1 | tail -30"}
+{"expect": "block", "command": "./mxcli exec mdlsource/302-notification-ui.mdl -p App.mpr 2>&1 | tail -20"}
+{"expect": "block", "command": "./mxcli exec mdlsource/304-notification-open-rebuild.mdl -p App.mpr 2>&1"}
+{"expect": "block", "command": "./mxcli exec mdlsource/301-notification-flows.mdl -p App.mpr 2>&1 | tail -20\necho \"=== 302 ===\"\n./mxcli exec mdlsource/302-notification-ui.mdl -p App.mpr 2>&1 | tail -20"}
+{"expect": "block", "command": "for f in 300-notification-domain 301-notification-flows 302-notification-ui 303-pwa; do\n  echo \"=== $f ===\"\n  ./mxcli exec mdlsource/$f.mdl -p App.mpr 2>&1 | tail -3\ndone"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh /path/to/Mendix/ProjectX-wt-sapmock 2>&1"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 | tail -20"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh /path/to/Mendix/ProjectX-wt-ui 2>&1 | tail -10"}
+{"expect": "block", "command": "./mxcli exec mdlsource/04-attention-helper.mdl -p App.mpr 2>&1 | tail -40"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh /path/to/Mendix/ProjectX 2>&1"}
+{"expect": "allow", "command": "cd /path/to/mxcli-bot && ./.venv/bin/python send_message.py \"[App-locale] test-report: STOPPING per STOP msg, holding mxcli run/exec/DB until you confirm your restart is done.\" 2>&1"}
+{"expect": "block", "command": "./mxcli exec mdlsource/28-locale-live-toggle.mdl -p App.mpr 2>&1"}
+{"expect": "block", "command": "./mxcli check mdlsource/28-locale-live-toggle.mdl -p App.mpr --references 2>&1 | tail -20 && echo ---EXEC--- && ./mxcli exec mdlsource/28-locale-live-toggle.mdl -p App.mpr 2>&1"}
+{"expect": "block", "command": "./mxcli check mdlsource/28-locale-live-toggle.mdl -p App.mpr --references 2>&1 | tail -15 && echo ---EXEC1--- && ./mxcli exec mdlsource/28-locale-live-toggle.mdl -p App.mpr 2>&1 && echo ---EXEC2--- && ./mxcli exec mdlsource/28-locale-live-toggle.mdl -p App.mpr 2>&1"}
+{"expect": "block", "command": "./mxcli check mdlsource/30-translations-th-nav.mdl -p App.mpr --references 2>&1 | tail -15 && echo ---EXEC--- && ./mxcli exec mdlsource/30-translations-th-nav.mdl -p App.mpr 2>&1"}
+{"expect": "allow", "command": "cat /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh App.mpr 2>&1 | head -5\necho \"---\"\ntimeout 30 /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh /path/to/Mendix/ProjectX 2>&1"}
+{"expect": "block", "command": "mkdir -p /tmp/ac-scratch && cp App.mpr /tmp/ac-scratch/ && cp -R mprcontents /tmp/ac-scratch/ 2>/dev/null\ncd /tmp/ac-scratch && /path/to/Mendix/ProjectX/mxcli exec /tmp/test-dedupe.mdl -p App.mpr 2>&1 | tail -20"}
+{"expect": "allow", "command": "./mxcli exec /tmp/fix-dedupe-v2.mdl -p /tmp/ac-scratch/App.mpr 2>&1 | tail -30"}
+{"expect": "allow", "command": "./mxcli exec /tmp/fix-dedupe-v3.mdl -p /tmp/ac-scratch2/App.mpr 2>&1 | tail -30"}
+{"expect": "allow", "command": "ls bin/ 2>&1; echo \"---\"; /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 | tail -10"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh . 2>&1 | tail -10"}
+{"expect": "allow", "command": "git branch --show-current && echo \"---\" && /path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh \"$(pwd)\" 2>&1 | tail -20"}
+{"expect": "allow", "command": "/path/to/Mendix/mxcli-project-toolkit/bin/exec-approval.sh \"$(pwd)\" 2>&1 | tail -5"}
+{"expect": "allow", "command": "./mxcli run --local --detach --app-port 8093 --admin-port 8193 -p App.mpr 2>&1 | head -25"}
+{"expect": "allow", "command": "./mxcli syntax page create 2>&1 | head -150"}
+{"expect": "allow", "command": "./mxcli run status -p App.mpr 2>&1 | tail -30"}
+{"expect": "allow", "command": "./mxcli run --local --watch --detach -p App.mpr 2>&1 | tail -20"}
+{"expect": "allow", "command": "./mxcli syntax page.datasource 2>&1 | grep -n -i \"list of\\|Variables\\|SELECTION\" -A 8 | head -120"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"DESCRIBE MICROFLOW App.ACT_ProblemReport_Approve\" 2>&1"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"describe page App.Job_Detail\" 2>&1 | grep -n -i -E \"txtTitle|txtPageTitle|J-|contentparam|lockout|lock-out|lock_out|Assignee|Planned|checkbox|stepper|phone\" | head -60"}
+{"expect": "allow", "command": "ls .mxcli/run-local.json 2>&1; echo \"---\"; curl -s -o /dev/null -w \"8080: %{http_code}\\n\" http://localhost:8080 --max-time 3 2>&1; curl -s -o /dev/null -w \"8081: %{http_code}\\n\" http://localhost:8081 --max-time 3 2>&1"}
+{"expect": "allow", "command": "sleep 6 && cd /path/to/Mendix/ProjectX-wt-notify && tail -5 .mxcli/run.log; ls -la docs/wt/notify/gates/shot-03*.png"}
+{"expect": "allow", "command": "./mxcli check mdlsource/115-board-count-refresh.mdl -p App.mpr 2>&1 | tail -15 && echo ===EXEC=== && ./bin/exec.sh mdlsource/115-board-count-refresh.mdl 2>&1 | tail -40"}
+{"expect": "allow", "command": "NODE_PATH=/path/to/Mendix/ProjectX/node_modules TEST_USER=somchai TEST_PASS='Demo2026!Somchai' APP_PORT=8150 node tests/e2e/manual-problemreport-shot.js 1280 900 .mxcli/problemreport-new-1280.png 2>&1 | tail -20"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"DESCRIBE PAGE App.Asset_Detail\" > /tmp/asset-detail-describe.mdl 2>&1; wc -l /tmp/asset-detail-describe.mdl"}
+{"expect": "allow", "command": "cd /path/to/Mendix/ProjectX-wt-notify\n./mxcli -p App.mpr -c \"DESCRIBE ENTITY System.User\" 2>&1 | head -40"}
+{"expect": "allow", "command": "./mxcli syntax microflow alter 2>&1 | sed -n '1,100p'"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"DESCRIBE PAGE App.ProblemReport_New\" 2>&1 | grep -n -i \"page App.ProblemReport_New\" "}
+{"expect": "allow", "command": "df -h / 2>&1\ncd /path/to/Mendix/ProjectX-wt-crapi\n./mxcli run clear-sessions -p App.mpr 2>&1\necho \"CR3 retry start: $(date -u +%Y-%m-%dT%H:%M:%SZ)\"\ntime python3 ~/Mendix/personal-toolkit/bin/cr-runner run 3 2>&1 | tee /tmp/cr3-run.log\necho \"CR3 retry end: $(date -u +%Y-%m-%dT%H:%M:%SZ)\""}
+{"expect": "allow", "command": "./mxcli check mdlsource/500-cr-runner-api.mdl -p App.mpr 2>&1 | tail -60"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"describe entity App.ChangeRequest\" 2>&1 | head -20"}
+{"expect": "allow", "command": "./mxcli report -p App.mpr 2>&1 | tee docs/wt/sapmock/gates/report.txt | tail -30"}
+{"expect": "allow", "command": "./mxcli syntax project-settings language 2>&1 | head -60"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"describe page App.Asset_Overview\" 2>&1 | grep -n \"listview\\|datagrid\\|mx-name\\|dgAsset\\|lvAsset\\|Action: show page\" | head -20\necho \"---JOB_MYJOBS---\"\n./mxcli -p App.mpr -c \"describe page App.Job_MyJobs\" 2>&1 | grep -n \"listview\\|datagrid\\|Action: show page\" | head -20"}
+{"expect": "allow", "command": "mxcli -p App.mpr -c \"DESCRIBE PAGE App.ProblemReport_New\" 2>&1 | head -10"}
+{"expect": "allow", "command": "./mxcli syntax microflow alter 2>&1 | sed -n '1,150p'"}
+{"expect": "allow", "command": "./mxcli syntax create-page 2>&1 | head -80"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"DESCRIBE PAGE App.Home_MyWork\" 2>&1 | sed -n '80,160p'"}
+{"expect": "allow", "command": "grep -n \"^stage4_closing_rows\" -A 40 ~/Mendix/mxcli-project-toolkit/bin/gate-check.sh"}
+{"expect": "allow", "command": "./mxcli syntax page parameter 2>&1 | head -100"}
+{"expect": "allow", "command": "grep -n \"pr80-belt-noise\\|14636698789299908\\|ReportPhoto\" .mxcli/runtime.log | tail -30"}
+{"expect": "allow", "command": "./mxcli widget describe htmlelement -p App.mpr 2>/dev/null | head -60"}
+{"expect": "allow", "command": "./mxcli check mdlsource/25-asset-detail-rebuild.mdl -p App.mpr --references 2>&1 | tail -30"}
+{"expect": "allow", "command": "./mxcli layout -p *.mpr 2>&1 | tail -20"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"show user roles\" 2>&1 | tail -20"}
+{"expect": "allow", "command": "./mxcli syntax microflow.expressions.functions 2>&1 | head -250"}
+{"expect": "allow", "command": "mxcli -p App.mpr -c \"SHOW PAGES IN App\" 2>&1"}
+{"expect": "allow", "command": "mxcli -p App.mpr -c \"DESCRIBE WIDGET TYPE combobox\" 2>&1 | head -60"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"DESCRIBE PAGE App.Asset_Detail\" 2>&1 | head -200"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"describe page App.Job_Detail\" 2>&1 | grep -i -A2 -B2 \"dtPlannedFor\""}
+{"expect": "allow", "command": "./mxcli syntax rest 2>&1 | head -40"}
+{"expect": "allow", "command": "./mxcli oql -p App.mpr \"SELECT a.Tag AS Tag, a.\\\"Status\\\" AS Stat, a.Name AS Nm FROM App.Asset AS a WHERE a.Tag = 'BC-01'\" 2>&1 | tail -10"}
+{"expect": "allow", "command": "git diff --stat -- mprcontents/e5/e0/SESSION.mxunit\necho \"---\"\n./mxcli -p App.mpr -c \"describe module App\" 2>&1 | tail -20"}
+{"expect": "allow", "command": "awk '$0 ~ /2026-12-03 05:5[2-9]/,0' .mxcli/runtime.log | grep -n \"ResetDemoState\\|ERROR\\|Exception\\|started\\|after-startup\" | tail -40"}
+{"expect": "allow", "command": "./mxcli -p App.mpr -c \"DESCRIBE ENTITY App.Area\" 2>&1 | grep -i \"grant\""}
+{"expect": "allow", "command": "cd /path/to/Mendix/mxcli-project-toolkit 2>/dev/null && find . -iname \"learned-mdl-preflight.md\"; cd /path/to/Mendix/ProjectX-wt-cr-1 && find .ai-context .claude -iname \"*preflight*\" 2>/dev/null"}
+{"expect": "allow", "command": "mxcli run wait --ready -p App.mpr --timeout 3m 2>&1 | tail -20; ls -la .mxcli/after-theme-home.png 2>&1"}
+{"expect": "allow", "command": "./mxcli check /tmp/60-fix-job-assign-validation.mdl -p App.mpr 2>&1"}
+{"expect": "allow", "command": "timeout 30 ./mxcli syntax translations 2>&1 | head -40"}
+{"expect": "allow", "command": "./mxcli check mdlsource/137-locale-running-status.mdl -p App.mpr 2>&1 | tail -10"}
+{"expect": "allow", "command": "./mxcli syntax microflow.object-operations 2>&1 | sed -n '1,80p'"}
+{"expect": "allow", "command": "./mxcli check mdlsource/31-plant-overview-chips-fix.mdl -p App.mpr --references 2>&1 | tail -20"}
+{"expect": "allow", "command": "./bin/app-restart.sh --cmd './mxcli run --local --watch --app-port 8150 --admin-port 9150 --screenshot --screenshot-user niran --screenshot-password Demo2026!Niran --screenshot-path .mxcli/after-theme-home.png -p App.mpr' > /tmp/app-restart2.log 2>&1 &\necho \"started PID $!\""}
+{"expect": "allow", "command": "./mxcli syntax domain-model.entity.attributes 2>&1 | head -150"}
+{"expect": "allow", "command": "timeout 180 ./mxcli test tests/ -p App.mpr 2>&1 | tail -80"}

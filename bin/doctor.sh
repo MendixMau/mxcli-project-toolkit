@@ -2121,11 +2121,13 @@ if [ -n "$PROJECT_DIR" ]; then
     else
       ok "settings files match the profile"
     fi
-    # The two hooks. Without the PostToolUse(Read) look-ledger hook seen.tsv is never written, so the
+    # The hooks. Without the PostToolUse(Read) look-ledger hook seen.tsv is never written, so the
     # ledger says "0 seen" for pages whose screenshots were opened (field: a lab project, 22 of 31).
     HOOK_GAP=""
     grep -qF 'bin/session-check.sh' "$PSET" 2>/dev/null || HOOK_GAP="session-check (SessionStart)"
     grep -qF 'bin/look-ledger.sh seen' "$PSET" 2>/dev/null || HOOK_GAP="${HOOK_GAP:+$HOOK_GAP and }look-ledger seen (PostToolUse Read)"
+    # Without the guard a raw `mxcli exec` by any path writes past the gate (raw-exec-guard.sh header).
+    grep -qF 'bin/raw-exec-guard.sh' "$PSET" 2>/dev/null || HOOK_GAP="${HOOK_GAP:+$HOOK_GAP and }raw-exec-guard (PreToolUse Bash)"
     # #446: the pre-2026-10-21 relative form records nothing from any cwd but the project root.
     # Any look hook not in the root-resolving form. Each "command" string is split onto its own
     # line first, so a single-line settings.json holding both forms is still caught (#502).
@@ -2140,11 +2142,15 @@ if [ -n "$PROJECT_DIR" ]; then
     if [ -n "$HOOK_GAP" ] && [ -f "$PROJECT_DIR/.mxtk/no-hook-repair" ]; then
       ok "hook gap ($HOOK_GAP) accepted: .mxtk/no-hook-repair is set"
     elif [ -n "$HOOK_GAP" ]; then
-      warn "the project's .claude/settings.json has no hook for $HOOK_GAP, so the look ledger will read 0 seen however many screenshots were opened"
+      case "$HOOK_GAP" in
+        *look-ledger*) warn "the project's .claude/settings.json has no hook for $HOOK_GAP, so the look ledger will read 0 seen however many screenshots were opened" ;;
+        *) warn "the project's .claude/settings.json has no hook for $HOOK_GAP" ;;
+      esac
+      case "$HOOK_GAP" in *raw-exec-guard*) note "without raw-exec-guard a raw \`mxcli exec\` by any path writes past exec.sh's gate (bin/raw-exec-guard.sh header)" ;; esac
       note "fix: $TOOLKIT_ROOT/bin/install-claude-permissions.sh $PROJECT_DIR --hooks-only   (or bin/sync-project.sh $PROJECT_DIR)"
       [ "$LOOK_CUSTOM" = 1 ] && note "the look hook is a hand-written variant the installer will not rewrite: edit it by hand in .claude/settings.json to cd to \$CLAUDE_PROJECT_DIR first (the installed form is in bin/install-claude-permissions.sh, LOOK_HOOK)"
     else
-      ok "session-check and look-ledger hooks are in .claude/settings.json"
+      ok "session-check, look-ledger and raw-exec-guard hooks are in .claude/settings.json"
     fi
     for _pf in "$PSET" "$PLOCAL"; do
       if grep -qE '"defaultMode"[[:space:]]*:[[:space:]]*"(auto|bypassPermissions)"' "$_pf" 2>/dev/null; then

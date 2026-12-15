@@ -23,6 +23,11 @@ Configuration, quality, architecture, security, tests, traceability never block 
 
 ## What to do with the module-close line
 - `builds=false` or mx check errors: fix before anything else (the ledger records `builds`, `mx_errors`, `mx_warnings` per close). The quality score is not a ship signal: it read 97 on an app with security off.
+- **Count, do not score.** The quality score saturates per category: in a field run (2026-12) 31 fixed violations moved it 28.7 → 28.7. Report before → after for readiness blockers, security highs and `mx check` warnings; those move when you fix something.
+- **Report-only at module close** (no fix pass unless the project's register asks): captions (CONV012), CONV010 on retrieves inside `ACT_` flows, naming rules on existing names (CONV001/003/004/005, CUSTOM002). In that run these were most of ~530 violations; fixing them bought nothing. Rule IDs change between mxcli versions: group the actual report by rule ID and apply this to what it prints, not to this list.
+- **A cleared finding is not a verified fix.** After a security fix on a flagged flow (for example switching on entity access in it), run `mxcli test` or the journey that covers that flow before closing the module. The report drops the flag whether the fix is safe or has cut a role off from data it needs.
+- **A refused splice is not retried.** When mxcli says a change "cannot be spliced into the stored flow" (inside a loop body, or over a layout-bound activity), the same edit fails again: rebuild the whole flow (`bin/bug-lookup.sh "cannot be spliced"` for the workaround).
+- **Keep throwaway modules out of the comparison.** Compare only `bin/mxcli-reports.sh module <M>` results for the same modules before and after; never include a one-off loader or import module, whose hundreds of violations are not the app's.
 - architecture: a domain cycle needs a person's verdict (navigation cycles are not to be "fixed"); unused documents are candidates, not deletions.
 - security: findings the build will not fix before release go in the register; `project-bin/security-check.sh` stays (person-approved baselines, tamper checks): the report adds flow-trust and secret-constant findings and does not replace it.
 - tests: gaps are a work queue; do not chase 100%.

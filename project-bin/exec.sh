@@ -20,7 +20,8 @@
 #        ./bin/exec.sh --subjects <script.mdl>       (advisory: the elements it writes, one per line;
 #                                                     bin/affected-tests.sh reads it; writes nothing)
 #        ./bin/exec.sh --cr CR-07 <script.mdl>        (any mode: tag the run with its change request)
-#        Leading flags (--cr, --commit-first, then --patch) may come in any order.
+#        ./bin/exec.sh --urgent "checkout total wrong, customers blocked" <script.mdl>   (a write with no plan row or CR; logged to docs/URGENT.tsv)
+#        Leading flags (--cr, --urgent, --commit-first, then --patch) may come in any order.
 #
 # Exit codes (#443, #448). This block is the one definition; skills/iterative-build-loop.md
 # repeats the table for agents. Branch on the code, then read the BUILD-LOG row for the detail.
@@ -209,6 +210,7 @@ LINT_NEW=na
 # only for exits that reached no verdict. Exit 0 prints its own on the success path.
 result_line() {
   echo "MXTK-RESULT exec verdict=$1 applied=$2 verified=$3 lint_new=${LINT_NEW:-na} exit=$4"
+  [ -z "${URGENT_ID:-}" ] || echo "Urgent write $URGENT_ID logged; it owes a CR row by the module gate."
   [ "$4" = 0 ] || exec_time_summary
 }
 # The closing human line of the paths whose verdict needs RESTORED. Three cases, because two of
@@ -358,9 +360,9 @@ mxtk_subjects() {  # $1 = MDL script
 # was only honoured as the FIRST argument, though the usage line documents
 # `[--commit-first] [--cr CR-NN]`; in that order commit-first committed the model and the run
 # went on with "--cr" as its script path.
-CR_ID=""; COMMIT_FIRST="${MXTK_COMMIT_FIRST:-0}"; PATCH_MODE=0; ADVISORY=""
+CR_ID=""; URGENT_REASON=""; ROW_NOTE=""; ROW_URGENT=0; URGENT_ID=""; COMMIT_FIRST="${MXTK_COMMIT_FIRST:-0}"; PATCH_MODE=0; ADVISORY=""
 exec_usage() {  # stdout; --help / -h (#820)
-  echo "Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] <script.mdl>"
+  echo "Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] [--urgent \"<reason>\"] <script.mdl>"
   echo "       ./bin/exec.sh [--commit-first] [--cr CR-NN] --patch <script> [args...]"
   echo "       ./bin/exec.sh --change-class | --watch-compat | --subjects <script.mdl>   (advisory; writes nothing)"
   echo "Flags go BEFORE the script. Only --patch takes arguments after it (passed to the patch script)."
@@ -380,6 +382,11 @@ while [ $# -gt 0 ]; do
         exit 2
       fi
       shift 2 ;;
+    --urgent)
+      # Row identity for a write with no plan row and no CR (project-bin/_rows.sh): the reason is
+      # logged to docs/URGENT.tsv and owes a CR row by the module gate. Warn-only.
+      if [ $# -lt 2 ]; then echo "✗ --urgent takes a reason in quotes: --urgent \"checkout total wrong, customers blocked\"" >&2; exit 2; fi
+      URGENT_REASON="$2"; shift 2 ;;
     --commit-first) COMMIT_FIRST=1; shift ;;
     --patch) PATCH_MODE=1; shift; break ;;
     --change-class|--watch-compat|--subjects) ADVISORY="$1"; shift; break ;;
@@ -390,7 +397,7 @@ case "${1:-}" in
   --help|-h) exec_usage; exit 0 ;;
   --*)
     echo "✗ Unknown option or misplaced flag '$1' — nothing was committed, snapshotted or executed." >&2
-    echo "  Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] <script.mdl>" >&2
+    echo "  Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] [--urgent \"<reason>\"] <script.mdl>" >&2
     echo "         ./bin/exec.sh [--commit-first] [--cr CR-NN] --patch <script> [args...]" >&2
     exit 2 ;;
 esac
@@ -403,7 +410,7 @@ esac
 if [ "$PATCH_MODE" != "1" ] && [ $# -gt 1 ]; then
   for _a in "${@:2}"; do case "$_a" in --help|-h) exec_usage; echo "(usage only: the script was NOT run — exit 2)" >&2; exit 2 ;; esac; done
   echo "✗ unexpected argument after the script: '$2' — nothing was executed." >&2
-  echo "  Flags go before the script: ./bin/exec.sh [--commit-first] [--cr CR-NN] <script.mdl> (./bin/exec.sh --help)" >&2
+  echo "  Flags go before the script: ./bin/exec.sh [--commit-first] [--cr CR-NN] [--urgent \"<reason>\"] <script.mdl> (./bin/exec.sh --help)" >&2
   exit 2
 fi
 if [ "$ADVISORY" = "--change-class" ]; then
@@ -591,7 +598,7 @@ LOG_NAME="${SCRIPT##*/}"
 [ "$PATCH_MODE" = "1" ] && LOG_NAME="patch: $LOG_NAME"
 
 if [ -z "$SCRIPT" ]; then
-  echo "Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] <script.mdl>"
+  echo "Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] [--urgent \"<reason>\"] <script.mdl>"
   echo "       ./bin/exec.sh [--commit-first] [--cr CR-NN] --patch <script> [args...]"
   exit 2
 fi
@@ -849,7 +856,7 @@ HDR2
   # The page-shell tag (ui_shell_check, above) sits before the approval suffix and `steps:`, which
   # stays last: doctor.sh reads `steps: ` to the end of the cell.
   case "$1" in *applied*) [ "$CHANGE_UI" = 1 ] && [ "$PATCH_MODE" = 0 ] && [ "$_UI_SHELL_RAN" = 0 ] && { ui_shell_check || true; } ;; esac
-  _detail="$2${3:+ · guard=$3}${CHANGE_CLASS:+ · change: $CHANGE_CLASS}${CR_ID:+ · cr: $CR_ID}${POS_NOTE:+ · $POS_NOTE}${SCAN_NOTE:+ · $SCAN_NOTE}${ROWS_NOTE:+ · $ROWS_NOTE}${MKT_NOTE:+ · $MKT_NOTE}${RESTATE_NOTE:+ · $RESTATE_NOTE}${GATE_NOTE:+ · $GATE_NOTE}${MXB_LOG_NOTE:+ · $MXB_LOG_NOTE}${HV_NOTE:+ · $HV_NOTE}${SCOPE_NOTE:+ · $SCOPE_NOTE}${UI_NOTE:+ · $UI_NOTE}$_EXEC_APPROVAL_SUFFIX${STEP_TIMES:+ · steps: $STEP_TIMES}"
+  _detail="$2${3:+ · guard=$3}${CHANGE_CLASS:+ · change: $CHANGE_CLASS}${CR_ID:+ · cr: $CR_ID}${ROW_NOTE:+ · $ROW_NOTE}${POS_NOTE:+ · $POS_NOTE}${SCAN_NOTE:+ · $SCAN_NOTE}${ROWS_NOTE:+ · $ROWS_NOTE}${MKT_NOTE:+ · $MKT_NOTE}${RESTATE_NOTE:+ · $RESTATE_NOTE}${GATE_NOTE:+ · $GATE_NOTE}${MXB_LOG_NOTE:+ · $MXB_LOG_NOTE}${HV_NOTE:+ · $HV_NOTE}${SCOPE_NOTE:+ · $SCOPE_NOTE}${UI_NOTE:+ · $UI_NOTE}$_EXEC_APPROVAL_SUFFIX${STEP_TIMES:+ · steps: $STEP_TIMES}"
   if [ -n "${EPOCHSECONDS:-}" ]; then printf -v _when '%(%Y-%m-%dT%H:%M:%S%z)T' -1; else _when="$(date '+%Y-%m-%dT%H:%M:%S%z')"; fi
   printf '| %s | `%s` | %s | %s | %s |\n' \
     "$_when" "$LOG_NAME" \
@@ -1096,6 +1103,19 @@ if [ "$PATCH_MODE" != "1" ] && [ -x "$PROJECT_ROOT/bin/row-groups.sh" ]; then
     echo "⚠ $_rg_out"
     ROWS_NOTE="rows: no -- rows: header (not grouped)"
   fi
+fi
+
+# ── Row identity (plan-enforcement slice 1, WARN-ONLY) ───────────────────────
+# project-bin/_rows.sh: which plan row / CR / urgent reason this write belongs to. Never refuses:
+# an unresolvable write prints one WARN and its BUILD-LOG cell says `no-row`. Exempt = the modes the
+# plan rule spares (poc, a-la-carte); --patch is never checked. Skipped when _rows.sh is not
+# installed (a project that has not run sync-project.sh since this shipped).
+if [ -f "$_XD/_rows.sh" ]; then
+  . "$_XD/_rows.sh"
+  _rows_ex=0
+  case "${POS_ENTRY:-}" in a-la-carte|poc) _rows_ex=1 ;; esac
+  [ "${POS_BUILD:-full}" = poc ] && _rows_ex=1
+  mxtk_rows_resolve "$PROJECT_ROOT" "$SCRIPT" "$CR_ID" "$URGENT_REASON" "$PATCH_MODE" "$_rows_ex" || true
 fi
 
 # ── Concurrent-writer guard ──────────────────────────────────────────────────
@@ -2413,6 +2433,16 @@ if [ "$PATCH_MODE" = "1" ]; then
       esac
     fi
   fi
+fi
+
+# ── Urgent write log (plan-enforcement slice 1) ──────────────────────────────
+# Only now, past every refusal (lock, snapshot, check): a refused write gets no U-NN and a retry
+# gets one id, not two. project-bin/_rows.sh holds the writer.
+if [ "${ROW_URGENT:-0}" = 1 ] && type mxtk_urgent_log >/dev/null 2>&1; then
+  _rows_mode=attended; [ "${POS_AUTO:-0}" = 1 ] && _rows_mode=auto
+  mxtk_urgent_log "$PROJECT_ROOT" "${SCRIPT##*/}" "$URGENT_REASON" "$_rows_mode" \
+    || echo "⚠ could not write docs/URGENT.tsv; this urgent write is only in the BUILD-LOG" >&2
+  [ -n "$URGENT_ID" ] && ROW_NOTE="$ROW_NOTE ($URGENT_ID)"
 fi
 
 # ── Execute ──────────────────────────────────────────────────────────────────

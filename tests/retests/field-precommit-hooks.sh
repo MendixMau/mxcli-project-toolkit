@@ -4,7 +4,8 @@
 # The fixture (tests/wave2/test-model-stamp.sh T12) proves the wrapper's logic against a stub. This
 # proves the assumptions against the real thing, once per platform (macOS, Linux, Windows Git Bash):
 # that pre-commit's hook-impl takes the wrapper's arguments, that every pushed ref reaches the
-# toolkit, pre-commit stashes and restores unstaged model changes, and what one hook call costs.
+# toolkit, that pre-commit stashes and restores unstaged model changes, that a stash pre-commit
+# cannot put back (or a model changed meanwhile) is loud, and what one hook call costs.
 #
 #   tests/retests/field-precommit-hooks.sh                      # Part A: scratch repo, automatic
 #   tests/retests/field-precommit-hooks.sh --studio-pro <app>   # Part B: a real app, Studio Pro open
@@ -68,6 +69,7 @@ if [ "${1:-}" = --studio-pro ]; then
   echo "$out" | sed 's/^/    /'
   grep -q 'Stashing unstaged files' <<<"$out" && ok "pre-commit stashed the unstaged model" || bad "pre-commit did not stash the model"
   [ "$rc" = 0 ] && ok "the scratch-file commit passed" || bad "commit exit $rc"
+  grep -qiE 'permission denied|unable to unlink|being used by another process|error: ' <<<"$out" && bad "git/pre-commit reported a file error (a Studio Pro file lock?)" || ok "no file-lock or git error in the output"
   [ "$(mdiff)" = "$before" ] && ok "pre-commit restored the unstaged model byte-for-byte" || bad "model differs after pre-commit restored it"
 
   step "B4 Studio Pro keeps working on the same file"
@@ -107,7 +109,7 @@ awk '
   && ok "real validate-config accepts a partial managed block missing mxtk-pre-commit" \
   || bad "real validate-config rejects the partial managed block"
 ./bin/install-project-hooks.sh --check >/dev/null 2>&1 && ok "--check passes" || bad "--check fails"
-# A team hook that shows pre-push input and can mutate the model during pre-commit.
+# Team hooks: one shows pre-push input, one breaks pre-commit's restore, one mutates the model.
 cat > "$W/team.yaml" <<'YAML'
   - repo: local
     hooks:
@@ -119,6 +121,13 @@ cat > "$W/team.yaml" <<'YAML'
         always_run: true
         pass_filenames: false
         verbose: true
+      - id: field-break-restore
+        name: field run - corrupt the stash patch when FIELD_BREAK=1
+        entry: bash -c '[ -n "${FIELD_BREAK:-}" ] || exit 0; d="${PRE_COMMIT_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/pre-commit}"; p="$(ls -t "$d"/patch* | head -1)"; echo garbage > "$p"'
+        language: system
+        stages: [pre-commit]
+        always_run: true
+        pass_filenames: false
       - id: field-mutate-model
         name: field run - mutate the model during the hook when FIELD_MUTATE=1
         entry: bash -c '[ -z "${FIELD_MUTATE:-}" ] || printf field-mutated > app/App.mpr'
@@ -145,7 +154,16 @@ grep -q 'Stashing unstaged files' <<<"$out" && ok "pre-commit stashed the unstag
 [ "$rc" = 0 ] && [ "$(cat app/App.mpr)" = unstaged-edit ] \
   && ok "commit passed and pre-commit restored the model bytes" || bad "rc=$rc; model is '$(cat app/App.mpr)'"
 
-step "A4 a model changed during hook-impl is still detected and stops the commit"
+step "A4 a stash pre-commit cannot put back is loud and stops the commit"
+echo a4 >> README.md; git add README.md; head_before="$(git rev-parse HEAD)"
+out="$(FIELD_BREAK=1 git commit -qm a4 2>&1)"; rc=$?; echo "$out" | sed 's/^/    /'
+[ "$rc" != 0 ] && [ "$(git rev-parse HEAD)" = "$head_before" ] && grep -q '✗ commit stopped: your unstaged model changes' <<<"$out" \
+  && ok "✗ printed with the restore command, commit stopped" || bad "not caught (rc=$rc)"
+p="$(grep -o 'git apply "[^"]*"' <<<"$out" | head -1 | sed 's/^git apply "//; s/"$//')"
+echo "    (the patch was corrupted on purpose, so it cannot be applied here: $p)"
+printf 'unstaged-edit' > app/App.mpr; git reset -q; git checkout -q -- README.md
+
+step "A4b a model changed during hook-impl is still detected and stops the commit"
 git checkout -q -- app/App.mpr
 echo a4 >> README.md; git add README.md; head_before="$(git rev-parse HEAD)"
 out="$(FIELD_MUTATE=1 git commit -qm a4 2>&1)"; rc=$?; echo "$out" | sed 's/^/    /'

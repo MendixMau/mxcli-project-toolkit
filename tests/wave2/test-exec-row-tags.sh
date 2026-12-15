@@ -75,6 +75,9 @@ SNAP
     printf '| CR-02 | 2026-12-01 | typed | add a VAT field | impl | S | brief | assumed | |\n'
     printf '| CR-03 | 2026-12-01 | relayed | new report | requirement | M | BRD | open | |\n'
     printf '| CR-04 | 2026-12-01 | typed | rename a label | visual | S | wireframe | applied | abc123 |\n'
+    printf '| CR-05 | 2026-12-01 | typed | move a button | visual | S | wireframe | proven - journey J-1 | abc124 |\n'
+    printf '| CR-06 | 2026-12-01 | typed | fix a typo | visual | S | wireframe | accepted - owner 2026-12-02 | abc125 |\n'
+    printf '| CR-07 | 2026-12-01 | typed | new badge | visual | S | wireframe | refined | |\n'
   } > "$P/PROJECT.md"
   ( cd "$P" && git init -q . 2>/dev/null; printf '.mpr-snapshots/\ndocs/\n.claude/\n' > .gitignore
     git config user.name Fixture-User; git config user.email t@t
@@ -178,6 +181,36 @@ has "no-row" && bad "no tag without _rows.sh" "$ROW" || ok "no tag, no WARN with
 
 echo "== --urgent with no value is a usage error (new flag only)"
 run "$P" --urgent; [ "$RC" -eq 2 ] && ok "--urgent alone: exit 2" || bad "--urgent alone: exit $RC"
+
+echo "== later lifecycle states are buildable; refined is not"
+N=$((N+1)); P="$WORK/p$N"; mkproj "$P" single "$EM"
+for c in CR-05 CR-06; do
+  run "$P" --cr $c mdlsource/plain.mdl; rc0 "--cr $c"
+  warn "--cr $c " && bad "$c: no WARN expected" "$(grep -- "--cr $c" "$WORK/out")" || ok "$c: no WARN"
+  has " · cr: $c" && ! has "no-row" && ok "$c: accepted as a row" || bad "$c tag" "$ROW"
+done
+run "$P" --cr CR-07 mdlsource/plain.mdl; rc0 "--cr CR-07 refined"
+warn "status 'refined'" && has "no-row" && ok "refined still warns" || bad "refined" "$ROW"
+
+echo "== urgent reason: ' · ' and 'steps: ' are neutralised, the reason is kept"
+rm -f "$P/docs/URGENT.tsv"
+run "$P" --urgent "total wrong · customers blocked now" mdlsource/plain.mdl; rc0 "urgent with middle dot"
+has "urgent: total wrong - customers blocked now (U-01)" && ok "' · ' replaced, reason kept" || bad "middle dot" "$ROW"
+run "$P" --urgent "page steps: broken for all users" mdlsource/plain.mdl; rc0 "urgent with steps:"
+has "urgent: page steps - broken for all users (U-02)" && ok "'steps: ' replaced, reason kept" || bad "steps:" "$ROW"
+case "$ROW" in *"steps: "*"steps: "*) bad "doctor would read the reason as steps" "$ROW" ;; *) ok "only the real steps: segment remains" ;; esac
+
+echo "== urgent write refused by the exec lock: no U-NN, no URGENT.tsv line"
+N=$((N+1)); P="$WORK/p$N"; mkproj "$P" single "$EM"
+bash -c 'sleep 60; :' exec.sh & HP=$!
+mkdir -p "$P/.mpr-snapshots"; printf '%s %s held.mdl\n' "$HP" "$(date +%s)" > "$P/.mpr-snapshots/.exec.lock"
+run "$P" --urgent "locked out but urgent anyway now" mdlsource/plain.mdl
+[ "$RC" -ne 0 ] && grep -q 'exec lock' "$WORK/out" && ok "setup: refused by the lock (rc $RC)" || bad "setup: not refused by the lock" "$(tail -5 "$WORK/out")"
+[ ! -f "$P/docs/URGENT.tsv" ] || [ "$(grep -c '^U-' "$P/docs/URGENT.tsv")" = 0 ] && ok "refused urgent write: no URGENT.tsv line" || bad "refused write logged" "$(cat "$P/docs/URGENT.tsv")"
+grep -q 'Urgent write U-' "$WORK/out" && bad "refused write printed an id" || ok "refused write: no U-NN line"
+kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null; rm -f "$P/.mpr-snapshots/.exec.lock"
+run "$P" --urgent "locked out but urgent anyway now" mdlsource/plain.mdl; rc0 "retry after the refusal"
+has "(U-01)" && ok "retry gets U-01 (one id, not two)" || bad "retry id" "$ROW"
 
 echo "== golden: the BUILD-LOG rows exec.sh wrote for a fictional project (fixtures/exec-row-tags/BUILD-LOG.golden.md)"
 # The golden file is a verbatim capture of this very sequence run through exec.sh on a scratch

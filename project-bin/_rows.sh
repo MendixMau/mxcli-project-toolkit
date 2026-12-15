@@ -118,7 +118,9 @@ mxtk_rows_resolve() {
   if [ -n "$urgent" ]; then
     read -ra _words <<< "$urgent"
     if [ "${#_words[@]}" -ge 5 ]; then
-      ROW_URGENT=1; ROW_NOTE="urgent: ${urgent//[|$'\n'$'\r'$'\t']/ }"; return 0
+      ROW_URGENT=1; urgent="${urgent//[|$'\n'$'\r'$'\t']/ }"
+      urgent="${urgent// · / - }"; urgent="${urgent//steps: /steps - }"   # doctor reads ' · ' and 'steps: ' in the cell
+      ROW_NOTE="urgent: $urgent"; return 0
     fi
     echo "⚠ --urgent needs a reason of 5+ words (got ${#_words[@]}); read as no row. Say what is broken and who is blocked." >&2
   fi
@@ -128,8 +130,8 @@ mxtk_rows_resolve() {
       echo "⚠ --cr $cr is not in PROJECT.md '## Change log' — log the ask first (skills/change-intake.md). Not a row." >&2
     else
       case "$_CR_STATUS" in
-        agreed|applied|assumed) return 0 ;;
-        *) echo "⚠ --cr $cr has status '${_CR_STATUS:-?}', not agreed / applied / assumed — nobody has OKed building it. Not a row." >&2 ;;
+        agreed|applied|assumed|proven|accepted) return 0 ;;
+        *) echo "⚠ --cr $cr has status '${_CR_STATUS:-?}', not agreed / applied / assumed / proven / accepted — nobody has OKed building it. Not a row." >&2 ;;
       esac
     fi
   fi

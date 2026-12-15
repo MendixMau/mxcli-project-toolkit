@@ -1116,12 +1116,6 @@ if [ -f "$_XD/_rows.sh" ]; then
   case "${POS_ENTRY:-}" in a-la-carte|poc) _rows_ex=1 ;; esac
   [ "${POS_BUILD:-full}" = poc ] && _rows_ex=1
   mxtk_rows_resolve "$PROJECT_ROOT" "$SCRIPT" "$CR_ID" "$URGENT_REASON" "$PATCH_MODE" "$_rows_ex" || true
-  if [ "${ROW_URGENT:-0}" = 1 ]; then
-    _rows_mode=attended; [ "${POS_AUTO:-0}" = 1 ] && _rows_mode=auto
-    mxtk_urgent_log "$PROJECT_ROOT" "${SCRIPT##*/}" "$URGENT_REASON" "$_rows_mode" \
-      || echo "⚠ could not write docs/URGENT.tsv; this urgent write is only in the BUILD-LOG" >&2
-    [ -n "$URGENT_ID" ] && ROW_NOTE="$ROW_NOTE ($URGENT_ID)"
-  fi
 fi
 
 # ── Concurrent-writer guard ──────────────────────────────────────────────────
@@ -2439,6 +2433,16 @@ if [ "$PATCH_MODE" = "1" ]; then
       esac
     fi
   fi
+fi
+
+# ── Urgent write log (plan-enforcement slice 1) ──────────────────────────────
+# Only now, past every refusal (lock, snapshot, check): a refused write gets no U-NN and a retry
+# gets one id, not two. project-bin/_rows.sh holds the writer.
+if [ "${ROW_URGENT:-0}" = 1 ] && type mxtk_urgent_log >/dev/null 2>&1; then
+  _rows_mode=attended; [ "${POS_AUTO:-0}" = 1 ] && _rows_mode=auto
+  mxtk_urgent_log "$PROJECT_ROOT" "${SCRIPT##*/}" "$URGENT_REASON" "$_rows_mode" \
+    || echo "⚠ could not write docs/URGENT.tsv; this urgent write is only in the BUILD-LOG" >&2
+  [ -n "$URGENT_ID" ] && ROW_NOTE="$ROW_NOTE ($URGENT_ID)"
 fi
 
 # ── Execute ──────────────────────────────────────────────────────────────────

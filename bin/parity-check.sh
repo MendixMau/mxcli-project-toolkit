@@ -58,15 +58,23 @@ require_py
 
 TMPD="$(mktemp -d "${TMPDIR:-/tmp}/parity.XXXXXX")" || exit 2
 trap 'rm -rf "$TMPD"' EXIT
-list() {   # tracked files, relative, one per line; a walk when not a git checkout
-  if git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1; then git -C "$1" ls-files
+list() {   # tracked files, relative, one per line; a walk when the dir is not a checkout's TOP level
+  # (a plain folder inside some other repo would list 0 tracked files and PASS — review of #963);
+  # core.quotePath=false so a non-ASCII path reads the same as in the walk
+  if [ -z "$(git -C "$1" rev-parse --show-prefix 2>/dev/null || echo x)" ]; then git -C "$1" -c core.quotePath=false ls-files
   else (cd "$1" && find . -type f ! -path './.git/*' | sed 's|^\./||'); fi | LC_ALL=C sort -u
 }
 list "$UP" > "$TMPD/up.txt"; list "$FK" > "$TMPD/fk.txt"
+[ -s "$TMPD/up.txt" ] || { echo "parity-check: FAULT — no files listed under $UP; cannot compare, which is not a pass" >&2; exit 2; }
+# MANREL from the POSIX path, before native_path: on Git Bash MAN becomes C:/… while FK stays /c/… (review of #963)
+MANREL="${MAN#"$FK"/}"
 
 UPL="$(native_path "$TMPD/up.txt")" FKL="$(native_path "$TMPD/fk.txt")" MAN="$(native_path "$MAN")" \
-MANREL="${MAN#"$FK"/}" SEED="$SEED" "$PY" - <<'PY'
+MANREL="$MANREL" SEED="$SEED" "$PY" - <<'PY'
 import os, re, sys
+def _fault(t, v, tb):   # a traceback (a non-UTF-8 manifest, say) is "could not run", never a FAIL
+    sys.stderr.write("parity-check: FAULT — %s: %s\n" % (t.__name__, v)); sys.exit(2)
+sys.excepthook = _fault
 up = set(l.rstrip("\r\n") for l in open(os.environ["UPL"], encoding="utf-8") if l.strip())
 fk = set(l.rstrip("\r\n") for l in open(os.environ["FKL"], encoding="utf-8") if l.strip())
 manrel = os.environ["MANREL"]
@@ -74,7 +82,7 @@ fk.discard(manrel)   # the manifest itself is the fork's declaration, not a stru
 missing_all = sorted(up - fk); extra_all = sorted(fk - up)
 
 def rx(glob):
-    g = glob[:-3] + "/**" if glob.endswith("/**") else glob
+    g = glob
     out, i = "", 0
     while i < len(g):
         if g.startswith("/**", i) and i + 3 == len(g): out += "(/.*)?"; i += 3; continue
@@ -87,23 +95,26 @@ def rx(glob):
 
 if os.environ["SEED"] == "1":
     # collapse to the top-most folder whose every upstream file is missing in the fork (and vice versa)
-    def collapse(paths, universe):
+    def collapse(paths, universe, other):
         rows, done = [], set()
         for p in paths:
             if p in done: continue
             parts = p.split("/"); best = None
             for k in range(1, len(parts)):
                 d = "/".join(parts[:k]) + "/"
-                if all(q in paths_set for q in universe if q.startswith(d)): best = d; break
+                # the whole folder only when every file on THIS side is in the set and the OTHER side has
+                # nothing there — a folder both sides partly have would seed `d/**` as cut AND fork-only
+                if all(q in paths_set for q in universe if q.startswith(d)) and not any(q.startswith(d) for q in other):
+                    best = d; break
             if best:
                 rows.append(best + "**"); done.update(q for q in paths if q.startswith(best))
             else:
                 rows.append(p); done.add(p)
         return sorted(set(rows))
     paths_set = set(missing_all)
-    cut = collapse(missing_all, up)
+    cut = collapse(missing_all, up, fk)
     paths_set = set(extra_all)
-    only = collapse(extra_all, fk)
+    only = collapse(extra_all, fk, up)
     print("# PARITY.tsv — every structural difference between this fork and upstream (bin/parity-check.sh)")
     print("# <path or glob>\t<cut|pending|fork-only>\t<reason>   — replace UNREVIEWED with the real reason; a file not ported YET is `pending`")
     for r in cut: print("%s\tcut\tUNREVIEWED" % r)

@@ -32,7 +32,7 @@ man "$(printf 'skills/mendixcli-*.md\tfork-only\tMendix CLI route\nham/**\tfork-
 printf 'z\n' > "$F/bin/new.sh"
 OUT="$("$PC" "$U" "$F")"; RC=$?
 [ "$RC" -eq 1 ] && ok "exit 1" || bad "exit $RC"
-case "$OUT" in *"FAIL MISSING      bug-logs/b.md"*"FAIL MISSING      bug-logs/old/c.md"*) ok "undeclared cut named (both files, ** crosses folders when declared)" ;; *) bad "$OUT" ;; esac
+case "$OUT" in *"FAIL MISSING      bug-logs/b.md"*"FAIL MISSING      bug-logs/old/c.md"*) ok "undeclared cut named (both files under bug-logs/)" ;; *) bad "$OUT" ;; esac
 case "$OUT" in *"FAIL EXTRA        bin/new.sh"*) ok "undeclared fork-only file named" ;; *) bad "$OUT" ;; esac
 rm "$F/bin/new.sh"
 
@@ -58,6 +58,20 @@ echo "== T6: --seed declares every current difference, and a seeded manifest pas
 grep -q $'^bug-logs/\\*\\*\tcut\tUNREVIEWED$' "$WORK/seed.tsv" && ok "whole missing folder collapsed to one row" || bad "$(cat "$WORK/seed.tsv")"
 cp "$WORK/seed.tsv" "$F/PARITY.tsv"; OUT="$("$PC" "$U" "$F")"
 case "$OUT" in *"PASS — 0 undeclared"*) ok "seeded manifest passes" ;; *) bad "$OUT" ;; esac
+
+echo "== T7 (review of #963): seed on a folder both sides partly have; a folder nested in another repo; git mode =="
+U2="$WORK/u2"; F2="$WORK/f2"; mkdir -p "$U2/docs" "$F2/docs"; printf 'x\n' > "$U2/docs/u.md"; printf 'x\n' > "$U2/keep.md"
+printf 'y\n' > "$F2/docs/ham.md"; printf 'y\n' > "$F2/keep.md"
+"$PC" "$U2" "$F2" --seed > "$F2/PARITY.tsv"
+grep -q $'^docs/\\*\\*' "$F2/PARITY.tsv" && bad "seed collapsed a folder the other side has" || ok "seed lists files, not docs/**, when both sides have docs/"
+OUT="$("$PC" "$U2" "$F2")"; case "$OUT" in *"PASS — 0 undeclared"*) ok "that seed passes its own check" ;; *) bad "$OUT" ;; esac
+N="$WORK/outer"; mkdir -p "$N"; git -C "$N" init -q; printf 'o\n' > "$N/o.txt"; git -C "$N" add o.txt; git -C "$N" -c user.email=t@t -c user.name=t commit -qm o
+cp -r "$U2" "$N/up"; cp -r "$F2" "$N/fk"
+OUT="$("$PC" "$N/up" "$N/fk")"; RC=$?
+case "$OUT" in *"PASS — 0 undeclared"*) ok "folders inside another repo are walked (not 0 tracked files)" ;; *) bad "rc $RC: $OUT" ;; esac
+G="$WORK/g"; cp -r "$U2" "$G"; git -C "$G" init -q; git -C "$G" add .; git -C "$G" -c user.email=t@t -c user.name=t commit -qm g; printf 'untracked\n' > "$G/scratch.md"
+OUT="$("$PC" "$G" "$F2")"; case "$OUT" in *"upstream 2 files"*) ok "git mode lists tracked files only (untracked scratch ignored)" ;; *) bad "$OUT" ;; esac
+E="$WORK/e"; mkdir -p "$E"; "$PC" "$E" "$F2" >/dev/null 2>&1; [ $? -eq 2 ] && ok "empty upstream list → exit 2" || bad "empty upstream accepted"
 
 echo ""
 echo "test-parity-check: $PASS passed, $FAIL failed"

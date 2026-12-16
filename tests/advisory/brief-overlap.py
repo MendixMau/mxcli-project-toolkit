@@ -13,7 +13,9 @@ WHAT IT READS (each found the way the gate finds it):
               gate-check.sh stage4_briefs_missing accepts; heading regex kept equal to it).
   references  the rest of build-plan.md (brief sections cut out), design/interaction-model.md,
               architecture/blueprint.md, architecture/modules/<M>/definition.md (every module),
-              journeys/*.journey.json (steps' names and text), BRDs under knowledge-base/brd.
+              journeys/*.journey.json (steps' names and text; journeys/ only — a configured
+              JOURNEY_DIR elsewhere is not read, so restated text is undercounted there), and
+              BRDs (*.brd.json) in the three knowledge-base paths of bin/lib/discover-brds.sh.
               Each also probed under analysis/*/ (the two-tree layout).
 
 WHAT IT COUNTS, per brief section (a markdown heading below the brief's own):
@@ -95,7 +97,7 @@ def sections(text):
         h = HEAD.match(line)
         if h and not BRIEF_HEAD.match(line): out.append([h.group(2).strip(), ""]); continue
         out[-1][1] += line + "\n"
-    return [(h, b) for h, b in out if words(b)]
+    return [(h, b) for h, b in out if any(words(p) for p in paragraphs(b))]
 
 
 def journey_text(p):
@@ -135,7 +137,12 @@ def main():
         if t: refs[os.path.relpath(os.path.join(b, "design", "interaction-model.md"), root)] = t
         for f in sorted(glob.glob(os.path.join(b, "journeys", "*.journey.json"))):
             refs[os.path.relpath(f, root)] = journey_text(f)
-        for f in sorted(glob.glob(os.path.join(b, "knowledge-base", "brd", "*.json"))):
+
+    # BRDs: the three knowledge-base paths of bin/lib/discover-brds.sh discover_kbs, *.brd.json
+    # only — the same files every bin/ reader sees (review of #961).
+    for kb in sorted(glob.glob(os.path.join(root, "analysis", "*", "knowledge-base"))) + \
+              [os.path.join(root, "analysis", "knowledge-base"), os.path.join(root, "knowledge-base")]:
+        for f in sorted(glob.glob(os.path.join(kb, "brd", "*.brd.json"))):
             refs[os.path.relpath(f, root)] = read(f)
 
     if not briefs:

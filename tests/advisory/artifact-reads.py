@@ -20,16 +20,23 @@ NOT AVAILABLE rather than 0.
 
 WHAT IS A READ. An assistant `tool_use` block that names a matching path:
   Read        input.file_path matches                         → kind "read"
-  Grep/Glob   input.path or input.glob/pattern matches        → kind "search"
+  Grep/Glob   input.path or input.glob matches                → kind "search"
+              input.pattern matches (searching FOR the name)  → kind "name-search", not a read
   Bash        input.command contains a match AND a reading verb
-              (cat, sed -n, head, tail, less, grep, awk, jq, python…open)  → kind "shell"
+              (cat, sed -n, head, tail, less, grep, awk, jq, python…open)  → kind "shell";
+              a grep/rg whose match sits inside quotes (the search term)  → "name-search";
+              a heredoc body fed to cat > / tee (text being written)     → "mention";
+              a heredoc body fed to an interpreter is judged as a script.
+              Backslash paths (Windows transcripts) are normalised to / first.
+              Every distinct match in a call counts (A/definition.md and B/definition.md are two).
 Writes (Write, Edit, `>` into the file, and a shell command that also edits in place: sed -i, tee,
 Python open(…,'w')) are counted apart as "write" and never as reads — a heuristic that leans
 towards "write", the safe side for "is it ever read".
 Each tool_use id is counted once (the harness repeats records per streamed block).
 
 CUT-OFF. --after-stage N starts counting at the FIRST tool_result anywhere in the input whose text
-has a line `Stage N … PASS` (the gate-check.sh stage line); --after takes an ISO time instead.
+has a gate-check.sh stage line with status PASS (`Stage N (title): PASS` or `Stage N: PASS`). The
+cut-off is one timestamp over ALL inputs: measure one project per run; --after takes an ISO time instead.
 Without either, everything is counted and the header says so. If --after-stage finds no such
 line it says so and counts nothing as "after" — an absent cut-off is never silently "the start".
 
@@ -47,6 +54,66 @@ SHELL_WRITE = re.compile(r"\bsed\s+-i|\btee\b|open\([^)]*,\s*['\"][wa]['\"]")
 READ_VERB = re.compile(r"(^|[\s;|&(])(cat|sed|head|tail|less|more|grep|rg|awk|jq|bat|wc|python3?|node)\b")
 
 
+HEREDOC = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
+INTERP = re.compile(r"(^|[\s;|&(])(python3?|node|bash|sh|ruby|perl)\b[^\n<]*<<")
+SEARCHER = re.compile(r"(^|[\s;|&(])(grep|rg|egrep|fgrep)\b")
+
+
+def split_heredocs(cmd):
+    """(head, [(feeder_line, body)]) — the command with heredoc bodies cut out, and each body
+    with the line that feeds it. A body fed to `cat > f` / `tee` is text being WRITTEN (a PR body
+    naming the artifact is not a read of it, review of #961); a body fed to an interpreter is a
+    script and is judged as one."""
+    lines = cmd.split("\n"); head, bodies, i = [], [], 0
+    while i < len(lines):
+        line = lines[i]; head.append(line); m = HEREDOC.search(line); i += 1
+        if not m: continue
+        body = []
+        while i < len(lines) and lines[i].strip() != m.group(1):
+            body.append(lines[i]); i += 1
+        i += 1   # the delimiter line
+        bodies.append((line, "\n".join(body)))
+    return "\n".join(head), bodies
+
+
+def in_quotes(text, start):
+    """Is position start inside a '…' or "…" span of text (same line)?"""
+    line_start = text.rfind("\n", 0, start) + 1
+    seg = text[line_start:start]
+    return seg.count("'") % 2 == 1 or seg.count('"') % 2 == 1
+
+
+def classify(name, inp, pats):
+    """[(kind, matched name)] for one tool call — every distinct match, not only the first."""
+    out = []
+    def hits(hay, kind):
+        hay = hay.replace("\\", "/")   # Windows transcripts record C:\\…\\definition.md (review of #961)
+        for p in pats:
+            for m in sorted({m.group(0): m for m in p.finditer(hay)}.values(), key=lambda m: m.start()):
+                out.append((kind(hay, m) if callable(kind) else kind, m.group(0)))
+    if name == "Read": hits(str(inp.get("file_path", "")), "read")
+    elif name in ("Grep", "Glob"):
+        hits(" ".join(str(inp.get(k, "")) for k in ("path", "glob")), "search")
+        hits(str(inp.get("pattern", "")), "name-search")   # searching FOR the name reads nothing
+    elif name in ("Write", "Edit", "MultiEdit", "NotebookEdit"): hits(str(inp.get("file_path", "")), "write")
+    elif name == "Bash":
+        head, bodies = split_heredocs(str(inp.get("command", "")))
+        def shell_kind(hay, m):
+            if re.search(r">\s*\S*" + re.escape(m.group(0)), hay) or SHELL_WRITE.search(hay): return "write"
+            if SEARCHER.search(hay) and in_quotes(hay, m.start()): return "name-search"
+            return "shell" if READ_VERB.search(hay) else "shell-other"
+        hits(head, shell_kind)
+        for feeder, body in bodies:
+            if INTERP.search(feeder):
+                hits(body, lambda hay, m: "write" if SHELL_WRITE.search(hay) else "shell")
+            else:
+                hits(body, "mention")   # text written into another file (cat > f <<EOF, tee)
+    seen, uniq = set(), []
+    for k, n in out:
+        if (k, n) not in seen: seen.add((k, n)); uniq.append((k, n))
+    return uniq
+
+
 def files_of(args):
     out = []
     for a in args:
@@ -56,7 +123,7 @@ def files_of(args):
 
 
 def role_of(path):
-    if os.sep + "subagents" + os.sep not in path: return "lead"
+    if "/subagents/" not in path.replace("\\", "/"): return "lead"
     meta = re.sub(r"\.jsonl$", ".meta.json", path)
     try:
         with open(meta, encoding="utf-8") as f: return json.load(f).get("agentType") or "subagent"
@@ -94,7 +161,9 @@ def main():
     cut, cut_src = None, "none (every record counted)"
     if a.after: cut, cut_src = a.after, "--after %s" % a.after
     elif a.after_stage:
-        stage_pass = re.compile(r"^\s*Stage %s\b.*\bPASS\b" % re.escape(a.after_stage), re.M)
+        # gate-check.sh prints "Stage N (title): STATUS — note" and "Stage N: STATUS — note"; only
+        # a STATUS of PASS counts — a FAIL whose note mentions PASS does not (review of #961).
+        stage_pass = re.compile(r"^\s*Stage %s(\s*\([^)]*\))?:\s*PASS\b" % re.escape(a.after_stage), re.M)
         hits = []
         for f in fs:
             for r in records(f):
@@ -114,24 +183,12 @@ def main():
                 if not isinstance(c, dict) or c.get("type") != "tool_use": continue
                 if c.get("id") in seen: continue
                 seen.add(c.get("id"))
-                name, inp = c.get("name"), c.get("input") or {}
-                if name == "Read": hay, kind = str(inp.get("file_path", "")), "read"
-                elif name in ("Grep", "Glob"): hay, kind = " ".join(str(inp.get(k, "")) for k in ("path", "glob", "pattern")), "search"
-                elif name in ("Write", "Edit", "MultiEdit", "NotebookEdit"): hay, kind = str(inp.get("file_path", "")), "write"
-                elif name == "Bash":
-                    hay = str(inp.get("command", ""))
-                    kind = "shell" if READ_VERB.search(hay) else "shell-other"
-                else: continue
-                for p in pats:
-                    for m in p.finditer(hay):
-                        k = kind
-                        if kind.startswith("shell") and (re.search(r">\s*\S*" + re.escape(m.group(0)), hay)
-                                                         or SHELL_WRITE.search(hay)): k = "write"
-                        target = before if (cut and ts < cut and k != "write") else counts
-                        target[(role, k, m.group(0))] += 1
-                        break
+                for k, fn in classify(c.get("name"), c.get("input") or {}, pats):
+                    target = before if (cut and ts < cut and k != "write") else counts
+                    target[(role, k, fn)] += 1
 
     if a.tsv:
+        sys.stderr.write("artifact-reads: cut-off: %s\n" % cut_src)   # never silent, even in TSV (review of #961)
         print("role\tkind\tfile\tcount")
         for (role, k, fn), n in sorted(counts.items()): print("%s\t%s\t%s\t%d" % (role, k, fn, n))
         return 0
@@ -141,8 +198,8 @@ def main():
     if not by: print("  no matching tool call after the cut-off")
     for role in sorted(by):
         c = by[role]
-        print("  %-16s read %d · search %d · shell read %d · write %d · other shell %d — %d distinct file(s)"
-              % (role, c["read"], c["search"], c["shell"], c["write"], c["shell-other"], len(files[role])))
+        print("  %-16s read %d · search %d · shell read %d · write %d · other shell %d · name-search %d · mention %d — %d distinct file(s)"
+              % (role, c["read"], c["search"], c["shell"], c["write"], c["shell-other"], c["name-search"], c["mention"], len(files[role])))
     if before: print("  (before the cut-off, not counted above: %d read-kind call(s))" % sum(before.values()))
     return 0
 

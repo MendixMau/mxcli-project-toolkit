@@ -13,14 +13,19 @@ The records are whole lines, selected by `jq` and never edited. The only change 
 (`<session>.jsonl` → `s-1.jsonl`, `agent-<id>` → `agent-r1`). No text or user records were kept, so
 no prompt content is included.
 
-Expected output, asserted by hand when the capture was taken:
+Expected output (re-asserted after the #961 review; each record was classified by hand):
 
     python3 tests/advisory/artifact-reads.py tests/advisory/fixtures/artifact-reads \
         --pattern 'artifact-manifest\.tsv' --tsv
-    role             kind   file                   count
-    general-purpose  shell  artifact-manifest.tsv  1
-    lead             shell  artifact-manifest.tsv  4
-    lead             write  artifact-manifest.tsv  3     (Python heredoc patchers: open(p,'w'))
+    role             kind         file                   count
+    general-purpose  shell        artifact-manifest.tsv  1
+    lead             mention      artifact-manifest.tsv  1   (05:32:09: cat > pr950.md <<EOF, a PR body naming the file)
+    lead             name-search  artifact-manifest.tsv  2   (grep -rln 'artifact-manifest.tsv' …, the search term)
+    lead             shell        artifact-manifest.tsv  4
+    lead             write        artifact-manifest.tsv  2   (Python heredoc patchers: open(p,'w'))
 
-With `--after-stage 3` the output reads "NO 'Stage 3 … PASS' line found". The capture holds no
-gate output, and an absent cut-off is never treated as the start.
+The first version counted the 05:32:09 PR body as a read and the grep search terms as reads. The
+review of #961 caught both.
+
+With `--after-stage 3`, the output (on stderr in TSV mode) says "NO 'Stage 3 … PASS' line found",
+because the capture holds no gate output. An absent cut-off is never treated as the start.

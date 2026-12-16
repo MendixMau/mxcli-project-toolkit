@@ -27,3 +27,9 @@ Two modules below. Row kinds: BRIEF / BUILD / PROVE / RUN / HARNESS.
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
 | 11 | BUILD | `07-monthly-stat.mdl` | MonthlyStat entity | 10 | `learned-mdl-preflight.md` | not built |
+
+## Phase 4 — Loans archive
+
+| # | Kind | Step | Produces / Proves | Depends on | Skills | State |
+|---|---|---|---|---|---|---|
+| 12 | BUILD | `08-archive.mdl` | ArchivedLoan entity | 11 | `learned-mdl-preflight.md` | not built |

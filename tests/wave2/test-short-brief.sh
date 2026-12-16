@@ -69,6 +69,14 @@ has "$O4" "## Rows to build" && ok "still prints rest" || bad "output lost on WA
 sed -i.bak 's/^### Open business questions.*/### Questions/' "$B"
 bash "$SB" "$WORK/p" Lending 2>"$WORK/err5" | grep -q "UNKNOWN" && grep -q "Open business questions" "$WORK/err5" && ok "missing open-question section: UNKNOWN + WARN" || bad "open-question rename silent"
 
+# prefix-sharing names: module Loan must not claim the "Loans archive" phase (whole-word match)
+mkdir -p "$WORK/p/architecture/modules/Loan"; cp "$B" "$WORK/p/architecture/modules/Loan/"
+bash "$SB" "$WORK/p" Loan >/dev/null 2>"$WORK/err6"; rc=$?
+[ "$rc" = 2 ] && ok "module Loan does not claim the 'Loans archive' phase" || bad "substring ownership: rc=$rc"
+mkdir -p "$WORK/p/architecture/modules/Loans"; cp "$B" "$WORK/p/architecture/modules/Loans/"
+L="$(bash "$SB" "$WORK/p" Loans 2>/dev/null)"
+[ "$(rows "$L")" = 1 ] && has "$L" "08-archive" && ok "module Loans owns its phase" || bad "Loans: $L"
+
 # ---- 4. exit 2 ------------------------------------------------------------------------------------
 E="$(bash "$SB" "$FX" Notifications 2>&1 >/dev/null)"; rc=$?
 [ "$rc" = 2 ] && has "$E" "module-brief.md" && ok "rows but no brief: exit 2 naming the brief" || bad "no-brief: rc=$rc $E"

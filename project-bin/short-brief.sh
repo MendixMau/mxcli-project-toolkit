@@ -13,6 +13,8 @@
 # STATUS. Not yet shown better than the full brief: the A/B that decides whether this replaces
 # the full brief as dispatch input is being redone (issue #971). Until then it is an option.
 #
+# No field run yet.
+#
 # PRODUCER FOR EVERY CONSUMER. Reads the plan (Stage 4, brd-to-build-plan.md) and the brief
 # (module-brief.md). Read-only; never blocks anything — the full brief and plan stay the gate
 # artifacts. Prints the brief to stdout and a word count to stderr.
@@ -36,8 +38,17 @@ BRIEF="$P/architecture/modules/$M/module-brief.md"
 # proven/passed/applied) are listed.
 ROWS="$(awk -F'|' -v m="$M" -v all="${SHORT_BRIEF_ALL:-0}" '
   function trim(s){ gsub(/[`*\r]/,"",s); gsub(/^[ \t]+|[ \t]+$/,"",s); return s }
+  function hasword(s, w,   i, r, b, a) {  # whole-word: neighbours are not [A-Za-z0-9_]
+    r = s
+    while ((i = index(r, w)) > 0) {
+      b = (i > 1) ? substr(r, i-1, 1) : " "; a = substr(r, i+length(w), 1)
+      if (b !~ /[A-Za-z0-9_]/ && a !~ /[A-Za-z0-9_]/) return 1
+      r = substr(r, i+1)
+    }
+    return 0
+  }
   /^\*\*Module:\*\*/ { t=$0; gsub(/[`*]/,"",t); sub(/^Module:[ ]*/,"",t); split(t,w," "); if (w[1]==m) single=1 }
-  /^#+[ \t]+(Phase|Slice)[ \t]/ { np++; head[np]=$0; if (index($0,m)) own[np]=1; next }
+  /^#+[ \t]+(Phase|Slice)[ \t]/ { np++; head[np]=$0; if (hasword($0,m)) own[np]=1; next }
   /^\|/ && np>0 {
     if (NF<9) next
     n=trim($2); k=trim($3)

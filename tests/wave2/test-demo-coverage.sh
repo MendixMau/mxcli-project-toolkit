@@ -2,14 +2,15 @@
 # Fixture for #954: tests/e2e/demo-coverage.js (toolkit: project-tests/e2e/demo-coverage.js) and its Stage 6
 # MANUAL line in bin/gate-check.sh.
 #
-#   tests/wave2/test-demo-coverage.sh project-tests/e2e/demo-coverage.js
+#   tests/wave2/test-demo-coverage.sh [project-tests/e2e/demo-coverage.js]   (defaults to the toolkit copy)
 #
 # Golden input is CAPTURED (fixtures/demo-coverage/CAPTURE.md): the raw counts and reports of two HAM-fork field
 # runs (invented demo apps) and the page HTML of six of those pages. D1-D4 re-render the captured counts (no
 # browser); D5 counts the captured HTML in Chromium when Playwright resolves, else SKIP; G1-G4 read the gate line.
 # Positive control: on master the script and the gate line do not exist.
 set -uo pipefail
-DC="${1:?usage: test-demo-coverage.sh /path/to/project-tests/e2e/demo-coverage.js}"
+# No argument: the toolkit's own copy. run-all.sh resolves .sh/.md/.py subjects only, so it runs this with none.
+DC="${1:-$(cd "$(dirname "$0")/../.." && pwd)/project-tests/e2e/demo-coverage.js}"
 DC="$(cd "$(dirname "$DC")" && pwd)/$(basename "$DC")"
 TK="$(cd "$(dirname "$DC")/../.." && pwd)"
 FX="$(cd "$(dirname "$0")" && pwd)/fixtures/demo-coverage"

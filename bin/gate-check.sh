@@ -3921,6 +3921,32 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Demo coverage — does every role see items on its pages on a fresh demo start? (#954)
+#
+# Report only, never a verdict: printed for stages 6 and 7, read from the report
+# tests/e2e/demo-coverage.js writes (docs/progress/demo-coverage.txt). Owner decision 2026-12-16:
+# MANUAL first — no synced project gets a new FAIL — until two upstream field projects have run it.
+# Producer: tests/e2e/demo-coverage.js, run by the tester on a fresh demo start (skills/fixture-seeding.md
+# "Done when"); absent, the line says so out loud instead of passing by silence.
+case "$REQUESTED_STAGE" in
+  6|7)
+    _dc="$PROJECT_DIR/docs/progress/demo-coverage.txt"
+    if [ ! -s "$_dc" ]; then
+      printf 'Demo coverage (stage 6, MANUAL): not run — no docs/progress/demo-coverage.txt; run tests/e2e/demo-coverage.js on a fresh demo start (skills/fixture-seeding.md)\n'
+    else
+      _dc_head="$(head -1 "$_dc" | tr -d '\r' | sed 's/^demo-coverage: //')"
+      _dc_res="$(grep -m1 '^RESULT: ' "$_dc" | tr -d '\r' | sed 's/^RESULT: //')"
+      _dc_first="$(grep -m1 -E '^(empty|NOT DONE): ' "$_dc" | tr -d '\r')"
+      case "$_dc_res" in
+        PASS*) printf 'Demo coverage (stage 6, MANUAL): PASS — %s\n' "$_dc_head" ;;
+        FAIL*) printf 'Demo coverage (stage 6, MANUAL): FAIL — %s; first: %s (docs/progress/demo-coverage.txt)\n' "$_dc_head" "${_dc_first:-see the report}" ;;
+        *)     printf 'Demo coverage (stage 6, MANUAL): unreadable — docs/progress/demo-coverage.txt has no RESULT line; re-run tests/e2e/demo-coverage.js\n' ;;
+      esac
+    fi
+    ;;
+esac
+
+# ---------------------------------------------------------------------------
 # Source sufficiency — was the source actually characterised, or did Stage 0
 # pass on nobody having looked?
 #

@@ -299,7 +299,7 @@ Bad: `3 of 3 roles` over a file with no `role:` lines, or a NOT DONE line delete
 
 - [ ] 3-sentence use case written; one table row per persistent entity a page reads (N of N).
 - [ ] Every enum value a page filters on has >= 1 row (V of V values).
-- [ ] Every role's landing page opened once and non-empty (R of R roles).
+- [ ] Every role's landing page opened once and non-empty (R of R roles): `DEMO_PASSWORD=… node tests/e2e/demo-coverage.js --users <the build plan's demo users>` on a fresh demo start, its `docs/progress/demo-coverage.txt` naming 0 `empty:` lines (or a reasoned `tests/demo-coverage-skip.tsv` line each).
 - [ ] Destructive actions listed (D found, D run last or on a copy; "none found" is a legal count).
 - [ ] `bin/fixture-manifest.sh` exits 0; a second run of the seed changes no row count.
 

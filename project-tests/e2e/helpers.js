@@ -987,7 +987,7 @@ module.exports = {
   launchBrowser, launchBrowserAt, deviceProfiles: () => devices, injectCursor, injectOqlOverlay, showOqlResult,
   humanMove, humanClick, humanType, humanTypeKeys, humanScroll,
   navTo, ensureSidebar, copilotText, askCopilot, approveConfirmCard,
-  login, logout, assertIdentity, dismissModal, gotoTarget, visibleWithin,
+  login, loginOnce, ALREADY_IN, logout, assertIdentity, dismissModal, gotoTarget, visibleWithin,
   screenshotEl, fullPageShot, isValidationFeedback, computedStyles, oql, oqlRows, oqlScalar, oqlAliases, parseOqlOutput, scalarOf, mxcliBin, makeReporter,
   ensureDirs, parseTokens, path, fs,
 };

@@ -1,0 +1,43 @@
+demo-coverage: 29 of 29 menu pages checked as 9 of 9 roles on a fresh demo start; 13 empty of 33 lists. VALID AT 15caaf1
+base: http://localhost:8097 · run: 2026-12-16T05:41:38.966Z
+empty: mark Dashboard (home) (recentGrid)
+empty: mark My requests (requestGrid)
+empty: diana Dashboard (home) (recentGrid)
+empty: diana My requests (requestGrid)
+empty: erik Dashboard (home) (recentGrid, waitingGrid)
+empty: erik My requests (requestGrid)
+empty: erik Approvals (inboxGrid)
+empty: erik My team's requests (teamGrid)
+empty: hannah Dashboard (home) (recentGrid, waitingGrid)
+empty: hannah My requests (requestGrid)
+empty: hannah Approvals (inboxGrid)
+items: anna Dashboard (home) recentGrid=4
+items: anna My requests requestGrid=4
+items: bob Dashboard (home) recentGrid=4
+items: bob My requests requestGrid=4
+items: carla Dashboard (home) recentGrid=3
+items: carla My requests requestGrid=3
+items: mark Dashboard (home) recentGrid=0 waitingGrid=2
+items: mark My requests requestGrid=0
+items: mark Approvals inboxGrid=2
+items: mark My team's requests teamGrid=6
+items: diana Dashboard (home) recentGrid=0 waitingGrid=1
+items: diana My requests requestGrid=0
+items: diana Approvals inboxGrid=1
+items: diana All requests requestGrid=10
+items: diana My team's requests teamGrid=4
+items: erik Dashboard (home) recentGrid=0 waitingGrid=0
+items: erik My requests requestGrid=0
+items: erik Approvals inboxGrid=0
+items: erik All requests requestGrid=10
+items: erik My team's requests teamGrid=0
+items: hannah Dashboard (home) recentGrid=0 waitingGrid=0
+items: hannah My requests requestGrid=0
+items: hannah Approvals inboxGrid=0
+items: hannah All requests requestGrid=10
+items: fiona Dashboard (home) toOrderGrid=3 toReceiveGrid=1
+items: fiona All requests requestGrid=10
+no list: alex Dashboard (home)
+items: alex All requests requestGrid=10
+items: alex Administration supplierDataGrid=7
+RESULT: FAIL — 13 empty list(s): seed them (build loop "Demo data per role") or add a reasoned line to tests/demo-coverage-skip.tsv

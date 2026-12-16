@@ -347,7 +347,12 @@ def load_manifest(toolkit, mode):
             rows.append({"id": c[0], "stage": c[1], "paths": c[2].split("|"), "absence": c[6].strip()})
     return rows
 
+BRIEF_SECTION_RE = re.compile(r"^#+[ \t]+Module brief[ \t]+(—|–|-|:)[ \t]*[A-Za-z0-9_]", re.M)
 def resolve(proj, pattern):
+    if pattern == "${PLAN_BRIEF_SECTION}":   # a `## Module brief — <M>` section in the plan (#950; artifact-check.sh _art_find)
+        for f in [os.path.join(proj, "architecture", "build-plan.md")] + sorted(glob.glob(os.path.join(proj, "analysis", "*", "architecture", "build-plan.md"))):
+            if os.path.isfile(f) and BRIEF_SECTION_RE.search(read(f).replace("\r", "")): return [f]
+        return []
     pattern = pattern.replace("${JOURNEY_DIR}", "journeys")
     hits = sorted(glob.glob(os.path.join(proj, pattern)))
     if not hits:

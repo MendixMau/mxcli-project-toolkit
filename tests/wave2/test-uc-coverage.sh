@@ -71,7 +71,7 @@ case "$OUT" in *"1 of 2 BRD use cases"*) ok "nested BRDs found" ;; *) bad "$OUT"
 
 echo "== T6: no journeys at all — every use case listed, still exit 0 =="
 P="$(mk t6)"; rm -f "$P/journeys/"*.json; OUT="$("$UCC" "$P")"; RC=$?
-case "$OUT" in *"0 of 2 BRD use cases"*"0 journey file(s)"*) ok "zero journeys stated" ;; *) bad "$OUT" ;; esac
+case "$OUT" in *"0 of 2 BRD use cases"*"0 runner journey file(s)"*) ok "zero journeys stated" ;; *) bad "$OUT" ;; esac
 [ "$RC" -eq 0 ] && ok "NOTE never fails" || bad "exit $RC"
 
 echo "== T7: a use case with no id keeps its title; a string requirement is read, not fatal =="
@@ -88,6 +88,10 @@ P="$(mk t8)"
 printf '{"module":"X","journeys":[{"id":"J-01","requirements":["/useCases/0"]}]}\n' > "$P/journeys/List.journey.json"
 OUT="$("$UCC" "$P")"
 case "$OUT" in *"NOT READ    List.journey.json"*) ok "non-runner journey file named" ;; *) bad "$OUT" ;; esac
+case "$OUT" in *"1 runner journey file(s) under journeys, 1 not read"*) ok "header separates runner files from unread ones" ;; *) bad "$OUT" ;; esac
+printf '{"id":"J-NOSTEPS","requirement":["F101#/useCases/1"]}\n' > "$P/journeys/NoSteps.journey.json"
+OUT="$("$UCC" "$P")"
+case "$OUT" in *"NO JOURNEY  F101/UC002"*) ok "a NOT READ file's pointers are really not counted" ;; *) bad "$OUT" ;; esac
 case "$OUT" in *"NOT READ"*"full.journey.json"*) bad "runner-shaped file flagged" ;; *) ok "runner-shaped file not flagged" ;; esac
 
 rm -rf "$WORK"

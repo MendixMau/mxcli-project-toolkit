@@ -73,7 +73,7 @@ if [ "$NJ" -gt 0 ]; then
   ODD="$(jq -r 'select((.steps | type) != "array") | input_filename | split("/") | last' "${jfiles[@]}" 2>/dev/null | paste -sd, - | sed 's/,/, /g')"
 fi
 if [ "$NJ" -gt 0 ]; then
-  PTRS="$(jq -r '(.id // (input_filename | split("/") | last | sub("\\.journey\\.json$"; ""))) as $j
+  PTRS="$(jq -r 'select((.steps | type) == "array") | (.id // (input_filename | split("/") | last | sub("\\.journey\\.json$"; ""))) as $j
       | def reqs: (.requirement // []) | if type == "array" then .[] else . end;
         [reqs, ((.steps // [])[] | objects | reqs)]
       | .[] | tostring | capture("^(?<b>[A-Za-z][A-Za-z0-9_-]*)#/useCases/(?<n>[0-9]+)(/|$)")?
@@ -123,8 +123,9 @@ if [ "$SRC" = "docs/report.json" ]; then
 else
   pass_txt="PASS runs NOT MEASURED (${SRC:-no docs/report.json — produced by project-bin/verify-module.sh})"
 fi
-printf 'Use-case coverage (NOTE): %s of %s BRD use cases have >=1 journey pointer (%s journey file(s) under %s) · %s\n' \
-  "$U" "$N" "$NJ" "${JD#"$ROOT"/}" "$pass_txt"
+NODD=0; [ -n "$ODD" ] && NODD="$(printf '%s' "$ODD" | awk -F', ' '{print NF}')"
+printf 'Use-case coverage (NOTE): %s of %s BRD use cases have >=1 journey pointer (%s runner journey file(s) under %s%s) · %s\n' \
+  "$U" "$N" "$((NJ - NODD))" "${JD#"$ROOT"/}" "$( [ "$NODD" -gt 0 ] && printf ', %s not read' "$NODD")" "$pass_txt"
 [ -n "$ODD" ] && printf '  NOT READ    %s — no top-level steps[]: not the journey-runner contract (skills/journey-proof.md), so its requirement pointers were not counted\n' "$ODD"
 [ -n "$lines" ] && printf '%s' "$lines"
 exit 0

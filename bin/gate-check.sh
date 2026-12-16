@@ -442,46 +442,13 @@ resolve_stage_file() {
 #   2. IDENTICAL COPIES. bug02's draft refused on count alone. Aligned with
 #      resolve_stage_file() instead: byte-identical copies are not ambiguous, either one
 #      grades the same, and refusing over them is pure cry-wolf. Only differing copies refuse.
-REGISTER=""
-REG_MATCHES=""
-REG_COUNT=0
-REG_FIRST=""
-REG_DIFFER=0
-# PROJECT-*.md siblings are candidates too (bug65). A project running two tracks against one
-# directory keeps a second register next to the first — PROJECT.md + PROJECT-<TRACK>.md. Without
-# this term the sibling was never a CANDIDATE, so REG_COUNT stayed 1, REG_DIFFER stayed 0, the
-# ambiguity path below never fired, and the run graded the primary track in silence. That is
-# the failure this whole block exists to prevent, arriving through the one door left open.
-# Adding the term needs no new mechanism: the sibling now differs from PROJECT.md, trips
-# REG_DIFFER=1, and lands in the existing refusal-to-guess path, which blocks nothing and
-# names both candidates and both remedies. $GATE_REGISTER still overrides, as before.
-for candidate in "$PROJECT_DIR/PROJECT.md" "$PROJECT_DIR"/PROJECT-*.md "$PROJECT_DIR"/analysis/*/PROJECT.md; do
-  [ -f "$candidate" ] || continue
-  REG_MATCHES="${REG_MATCHES}  $candidate"$'\n'
-  REG_COUNT=$((REG_COUNT + 1))
-  if [ -z "$REG_FIRST" ]; then
-    REG_FIRST="$candidate"
-  elif ! cmp -s "$REG_FIRST" "$candidate"; then
-    REG_DIFFER=1
-  fi
-  REGISTER="$candidate"
-done
-# With only identical copies, grade the first — deterministic, and every copy says the same.
-[ "$REG_DIFFER" = "0" ] && REGISTER="$REG_FIRST"
+# The candidate search and the explicit-selection lookup are in bin/lib/decision-register.sh, shared
+# with bin/register.sh (the writer); this block keeps what to do with them. The bug65 note (PROJECT-*.md
+# siblings are candidates) and the identical-copies rule now live in that file's header.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/decision-register.sh"
+mxtk_register_locate "$PROJECT_DIR"
 
 # Explicit selection wins over any inference.
-REG_SEL="${GATE_REGISTER:-}"
-if [ -z "$REG_SEL" ] && [ -f "$PROJECT_DIR/CLAUDE.local.md" ]; then
-  REG_SEL="$(awk -F'|' '
-    /^## Wiring/ { w = 1; next }
-    /^## / { w = 0 }
-    w && /^\|/ && tolower($2) ~ /decision register/ {
-      p = $3
-      gsub(/`/, "", p)
-      gsub(/^[ \t]+|[ \t]+$/, "", p)
-      if (p != "") { print p; exit }
-    }' "$PROJECT_DIR/CLAUDE.local.md")"
-fi
 if [ -n "$REG_SEL" ]; then
   case "$REG_SEL" in
     /*) REGISTER="$REG_SEL" ;;
@@ -1454,25 +1421,8 @@ reg_unavailable_note() {
   echo "MANUAL|cannot evaluate: $REG_COUNT differing decision registers exist and none is named — see the ⚠ notice above; set GATE_REGISTER or add the CLAUDE.local.md ## Wiring row"
 }
 
-# DECISIONS_TABLE_AWK — the shared prefix every Decisions-table reader below starts with (#676).
-# Pass the register TWICE ("$f" "$f"): the first pass records which lines are separator rows
-# (|---|---|), so the second can tell a header row from a data row by looking one line ahead.
-#   - a blank line is skipped, never an end of table: a Decisions table split by a blank line
-#     ("| 1 | scope | OPEN |", blank, "| 3 | architecture | CONFIRMED |") used to hide every row
-#     after the blank, and Stage 3 FAILed over a CONFIRMED row in plain sight;
-#   - any other non-pipe line (a heading, prose) still ends the table;
-#   - so does a new header row (followed by a separator) whose first cell is not "Stage", so an
-#     Open-questions table after a blank line ("| # | Question | Raised at | Status |") is
-#     never read as Decisions. A new "| Stage |" header falls through and re-opens the table.
-# The separator test allows a trailing \r: a CRLF register's separator must still mark the
-# Open-questions header, or its rows read as Decisions after a blank line (a false PASS).
-# Line numbers in the reader bodies must use FNR, not NR (NR counts both passes).
-DECISIONS_TABLE_AWK='
-    FNR == NR { if ($0 ~ /^\|[ \t:|-]*-[ \t\r:|-]*$/) sep[FNR] = 1; next }
-    /^[ \t\r]*$/ { next }
-    !/^\|/ { intab = 0; next }
-    sep[FNR + 1] { h0 = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h0); if (h0 != "stage") { intab = 0; next } }
-'
+# DECISIONS_TABLE_AWK — the shared prefix every Decisions-table reader below starts with (#676):
+# defined in bin/lib/decision-register.sh (sourced above, where the register is located).
 
 has_confirmed_decision() {
   local stage="$1"
@@ -1528,7 +1478,7 @@ interview_mode_is_auto() { [ "${INTERVIEW_MODE:-}" = "auto" ]; }
 has_auto_assumed_decision() {
   local stage="$1" f="$REGISTER"
   [ -n "$f" ] && [ -f "$f" ] || return 1
-  awk -F'|' -v want="$stage" "$DECISIONS_TABLE_AWK"'
+  awk -F'|' -v want="$stage" -v autore="$MXTK_AUTO_STAMP_RE" "$DECISIONS_TABLE_AWK"'
     {
       h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
       if (h == "stage") { intab = 1; hdr = 1; next }
@@ -1536,7 +1486,7 @@ has_auto_assumed_decision() {
       s = $2; gsub(/^[ \t]+|[ \t]+$/, "", s); sub(/^[Ss]tage[ \t]*/, "", s)
       if (s != want) next
       row = tolower($0); gsub(/[`*]/, "", row)
-      if (row !~ /consentby[ \t]*:[ \t]*auto-mode/ || row !~ /consentat[ \t]*:[ \t]*[0-9]/) next
+      if (row !~ autore || row !~ /consentat[ \t]*:[ \t]*[0-9]/) next
       a = 0
       for (i = 3; i <= NF; i++) { v = toupper($i); gsub(/^[ \t]+|[ \t]+$/, "", v); if (v ~ /^ASSUMED([ \t]|$)/) a = 1 }
       if (a) { anyf = 1; if (intab) tabf = 1 }
@@ -1558,7 +1508,7 @@ auto_assumed_hint() {
 auto_hand_pending() {
   local f="$REGISTER" t
   if [ -n "$f" ] && [ -f "$f" ]; then
-    awk -F'|' -v name="$(basename "$f")" "$DECISIONS_TABLE_AWK"'
+    awk -F'|' -v autore="$MXTK_AUTO_STAMP_RE" -v name="$(basename "$f")" "$DECISIONS_TABLE_AWK"'
       {
         h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
         if (h == "stage") { intab = 1; hdr = 1; next }
@@ -1566,7 +1516,7 @@ auto_hand_pending() {
         s = $2; gsub(/^[ \t]+|[ \t]+$/, "", s); sub(/^[Ss]tage[ \t]*/, "", s)
         if (s !~ /^[0347]$/) next
         row = tolower($0); gsub(/[`*]/, "", row)
-        if (row !~ /consentby[ \t]*:[ \t]*auto-mode/) next
+        if (row !~ autore) next
         n++; id[n] = name ":" FNR " (Stage " s ")"; tab[n] = intab
       }
       END { for (i = 1; i <= n; i++) if (!hdr || tab[i]) print id[i] }

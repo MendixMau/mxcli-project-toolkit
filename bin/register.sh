@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # register.sh — write and confirm decision-register rows in the form gate-check parses.
 #
+# FIELD STATUS: no field run yet — verified only on a fictional fixture (tests/wave2/test-register-command.sh).
+#
 # usage:
 #   bin/register.sh add     <project> --stage <P|0-7> --decision "<text>" \
 #                           (--confirmed --by <person> | --assumed --by <who, or auto-mode>)
@@ -30,7 +32,7 @@ while [ $# -gt 0 ]; do
 done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 CMD="${1:-}"; PROJ="${2:-}"
-[ -n "$CMD" ] && [ -n "$PROJ" ] || { sed -n 3,9p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[ -n "$CMD" ] && [ -n "$PROJ" ] || { sed -n 3,12p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 shift 2
 [ -n "$REG" ] || REG="$PROJ/PROJECT.md"
 [ -f "$REG" ] || die "no decision register at $REG (scaffold one: bin/init-project.sh $PROJ)"
@@ -100,8 +102,13 @@ case "$CMD" in
         if (bad) exit 4
         n = split(out[target], f, "|")
         notes = trim(f[5])
-        if (notes ~ /consentBy[ \t]*:[ \t]*[^ \t·|]+/) sub(/consentBy[ \t]*:[ \t]*[^ \t·|]+/, "consentBy: " by, notes)
-        else notes = (notes == "" ? "" : notes " · ") "consentBy: " by
+        if (match(notes, /consentBy[ \t]*:[ \t]*/)) {
+          # the value runs to the next " ·", "," or ";" (or the end): replace all of it, not one token
+          head = substr(notes, 1, RSTART - 1); rest = substr(notes, RSTART + RLENGTH); e = length(rest) + 1
+          p1 = index(rest, " ·"); p2 = index(rest, ","); p3 = index(rest, ";")
+          if (p1 && p1 < e) e = p1; if (p2 && p2 < e) e = p2; if (p3 && p3 < e) e = p3
+          notes = head "consentBy: " by substr(rest, e)
+        } else notes = (notes == "" ? "" : notes " · ") "consentBy: " by
         if (notes ~ /consentAt[ \t]*:[ \t]*[0-9-]+/) sub(/consentAt[ \t]*:[ \t]*[0-9-]+/, "consentAt: " today, notes)
         else notes = notes " · consentAt: " today
         row = "|" f[2] "|" f[3] "| CONFIRMED | " notes " |"

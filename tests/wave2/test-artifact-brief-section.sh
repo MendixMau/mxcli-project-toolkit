@@ -66,9 +66,17 @@ grep -nE "Module brief \+\(—\|-\)" "$TK/bin/gate-check.sh" "$LIB" "$TK/bin/lib
 # The Python reader (progress-report.py) cannot share the sed text; it must accept the same forms.
 PY="$(command -v python3 || command -v python)"
 if [ -n "$PY" ]; then
-  for h in '## Module brief — Loans' '### Module brief – Loans' '## Module brief - Loans' '## Module brief : Loans'; do
-    printf '%s\n' "$h" | "$PY" -c "import re,sys;sys.path.insert(0,'$TK/project-bin');src=open('$TK/project-bin/progress-report.py',encoding='utf-8').read();m=re.search(r'BRIEF_SECTION_RE = (re\.compile\(.*\))',src);rx=eval(m.group(1));sys.exit(0 if rx.search(sys.stdin.read()) else 1)" \
-      && ok "progress-report.py accepts: $h" || bad "progress-report.py rejects: $h"
+  # The path goes in as an argument, never pasted into the -c code: MSYS converts argv paths for
+  # native Windows Python, not paths inside a string (review of #958).
+  for h in '## Module brief — Loans' '### Module brief – Loans' '## Module brief - Loans' '## Module brief : Loans' 'NOT ## Module briefs to write later'; do
+    want=0; case "$h" in NOT\ *) want=1; h="${h#NOT }" ;; esac
+    printf '%s\n' "$h" | "$PY" -c 'import re,sys
+src=open(sys.argv[1],encoding="utf-8").read()
+rx=eval(re.search(r"BRIEF_SECTION_RE = (re\.compile\(.*\))",src).group(1))
+sys.exit(0 if rx.search(sys.stdin.read()) else 1)' "$TK/project-bin/progress-report.py"
+    got=$?
+    if [ "$got" -eq "$want" ]; then ok "progress-report.py $( [ $want -eq 0 ] && echo accepts || echo rejects ): $h"
+    else bad "progress-report.py $( [ $want -eq 0 ] && echo rejects || echo accepts ): $h"; fi
   done
 fi
 

@@ -181,6 +181,16 @@ dispatch	mdl	module	path	.claude/loop/dispatch/<Module>/scripts.tsv	no	yes	5	ski
 # module-review.md § "The final LOOK".
 final-look	review	project	names	design/ui-reviews/final-look-*.html	yes	yes	6	skills/module-review.md	migration,requirements,existing-app-change
 
+# demo-data: every role in the app's user roles owes proof that a demo start gives it something to act on.
+# Green journeys prove the paths for the persona they log in as; a role no journey signs in as, or a journey
+# whose seed lacks the state that role acts on (nothing "Submitted" for the approver), opens to empty lists at
+# the demo. Field runs, 2026-12: all-green journeys, then a demo where a role had nothing to show. The mark is
+# docs/progress/demo-data.md: first line "N of M roles ...", a `role:` line per proven role, a
+# `NOT DONE: <Role> — <why>` line per unproven one (skills/fixture-seeding.md "Demo data per role"). An
+# unproven role with no register line `Waived obligation demo-data/<Role>: <reason>` is INCOMPLETE, so
+# PENDING: the waiver is per role. Not yet due before Stage 6, like final-look.
+demo-data	test	project	path	docs/progress/demo-data.md	yes	yes	6	skills/fixture-seeding.md	migration,requirements,existing-app-change
+
 # prototype-look is the Stage 3 LOOK: the assembled design/prototype.html, the page the user
 # actually clicks, opened in a real browser at device widths before the Stage 3 sign-off
 # question is asked. Every other LOOK row here is from-stage 5 and looks at built Mendix pages;

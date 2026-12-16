@@ -382,6 +382,18 @@ Severity: **P1** user cannot complete a task (unclickable nav, silent save failu
 field, empty grid with no message, button wired to the wrong page). **P2** confusing, inconsistent,
 diverges from intent, or a built component not reused. **P3** polish.
 
+Two lines the verdict must name, each with its severity, so two judges reach the same grade:
+
+- **Demo data too thin to show a role's journey** — a grid that is not empty but holds fewer rows
+  than the role's main task needs (an approval queue with one item, a dashboard of zeros, a list
+  that never needs a filter or a second page). **P1** on a role's main task page; **P2** elsewhere.
+  Report it as a seed gap, not as a page defect (`fixture-seeding.md`); state "N rows shown, M
+  needed for <journey>".
+- **A page that diverges from its wireframe.** **P3** only when a person CONFIRMED the divergence
+  with a reason in `PROJECT.md` (an `ASSUMED` acceptance is the builder grading itself); **P2** if
+  it makes a task harder; **P1** when a bare or stock page stands where the wireframe designs a
+  layout, on a role's main task page. Name the wireframe file and the missing region.
+
 Each finding: page, element (by `mx-name-` class), what is wrong, the **root cause** not the
 symptom, and a wireframe-vs-live side-by-side where a wireframe exists.
 

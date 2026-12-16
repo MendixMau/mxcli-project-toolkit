@@ -23,7 +23,7 @@
 #            positive control row FINDING). Counted in the roll-up; never changes an exit code.
 #   WAIVED   the register says this one is out of scope, with a reason
 #   ADOPTED  the project joined the pipeline above this obligation's stage
-#   NOT YET DUE  final-look only: gate-check's derived Current stage has not reached its from-stage
+#   NOT YET DUE  final-look and demo-data only: gate-check's derived Current stage has not reached its from-stage
 #   N/A      this project is not running the pipeline at all (a-la-carte; existing-app-assurance.md)
 #   ADVISORY must-haves only: the register says `Must-haves: advisory` (written once by
 #            sync-project.sh for a project already past Stage 5); shown, never counted
@@ -558,6 +558,17 @@ _ob_negative_verdict() {
         printf 'INCOMPLETE:%s of %s rows' "$n" "$m"; return 0
       fi
       return 1 ;;
+    demo-data)  # skills/fixture-seeding.md "Demo data per role": one `NOT DONE: <Role> — <why>` line per unproven role
+      local nd_roles="" nd_n=0 nd_line nd_role
+      while IFS= read -r nd_line; do
+        nd_role="$(printf '%s\n' "$nd_line" | sed -E 's/^[[:space:]]*[Nn][Oo][Tt][[:space:]]+[Dd][Oo][Nn][Ee][[:space:]]*:?[[:space:]]*//; s/[[:space:]]+(—|-|:).*$//; s/[[:space:]]+$//')"
+        [ -n "$nd_role" ] || continue
+        # a role the register waives is accounted for; any other is owed
+        _ob_waiver "${reg:-}" demo-data "$nd_role" >/dev/null 2>&1 && continue
+        nd_n=$((nd_n+1)); nd_roles="$nd_roles${nd_roles:+, }$nd_role"
+      done <<< "$(tr -d '\r' < "$2" 2>/dev/null | grep -iE '^[[:space:]]*NOT[[:space:]]+DONE')"
+      [ "$nd_n" -gt 0 ] || return 1
+      printf 'INCOMPLETE:%s role(s) with no seeded records and no waiver: %s' "$nd_n" "$nd_roles"; return 0 ;;
     journeys)
       [ "$(_ob_control_row "$2")" = FINDING ] || return 1
       printf 'FAIL:positive control FINDING — the runner could not prove every rung able to go red (21-journeys-control.log)'
@@ -923,7 +934,8 @@ mxtk_obligations_report() {
     # keeps its verdict whatever the readout says — an early stale FAIL holds the derived
     # readout back while the build goes on, and a general rule would hide owed passes behind it
     # (review of #321).
-    if [ "$ob" = "final-look" ] && [ "$from_rank" -gt "$current_rank" ]; then
+    # demo-data is the second such row: it is proven against the running demo start, Stage 6.
+    if { [ "$ob" = "final-look" ] || [ "$ob" = "demo-data" ]; } && [ "$from_rank" -gt "$current_rank" ]; then
       printf 'Obligation %-10s NOT YET DUE — owed from stage %s; the register'"'"'s Current stage is %s (%s)\n' \
         "$ob" "$from_stage" "$current" "$skill"
       continue

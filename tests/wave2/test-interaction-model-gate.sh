@@ -337,6 +337,32 @@ printf '# Interaction model\n\n## Role homes and inbox notes\n\n| Role | Home | 
 OUT="$(run "$P")"
 case "$OUT" in *"FAIL   task F001/UC002"*) ok "a 'Role homes ... inbox' heading is still not an inbox" ;; *) bad "Role homes + inbox heading counted as an inbox: $(imline "$OUT")" ;; esac
 
+echo "== T19 (#949): actor-first approval titles are detected; '0 of 0' no longer passes silently =="
+P="$(mkproj t19)"; B="$(base_of "$P")"
+cat > "$B/knowledge-base/brd/F003-requests.brd.json" <<'JSON'
+{ "id": "F003", "actors": ["Requester", "Manager"],
+  "useCases": [
+    { "id": "UC01", "title": "Requester submits a purchase request" },
+    { "id": "UC02", "title": "Manager approves or rejects a team request" },
+    { "id": "UC03", "title": "Decide a loan request" },
+    { "id": "UC04", "title": "View approval history" }
+  ] }
+JSON
+OUT="$(run "$P")"
+for u in UC02 UC03; do
+  case "$OUT" in *"FAIL   task F003/$u"*) ok "$u demanded (actor-first / mid-title verb)" ;; *) bad "$u missed: $(imline "$OUT")" ;; esac
+done
+for u in UC01 UC04; do
+  case "$OUT" in *"task F003/$u"*) bad "$u demanded an inbox (false positive)" ;; *) ok "$u not demanded" ;; esac
+done
+# Zero detected among N use cases: the summary says what was searched instead of "0 of 0".
+P="$(mkproj t19b)"; B="$(base_of "$P")"
+printf '{ "id": "F001", "actors": ["Manager", "Reviewer"], "useCases": [ { "id": "UC001", "title": "View order list" } ] }\n' \
+  > "$B/knowledge-base/brd/F001-orders.brd.json"
+OUT="$(run "$P")"
+case "$(imline "$OUT")" in *"0 approval/user-task use cases detected in 1 BRD use cases (confirm none exist)"*) ok "zero-detected summary names the denominator searched" ;; *) bad "$(imline "$OUT")" ;; esac
+case "$(imline "$OUT")" in *"0 of 0 BRD approval"*) bad "bare '0 of 0' still printed" ;; *) ok "no bare '0 of 0'" ;; esac
+
 rm -rf "$WORK"
 echo ""
 echo "test-interaction-model-gate: $PASS passed, $FAIL failed"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fixture for #951: bin/uc-coverage.sh — BRD use cases checked BACKWARD against journey
+# usage: tests/wave2/test-uc-coverage.sh bin/uc-coverage.sh   (run-all.sh resolves the subject from this line)
 # requirement pointers and the latest docs/report.json verdicts. NOTE only: exit 0 always.
 #
 #   tests/wave2/test-uc-coverage.sh /path/to/bin/uc-coverage.sh
@@ -10,7 +11,7 @@
 # (journey, verdict, notAResult) — the captured tests/wave2/fixtures/stage6-report/report.json
 # holds no journey rows. No field run is claimed here.
 set -uo pipefail
-UCC="${1:?usage: test-uc-coverage.sh /path/to/bin/uc-coverage.sh}"
+UCC="${1:?usage: test-uc-coverage.sh /path/to/uc-coverage.sh}"
 UCC="$(cd "$(dirname "$UCC")" && pwd)/$(basename "$UCC")"
 TK="$(cd "$(dirname "$UCC")/.." && pwd)"
 WORK="$(mktemp -d /tmp/uccov.XXXXXX)"

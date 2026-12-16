@@ -9,7 +9,7 @@
 # Scenario (fictional "Harbor Desk" app): a manager's approval queue seeded with 1 row where the
 # journey needs 3, and a Requests page that is a stock list where the wireframe designs a
 # master-detail layout, divergence only ASSUMED. On master the rubric has no line for either
-# (0 of 7 checks); with the rubric text all 7 hold. Subject: skills/module-review.md "Severity".
+# (0 of 12 checks); with the rubric text all 12 hold. Subject: skills/module-review.md "Severity".
 # Behavioural A/B with fresh judge agents: NOT RUN here (no field project) - this fixture is
 # text-presence only and says so.
 set -uo pipefail
@@ -29,5 +29,10 @@ chk "divergence: P3 only when CONFIRMED"         'P3\*\* only when a person CONF
 chk "divergence: ASSUMED does not count"         'ASSUMED.*grading itself'
 chk "divergence: P2 if it makes a task harder"   'P2\*\* if[^.]*task harder'
 chk "divergence: bare/stock page is P1"          'bare or stock page[^.]*P1|P1[^.]*bare or stock page'
+chk "main task page defined"                     'main task page\*\* is the page its first journey'
+chk "grade a page once, highest severity"        'once, at its highest severity'
+chk "M sourced from seeds[] / fixture-seeding"   'seeds\[\][^.]*fixture-seeding\.md'
+chk "task harder has a test (extra click/field)" 'extra click, or a field'
+chk "wireframe region named"                     'Name the wireframe and region'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

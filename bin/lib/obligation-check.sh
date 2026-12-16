@@ -567,7 +567,12 @@ _ob_negative_verdict() {
         _ob_waiver "${reg:-}" demo-data "$nd_role" >/dev/null 2>&1 && continue
         nd_n=$((nd_n+1)); nd_roles="$nd_roles${nd_roles:+, }$nd_role"
       done <<< "$(tr -d '\r' < "$2" 2>/dev/null | grep -iE '^[[:space:]]*NOT[[:space:]]+DONE')"
-      [ "$nd_n" -gt 0 ] || return 1
+      if [ "$nd_n" -eq 0 ]; then
+        # "N of N roles" over a file that names no role proves nothing: PASS needs a `role:` line per proven role
+        # (or a waived NOT DONE line standing in for one).
+        grep -qiE '^[[:space:]]*(role[[:space:]]*:|NOT[[:space:]]+DONE)' "$2" 2>/dev/null && return 1
+        printf 'INCOMPLETE:no `role:` lines — a stated denominator with no role named'; return 0
+      fi
       printf 'INCOMPLETE:%s role(s) with no seeded records and no waiver: %s' "$nd_n" "$nd_roles"; return 0 ;;
     journeys)
       [ "$(_ob_control_row "$2")" = FINDING ] || return 1

@@ -87,5 +87,29 @@ others() { "$OBCHECK" "$P" 2>&1 | grep -E '^Obligation ' | grep -vE '^Obligation
 b="$(others)"; rm -f "$ART"; a="$(others)"
 [ -n "$b" ] && [ "$b" = "$a" ] && ok "other rows identical with and without the artifact" || bad "other rows moved"
 
+echo "== T11: 3 of 3 stated, no role lines -> INCOMPLETE, never PASS =="
+printf 'Demo data per role: 3 of 3 roles proven\n' > "$ART"
+l="$("$OBCHECK" "$P" 2>&1 | grep -E '^Obligation demo-data ')"
+case "$l" in *PASS*) bad "bare denominator passed: $l" ;; *INCOMPLETE*) ok "bare denominator is INCOMPLETE" ;; *) bad "unexpected: $l" ;; esac
+
+echo "== T12: Adopted at stage 7 -> ADOPTED =="
+stage6 'Adopted at stage: 7
+'
+rm -f "$ART"
+l="$(line)"
+case "$l" in *ADOPTED*) ok "below the adoption point is ADOPTED" ;; *) bad "expected ADOPTED, got: $l" ;; esac
+
+echo "== T13: gate-check exit code is unchanged by a PENDING demo-data row =="
+GC="$(cd "$(dirname "$OBCHECK")/.." && pwd)/gate-check.sh"
+if [ -x "$GC" ]; then
+  stage6; rm -f "$ART"
+  "$GC" "$P" >/dev/null 2>&1; e1=$?
+  printf 'Demo data per role: 1 of 1 roles proven\nrole: Clerk — submit=2 rows in Draft\n' > "$ART"
+  "$GC" "$P" >/dev/null 2>&1; e2=$?
+  [ "$e1" = "$e2" ] && ok "exit $e1 with the row PENDING and with it PASS" || bad "exit moved: PENDING=$e1 PASS=$e2"
+  gout="$("$GC" "$P" 2>&1)"
+  grep -qE '^Obligation demo-data ' <<<"$gout" && ok "gate-check prints the row" || bad "gate-check does not print the demo-data row"
+fi
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

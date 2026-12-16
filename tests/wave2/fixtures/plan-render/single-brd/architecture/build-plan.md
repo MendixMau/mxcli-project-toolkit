@@ -1,7 +1,7 @@
 # Build plan — PurchaseRequests (small tier, one module)
 
 Source: BRD F001 (18 use cases), `architecture/blueprint.md`, `design/interaction-model.md`, wireframes in
-`design/wireframes/`. Mendix 11.17.0 via Mendix CLI 0.0.7-beta (Scheme over MCP, `bin/mcp-call.py`). Row scripts
+`design/wireframes/`. Mendix 11.17.0 via <model engine> (<engine scripting>). Row scripts
 `scripts/<row>.scm` (the build loop's form; brd-to-build-plan's `scripts/<phase>/` folders are not used — one phase).
 Small tier: 13 BUILD/BRIEF rows against a cap of 12 scripts — the walking skeleton is its own row (runbook Stage 5).
 
@@ -13,26 +13,26 @@ None open: every Stage 0–3 decision is an ASSUMED (auto-mode) row in PROJECT.m
 
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
-| 00 | BUILD | `scripts/00-scaffold.scm` | project frame: security level production, sidebar layout, theme tokens from design/ds.css into theme/web, Default config (DTAP, HSQLDB, ports) | — | skills/mendixcli-idioms.md, skills/learned-constants-and-secrets.md | built |
+| 00 | BUILD | `scripts/00-scaffold.scm` | project frame: security level production, sidebar layout, theme tokens from design/ds.css into theme/web, Default config (DTAP, HSQLDB, ports) | — | skills/<fork>-idioms.md, skills/learned-constants-and-secrets.md | built |
 | 01 | BRIEF | check `## Module brief — PurchaseRequests` below covers rows 02–12; extend it if thin | module brief | 00 | skills/module-brief.md | built |
-| 02 | BUILD | `scripts/02-skeleton.scm` (walking skeleton: Supplier + access, ACT_Supplier_Save, Admin_Home suppliers tab, nav item, demo admin) | Supplier entity, Admin_Home (first section), navigation item, skeleton journey T-00 | 01 | skills/walking-skeleton.md, skills/mendixcli-idioms.md, skills/mendixcli-gotchas.md, skills/security-is-not-a-later-script.md | built |
-| 03 | BUILD | `scripts/03-domain.scm` | enums RequestStatus, StepLevel, StepStatus; entities Department, Employee, PurchaseRequest, LineItem, ApprovalStep, DashboardCounts (NP); associations; module roles + user roles; entity access co-located | 02 | skills/mendixcli-idioms.md, skills/mendixcli-gotchas.md, skills/security-is-not-a-later-script.md | built |
+| 02 | BUILD | `scripts/02-skeleton.scm` (walking skeleton: Supplier + access, ACT_Supplier_Save, Admin_Home suppliers tab, nav item, demo admin) | Supplier entity, Admin_Home (first section), navigation item, skeleton journey T-00 | 01 | skills/walking-skeleton.md, skills/<fork>-idioms.md, skills/<fork>-gotchas.md, skills/security-is-not-a-later-script.md | built |
+| 03 | BUILD | `scripts/03-domain.scm` | enums RequestStatus, StepLevel, StepStatus; entities Department, Employee, PurchaseRequest, LineItem, ApprovalStep, DashboardCounts (NP); associations; module roles + user roles; entity access co-located | 02 | skills/<fork>-idioms.md, skills/<fork>-gotchas.md, skills/security-is-not-a-later-script.md | built |
 | 04 | PROVE | `(role-matrix 'PurchaseRequests)` + `(access-view 'PurchaseRequests)` + `bin/mendix-gate.sh build 03-domain` | every entity has the grants of the blueprint matrix; status/total/decision members ReadOnly for every role; MxBuild 0 errors (XPath) | 03 | skills/security-is-not-a-later-script.md | built |
-| 05 | BUILD | `scripts/05-masterdata.scm` | Admin_Home tabs (suppliers, departments, employees) + Supplier_/Department_/Employee_Edit popups + their save flows | 04 | skills/mendixcli-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
-| 06 | BUILD | `scripts/06-seed.scm` | ASU_SeedDemoData (idempotent: departments, suppliers, employees, accounts, requests in every status) + demo users (DEMO_PW) | 05 | skills/fixture-seeding.md, skills/mendixcli-idioms.md, skills/mendixcli-gotchas.md, skills/mendixcli-app-rules.md, skills/microflow-preflight.md | built |
-| 07 | BUILD | `scripts/07-capture-flows.scm` | ACT_Request_New, ACT_Request_SaveDraft, ACT_LineItem_Save, ACT_LineItem_Delete, SUB_Request_RecalcTotal, VAL_ rules R-09/R-10 | 03 | skills/mendixcli-idioms.md, skills/mendixcli-gotchas.md, skills/mendixcli-app-rules.md, skills/microflow-preflight.md | built |
-| 08 | BUILD | `scripts/08-capture-pages.scm` | MyRequests, Request_Edit, LineItem_Edit | 07 | skills/mendixcli-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
-| 09 | BUILD | `scripts/09-workflow.scm` | workflow RequestApproval (2 user tasks, decision, 4 call-microflows, targeting microflows), Request_ApprovalTask page, ACT_Request_Submit (call-workflow), ACT_Request_Cancel (abort), ACT_Step_Approve, ACT_Step_Reject (assign + complete-task) | 08 | skills/workflow-structure-rules.md, skills/mendixcli-idioms.md, skills/mendixcli-gotchas.md, skills/mendixcli-app-rules.md | built |
-| 10 | BUILD | `scripts/10-hub-pages.scm` | Request_Detail hub (stepper, lines, timeline, role actions), Decision_Popup, Approvals_Inbox | 09 | skills/mendixcli-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
+| 05 | BUILD | `scripts/05-masterdata.scm` | Admin_Home tabs (suppliers, departments, employees) + Supplier_/Department_/Employee_Edit popups + their save flows | 04 | skills/<fork>-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
+| 06 | BUILD | `scripts/06-seed.scm` | ASU_SeedDemoData (idempotent: departments, suppliers, employees, accounts, requests in every status) + demo users (DEMO_PW) | 05 | skills/fixture-seeding.md, skills/<fork>-idioms.md, skills/<fork>-gotchas.md, skills/<fork>-app-rules.md, skills/microflow-preflight.md | built |
+| 07 | BUILD | `scripts/07-capture-flows.scm` | ACT_Request_New, ACT_Request_SaveDraft, ACT_LineItem_Save, ACT_LineItem_Delete, SUB_Request_RecalcTotal, VAL_ rules R-09/R-10 | 03 | skills/<fork>-idioms.md, skills/<fork>-gotchas.md, skills/<fork>-app-rules.md, skills/microflow-preflight.md | built |
+| 08 | BUILD | `scripts/08-capture-pages.scm` | MyRequests, Request_Edit, LineItem_Edit | 07 | skills/<fork>-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
+| 09 | BUILD | `scripts/09-workflow.scm` | workflow RequestApproval (2 user tasks, decision, 4 call-microflows, targeting microflows), Request_ApprovalTask page, ACT_Request_Submit (call-workflow), ACT_Request_Cancel (abort), ACT_Step_Approve, ACT_Step_Reject (assign + complete-task) | 08 | skills/workflow-structure-rules.md, skills/<fork>-idioms.md, skills/<fork>-gotchas.md, skills/<fork>-app-rules.md | built |
+| 10 | BUILD | `scripts/10-hub-pages.scm` | Request_Detail hub (stepper, lines, timeline, role actions), Decision_Popup, Approvals_Inbox | 09 | skills/<fork>-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
 | 11 | RUN | `(start-app! 'keep-data)`; journeys T-01..T-04 (tests/) | J1, J2, J3, J4 pass as each actor | 10 | skills/journey-proof.md | built |
-| 12 | BUILD | `scripts/12-finance.scm` | ACT_Request_PlaceOrder, ACT_Request_RecordReceipt, ACT_Request_CopyToDraft, Order_Popup, Receipt_Popup | 10 | skills/mendixcli-idioms.md, skills/mendixcli-gotchas.md, skills/mendixcli-app-rules.md, skills/microflow-preflight.md | built |
-| 13 | BUILD | `scripts/13-overview.scm` | Request_Overview with filters (status, department, supplier, amount range, text) | 12 | skills/mendixcli-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
-| 14 | BUILD | `scripts/14-dashboard-nav.scm` | DS_Dashboard_Counts, Dashboard (role panels), home pages per role, sidebar menu final | 13 | skills/mendixcli-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
+| 12 | BUILD | `scripts/12-finance.scm` | ACT_Request_PlaceOrder, ACT_Request_RecordReceipt, ACT_Request_CopyToDraft, Order_Popup, Receipt_Popup | 10 | skills/<fork>-idioms.md, skills/<fork>-gotchas.md, skills/<fork>-app-rules.md, skills/microflow-preflight.md | built |
+| 13 | BUILD | `scripts/13-overview.scm` | Request_Overview with filters (status, department, supplier, amount range, text) | 12 | skills/<fork>-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
+| 14 | BUILD | `scripts/14-dashboard-nav.scm` | DS_Dashboard_Counts, Dashboard (role panels), home pages per role, sidebar menu final | 13 | skills/<fork>-idioms.md, skills/ui-preflight-pages.md, skills/design-spacing.md, skills/ui-loop.md | built |
 | 15 | HARNESS | `bin/mendix-gate.sh build PurchaseRequests`, then LOOK + CONFIRM per `module-review.md` (all journeys T-01..T-08, wiring sweep) | module summary no FAULT; review states N of N pages reviewed | 14 | skills/module-review.md, skills/testing-shape.md, skills/wiring-sweep.md | built |
 | 16 | HARNESS | `process-coherence-pass.md` over the whole app (one module: the persona chain J1–J6 across pages) | J1..J6 chain end to end | 15 | skills/process-coherence-pass.md | built |
-| CR-01 | BUILD | `scripts/CR-01-cost-centre.scm` | PurchaseRequest.CostCentre + access (Requester write while Draft), editor + request page field, Submit rule R-24; journey T-10 | 14 | skills/change-intake.md, skills/mendixcli-idioms.md | built |
-| CR-02 | BUILD | `scripts/CR-02-cfo-approver.scm` | role CFO + grants, WF_CreateCfoStep/WF_Target_Cfo, CfoApproval user task after the director's Approve, decider check per level, role-aware inbox source DS_Inbox_Steps, CFO demo seed; journey T-11 | CR-01 | skills/change-intake.md, skills/workflow-structure-rules.md, skills/mendixcli-idioms.md | built |
-| CR-03 | BUILD | `scripts/CR-03-team-requests.scm` | page Team_Requests (grid: number, title, requester, total, status; row → Request_Detail), Approver read rule on PurchaseRequest/LineItem/ApprovalStep for team requests, nav item for Approver, page access; journey T-12 | CR-02 | skills/change-intake.md, skills/mendixcli-idioms.md | built (+ CR-03b grid format) |
+| CR-01 | BUILD | `scripts/CR-01-cost-centre.scm` | PurchaseRequest.CostCentre + access (Requester write while Draft), editor + request page field, Submit rule R-24; journey T-10 | 14 | skills/change-intake.md, skills/<fork>-idioms.md | built |
+| CR-02 | BUILD | `scripts/CR-02-cfo-approver.scm` | role CFO + grants, WF_CreateCfoStep/WF_Target_Cfo, CfoApproval user task after the director's Approve, decider check per level, role-aware inbox source DS_Inbox_Steps, CFO demo seed; journey T-11 | CR-01 | skills/change-intake.md, skills/workflow-structure-rules.md, skills/<fork>-idioms.md | built |
+| CR-03 | BUILD | `scripts/CR-03-team-requests.scm` | page Team_Requests (grid: number, title, requester, total, status; row → Request_Detail), Approver read rule on PurchaseRequest/LineItem/ApprovalStep for team requests, nav item for Approver, page access; journey T-12 | CR-02 | skills/change-intake.md, skills/<fork>-idioms.md | built (+ CR-03b grid format) |
 | 20a | FIX | `scripts/20a-after-decision.scm` | judge J-05: Approve/Reject close the popup and the detail page behind it | CR-03 | skills/learned-popup-feedback-pattern.md | built |
 | 20b | FIX | `scripts/20b-qty-align.scm` | judge J-03: Qty right-aligned in line grids | CR-03 | — | built |
 | 20c | FIX | `app/theme/web/_purchaserequests.scss` | judge J-01/J-02 (P1): grids scroll with readable columns at 601-1100 px; list grids become one card per row at ≤ 600 px | CR-03 | skills/ui-preflight-pages.md | built |
@@ -202,13 +202,13 @@ Approvals_Inbox, Request_Overview, Admin_Home (+3 popups), Request_ApprovalTask:
 `(entity-view 'PurchaseRequests.PurchaseRequest)` etc.; six persistent entities + DashboardCounts (non-persistent).
 
 ### Build skills to read first
-skills/mendixcli-idioms.md, skills/mendixcli-gotchas.md, skills/mendixcli-app-rules.md,
+skills/<fork>-idioms.md, skills/<fork>-gotchas.md, skills/<fork>-app-rules.md,
 skills/security-is-not-a-later-script.md, skills/workflow-structure-rules.md, skills/ui-preflight-pages.md,
 skills/design-spacing.md, skills/ui-loop.md, skills/fixture-seeding.md, skills/journey-proof.md; server skills
 `mendix`, `mendix-domain-model`, `mendix-microflows`, `mendix-pages`, `mendix-security`, `mendix-workflows`.
 
 ### Write-route plan
-Every element is written by Scheme forms through `bin/mcp-call.py apply` (lead only). Theme SCSS files are written
+Every element is written by the model engine's scripts (lead only). Theme SCSS files are written
 on disk (`theme/web/*.scss`), no form needed. Nothing is hand-added.
 
 ### Document folder plan

@@ -1113,7 +1113,7 @@
       "id": "Q4",
       "question": "Native workflow or microflows?",
       "status": "Resolved",
-      "answer": "Native Mendix Workflow if CLI 0.0.7-beta models it; else microflow state machine (decided Stage 3)",
+      "answer": "Native Mendix Workflow if <model engine> models it; else microflow state machine (decided Stage 3)",
       "resolvedBy": "auto-mode (ASSUMED, PROJECT.md)"
     },
     {

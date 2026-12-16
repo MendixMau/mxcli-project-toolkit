@@ -27,7 +27,7 @@ Denominator: 4 construct kinds in the diagram, 4 rows above, all in row 9; no ha
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
 | 1 | BRIEF | check/create architecture/modules/MasterData/module-brief.md | MasterData brief covering rows 2-5 | — | module-brief.md | built |
-| 2 | BUILD | `init-project.sh --blank PurchaseRequests`; `scripts/02-scaffold.scm` | app PurchaseRequests (11.17), modules MasterData + PurchaseRequests, security Production, user roles Requester/Approver/SeniorApprover/Finance/Administrator + module roles, layout + navigation profile, workflow user entity | 1 | mendixcli-idioms.md, mendixcli-gotchas.md, security-is-not-a-later-script.md | built |
+| 2 | BUILD | `init-project.sh --blank PurchaseRequests`; `scripts/02-scaffold.scm` | app PurchaseRequests (11.17), modules MasterData + PurchaseRequests, security Production, user roles Requester/Approver/SeniorApprover/Finance/Administrator + module roles, layout + navigation profile, workflow user entity | 1 | <fork>-idioms.md, <fork>-gotchas.md, security-is-not-a-later-script.md | built |
 
 claims:
   F001/actors/0
@@ -60,7 +60,7 @@ claims:
 | 4 | RUN | `(start-app! 'keep-data)`, curl `dist/pages/MasterData.CostCenter_Overview.js`, journey T-08, one shot | docs/skeleton-proof.md: N of N skeleton steps proven | 3 | walking-skeleton.md, ui-loop.md | built |
 | 5 | HARNESS | `bin/mendix-gate.sh build MasterData`, then LOOK + CONFIRM per module-review.md | MasterData closed: build PASS, N of N pages reviewed | 4 | module-review.md | built |
 | 6 | BRIEF | check/create architecture/modules/PurchaseRequests/module-brief.md | PurchaseRequests brief covering rows 7-15 | 5 | module-brief.md | built |
-| 7 | BUILD | `scripts/07-pr-domain.scm` | PurchaseRequest, LineItem, ApprovalDecision, RequestCounter, enumerations, associations, access rules per role (BR-10) | 6 | security-is-not-a-later-script.md, mendixcli-idioms.md | built |
+| 7 | BUILD | `scripts/07-pr-domain.scm` | PurchaseRequest, LineItem, ApprovalDecision, RequestCounter, enumerations, associations, access rules per role (BR-10) | 6 | security-is-not-a-later-script.md, <fork>-idioms.md | built |
 
 claims:
   F002/domainEntities/0/* (69)

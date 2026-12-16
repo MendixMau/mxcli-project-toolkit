@@ -1,9 +1,12 @@
 # plan-render fixtures: captured, not hand-written
 
-These files were captured verbatim on 2026-12-16 from two HAM-fork (Mendix CLI) field builds, by the HAM
+These files were captured verbatim on 2026-12-16 from two HAM-fork field builds, by the HAM
 fork's own `bin/plan-render.sh` work (ham-toolkit PR #78, branch `lean/plan-render`, head 5701286e). They were
-copied from there unedited. Upstream changes:
+copied from there unedited, except for one redaction. Upstream changes:
 
+- the fork's model-engine name and version, its scripting route and its fork-only skill names are redacted
+  to `<model engine>`, `<engine scripting>` and `skills/<fork>-*.md` (upstream is public). Every row id, `claims:`
+  pointer and ledger table cell the fixture asserts on is verbatim;
 - each case's `docs/progress/TEST-PLAN.md` is left out, because the upstream prototype renders only the ledger
   half (#956, owner decision 2026-12-16);
 - the BRD sits in `<case>/brd/`, because the repo ignores `analysis/`. The fixture copies it to

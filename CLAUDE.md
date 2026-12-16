@@ -230,7 +230,7 @@ landed at 79,997. That one was harmless, but nothing stopped the next one from c
 
 ## Forks keep one structure — the HAM kit
 
-The HAM kit (the Mendix CLI fork) and this toolkit keep **one structure** (owner, 2026-12-16). A file the fork
+The HAM kit (a fork of this toolkit) and this toolkit keep **one structure** (owner, 2026-12-16). A file the fork
 keeps lives at upstream's path, and a port lands at the same path on both sides. Every difference, whether a
 deliberate cut, a file not ported yet, or a fork-only path, is a row in the fork's `PARITY.tsv`. The fork's CI
 checks it with `bin/parity-check.sh <upstream> <fork>` against a pinned upstream commit. So when you port

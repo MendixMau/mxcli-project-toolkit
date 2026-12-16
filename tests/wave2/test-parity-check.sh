@@ -16,9 +16,9 @@ bad() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
 U="$WORK/up"; F="$WORK/fork"
 mkdir -p "$U/bin/lib" "$U/skills" "$U/bug-logs/old" "$F/bin/lib" "$F/skills" "$F/ham"
 for p in bin/a.sh bin/lib/x.sh skills/s1.md skills/s2.md bug-logs/b.md bug-logs/old/c.md README.md; do printf 'x\n' > "$U/$p"; done
-for p in bin/a.sh bin/lib/x.sh skills/s1.md skills/mendixcli-loop.md ham/notes.md README.md; do printf 'y\n' > "$F/$p"; done
+for p in bin/a.sh bin/lib/x.sh skills/s1.md skills/forkonly-loop.md ham/notes.md README.md; do printf 'y\n' > "$F/$p"; done
 man() { printf '# upstream: abc1234\n%s' "$1" > "$F/PARITY.tsv"; }
-GOOD="$(printf 'bug-logs/**\tcut\tremoved whole\nskills/s2.md\tpending\tadded upstream after the fork\nskills/mendixcli-*.md\tfork-only\tMendix CLI route\nham/**\tfork-only\tHAM notes\n')"
+GOOD="$(printf 'bug-logs/**\tcut\tremoved whole\nskills/s2.md\tpending\tadded upstream after the fork\nskills/forkonly-*.md\tfork-only\tfork route\nham/**\tfork-only\tHAM notes\n')"
 
 echo "== T1: every difference declared — PASS, pending counted, pin shown =="
 man "$GOOD"; OUT="$("$PC" "$U" "$F")"; RC=$?
@@ -28,7 +28,7 @@ case "$OUT" in *"upstream pin abc1234"*) ok "pin printed" ;; *) bad "pin missing
 case "$OUT" in *"PARITY.tsv"*"MISSING"*|*"EXTRA"*) bad "manifest itself or a declared path reported" ;; *) ok "manifest not counted as a fork-only path" ;; esac
 
 echo "== T2: an undeclared cut and an undeclared fork-only file — FAIL =="
-man "$(printf 'skills/mendixcli-*.md\tfork-only\tMendix CLI route\nham/**\tfork-only\tHAM notes\nskills/s2.md\tpending\tx\n')"
+man "$(printf 'skills/forkonly-*.md\tfork-only\tfork route\nham/**\tfork-only\tHAM notes\nskills/s2.md\tpending\tx\n')"
 printf 'z\n' > "$F/bin/new.sh"
 OUT="$("$PC" "$U" "$F")"; RC=$?
 [ "$RC" -eq 1 ] && ok "exit 1" || bad "exit $RC"
@@ -44,7 +44,7 @@ case "$OUT" in *"WARN STALE"*"skills/gone.md"*) ok "stale row warned" ;; *) bad 
 [ "$RC" -eq 1 ] && ok "contradiction fails" || bad "exit $RC"
 
 echo "== T4: * stays in one segment, ** crosses; UNREVIEWED counted =="
-man "$(printf 'bug-logs/*\tcut\tUNREVIEWED\nskills/s2.md\tpending\tx\nskills/mendixcli-*.md\tfork-only\tx\nham/**\tfork-only\tx\n')"
+man "$(printf 'bug-logs/*\tcut\tUNREVIEWED\nskills/s2.md\tpending\tx\nskills/forkonly-*.md\tfork-only\tx\nham/**\tfork-only\tx\n')"
 OUT="$("$PC" "$U" "$F")"
 case "$OUT" in *"FAIL MISSING      bug-logs/old/c.md"*) ok "bug-logs/* does not cover bug-logs/old/c.md" ;; *) bad "$OUT" ;; esac
 case "$OUT" in *"1 unreviewed row(s)"*) ok "UNREVIEWED counted" ;; *) bad "$OUT" ;; esac

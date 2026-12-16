@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# parity-check.sh — keep a fork of this toolkit (the HAM / Mendix CLI kit) structurally the same as upstream.
+# parity-check.sh — keep a fork of this toolkit (the HAM kit) structurally the same as upstream.
 #
 #   bin/parity-check.sh <upstream-dir> <fork-dir> [--manifest FILE] [--seed]
 #
@@ -11,7 +11,7 @@
 #   cut        an upstream path the fork does not carry, by decision (`bug-logs/**` for a whole folder)
 #   pending    an upstream path the fork has not ported YET (added upstream after the fork, or not decided):
 #              declared, so it does not fail, but counted as the port backlog on every run
-#   fork-only  a fork path upstream does not have (`skills/mendixcli-*.md`)
+#   fork-only  a fork path upstream does not have (`skills/<fork>-*.md`)
 #   A moved file is one row of each. A reason of `UNREVIEWED` (what --seed writes) is allowed but counted.
 #   Globs: `*` stays within one path segment, `**` crosses folders, a trailing `/**` means "everything under".
 #

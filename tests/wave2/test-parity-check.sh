@@ -68,7 +68,7 @@ OUT="$("$PC" "$U2" "$F2")"; case "$OUT" in *"PASS — 0 undeclared"*) ok "that s
 N="$WORK/outer"; mkdir -p "$N"; git -C "$N" init -q; printf 'o\n' > "$N/o.txt"; git -C "$N" add o.txt; git -C "$N" -c user.email=t@t -c user.name=t commit -qm o
 cp -r "$U2" "$N/up"; cp -r "$F2" "$N/fk"
 OUT="$("$PC" "$N/up" "$N/fk")"; RC=$?
-case "$OUT" in *"PASS — 0 undeclared"*) ok "folders inside another repo are walked (not 0 tracked files)" ;; *) bad "rc $RC: $OUT" ;; esac
+case "$OUT" in *"upstream 2 files · fork 2"*"PASS — 0 undeclared"*) ok "folders inside another repo are walked (2 files each, not 0 tracked)" ;; *) bad "rc $RC: $OUT" ;; esac
 G="$WORK/g"; cp -r "$U2" "$G"; git -C "$G" init -q; git -C "$G" add .; git -C "$G" -c user.email=t@t -c user.name=t commit -qm g; printf 'untracked\n' > "$G/scratch.md"
 OUT="$("$PC" "$G" "$F2")"; case "$OUT" in *"upstream 2 files"*) ok "git mode lists tracked files only (untracked scratch ignored)" ;; *) bad "$OUT" ;; esac
 E="$WORK/e"; mkdir -p "$E"; "$PC" "$E" "$F2" >/dev/null 2>&1; [ $? -eq 2 ] && ok "empty upstream list → exit 2" || bad "empty upstream accepted"

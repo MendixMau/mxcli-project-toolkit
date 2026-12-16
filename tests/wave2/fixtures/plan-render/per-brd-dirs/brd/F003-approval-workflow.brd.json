@@ -1,0 +1,232 @@
+{
+  "id": "F003",
+  "title": "Approval by amount band (native workflow)",
+  "modules": [
+    "PurchaseRequests"
+  ],
+  "actors": [
+    "Approver",
+    "SeniorApprover",
+    "Finance"
+  ],
+  "useCases": [
+    {
+      "id": "UC301",
+      "title": "Approve or reject a request (approver step)",
+      "actors": [
+        "Approver"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Approver opens task from inbox",
+        "2. Reviews request, lines and history",
+        "3. Approves, or rejects with a comment"
+      ],
+      "acceptanceCriteria": [
+        "Decision logged",
+        "Band 1 approve → Approved; Band 2/3 approve → senior step",
+        "Reject → Rejected, comment mandatory (BR-05)",
+        "Requester never gets the task (BR-01)"
+      ],
+      "screens": [
+        "PurchaseRequest_ApproveTask"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC302",
+      "title": "Senior approval step (band 2 and 3)",
+      "actors": [
+        "SeniorApprover"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Senior approver opens task",
+        "2. Approves or rejects with a comment"
+      ],
+      "acceptanceCriteria": [
+        "Band 2 approve → Approved; Band 3 approve → finance step"
+      ],
+      "screens": [
+        "PurchaseRequest_ApproveTask"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC303",
+      "title": "Finance budget step (band 3)",
+      "actors": [
+        "Finance"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Finance opens task",
+        "2. Approves or rejects with a comment"
+      ],
+      "acceptanceCriteria": [
+        "Approve → Approved"
+      ],
+      "screens": [
+        "PurchaseRequest_ApproveTask"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC304",
+      "title": "See approval history",
+      "actors": [
+        "Requester",
+        "Approver",
+        "SeniorApprover",
+        "Finance",
+        "Administrator"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. User opens a request detail",
+        "2. History lists each decision"
+      ],
+      "acceptanceCriteria": [
+        "Every decision shows step, decision, comment, who, when"
+      ],
+      "screens": [
+        "PurchaseRequest_Detail"
+      ],
+      "status": "proposed"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "ApprovalDecision",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "Step",
+          "type": "Enumeration",
+          "mandatory": true,
+          "enumeration": "ApprovalStep"
+        },
+        {
+          "name": "Decision",
+          "type": "Enumeration",
+          "mandatory": true,
+          "enumeration": "DecisionOutcome"
+        },
+        {
+          "name": "Comment",
+          "type": "String",
+          "mandatory": false,
+          "length": 2000
+        },
+        {
+          "name": "DecidedOn",
+          "type": "DateTime",
+          "mandatory": true
+        },
+        {
+          "name": "DecidedByName",
+          "type": "String",
+          "mandatory": false,
+          "length": 200
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "owner"
+      ],
+      "associations": [
+        {
+          "name": "ApprovalDecision_PurchaseRequest",
+          "target": "PurchaseRequest",
+          "type": "ManyToOne",
+          "owner": "ApprovalDecision"
+        }
+      ]
+    }
+  ],
+  "enumerations": [
+    {
+      "name": "ApprovalStep",
+      "module": "PurchaseRequests",
+      "values": [
+        "Approver",
+        "SeniorApprover",
+        "Finance"
+      ]
+    },
+    {
+      "name": "DecisionOutcome",
+      "module": "PurchaseRequests",
+      "values": [
+        "Approved",
+        "Rejected"
+      ]
+    }
+  ],
+  "businessRules": [
+    {
+      "id": "BR-01",
+      "rule": "The requester is excluded from every approval task on their own request",
+      "trigger": "task targeting",
+      "onViolation": "task not offered"
+    },
+    {
+      "id": "BR-04",
+      "rule": "Band: <5,000 Band1 (Approver); 5,000-<25,000 Band2 (+Senior); ≥25,000 Band3 (+Finance); fixed at submit",
+      "trigger": "submit / workflow decision",
+      "onViolation": "n/a"
+    },
+    {
+      "id": "BR-05",
+      "rule": "A rejection needs a comment",
+      "trigger": "reject",
+      "onViolation": "validation message, task stays open"
+    }
+  ],
+  "pages": [
+    {
+      "name": "PurchaseRequest_ApproveTask",
+      "module": "PurchaseRequests",
+      "purpose": "Workflow user-task page: request summary, lines, history, comment, Approve/Reject"
+    }
+  ],
+  "microflows": [
+    {
+      "name": "ACT_Task_Approve",
+      "module": "PurchaseRequests",
+      "purpose": "Log decision, complete task with outcome Approve"
+    },
+    {
+      "name": "ACT_Task_Reject",
+      "module": "PurchaseRequests",
+      "purpose": "BR-05, log decision, complete task with outcome Reject"
+    },
+    {
+      "name": "WF_SetStatus",
+      "module": "PurchaseRequests",
+      "purpose": "Called by the workflow to set Approved/Rejected and DecidedOn"
+    }
+  ],
+  "workflows": [
+    {
+      "name": "PR_Approval",
+      "module": "PurchaseRequests",
+      "context": "PurchaseRequests.PurchaseRequest",
+      "shape": "user task Approver → decision on Band → Senior → decision → Finance; any Reject ends Rejected"
+    }
+  ],
+  "openQuestions": [],
+  "sourceKB": [
+    "KB_PR_Requirements.md"
+  ],
+  "provenance": "interview"
+}

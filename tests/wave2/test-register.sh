@@ -18,8 +18,8 @@
 # Plus: 31 non-person --by values refused (roles, models, spec, "the brief", "docs/brief", one
 # letter) while "J. Smith" and "Dr. Jansen" are accepted; a line id naming
 # another file refused; a CONFIRMED row still stamped auto-mode keeps its real prior state.
-# (Upstream: no skill routes register.sh until #955's measurement passes, so the HAM fork's
-# "interview-protocol.md example runs" case is not carried.)
+# (Upstream: interview-protocol.md's pointer, `confirm <project> <line-id> --by <person>`, is the
+# positional form the confirm cases below exercise; the HAM fork's example-runs case is not carried.)
 # Plus: a CRLF register keeps CRLF; the register under analysis/<name>/ (two-tree layout) is the
 # one written; two differing registers refuse (exit 2).
 set -uo pipefail

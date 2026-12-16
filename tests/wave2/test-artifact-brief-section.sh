@@ -4,14 +4,14 @@
 # obligation-check.sh (_ob_find, match brief) already accept — and the three readers use one
 # byte-identical heading expression, so they cannot drift apart again.
 #
-#   tests/wave2/test-artifact-brief-section.sh /path/to/bin/lib/artifact-check.sh
+# usage: tests/wave2/test-artifact-brief-section.sh bin/lib/artifact-check.sh   (run-all.sh resolves the subject from this line)
 #
 # Positive control: against master's artifact-check.sh, T1 reads PENDING and T4 finds two
 # copies of the expression instead of three — both assertions fail.
 # Input shape is the issue's repro (#950), which is the form skills/module-brief.md prescribes
 # for single-module projects. Synthetic trees only — no field run is claimed here.
 set -uo pipefail
-LIB="${1:?usage: test-artifact-brief-section.sh /path/to/bin/lib/artifact-check.sh}"
+LIB="${1:?usage: test-artifact-brief-section.sh /path/to/artifact-check.sh}"
 LIB="$(cd "$(dirname "$LIB")" && pwd)/$(basename "$LIB")"
 TK="$(cd "$(dirname "$LIB")/../.." && pwd)"
 WORK="$(mktemp -d /tmp/artbrief.XXXXXX)"
@@ -64,7 +64,7 @@ n="$(grep -c -F -- "$EXPR" "$TK/bin/gate-check.sh")"
 grep -nE "Module brief \+\(—\|-\)" "$TK/bin/gate-check.sh" "$LIB" "$TK/bin/lib/obligation-check.sh" >/dev/null \
   && bad "a narrower private brief pattern is still present" || ok "no narrower private brief pattern left"
 # The Python reader (progress-report.py) cannot share the sed text; it must accept the same forms.
-PY="$(command -v python3 || command -v python)"
+. "$TK/bin/lib/portable.sh"; PY="$(resolve_py || true)"   # a name on PATH is not an interpreter on Windows
 if [ -n "$PY" ]; then
   # The path goes in as an argument, never pasted into the -c code: MSYS converts argv paths for
   # native Windows Python, not paths inside a string (review of #958).

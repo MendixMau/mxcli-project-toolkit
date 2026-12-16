@@ -3985,7 +3985,7 @@ case "$REQUESTED_STAGE" in
       _dc_first="$(grep -m1 -E '^(empty|NOT DONE): ' "$_dc" | tr -d '\r')"
       case "$_dc_res" in
         PASS*) printf 'Demo coverage (stage 6, MANUAL): PASS — %s\n' "$_dc_head" ;;
-        FAIL*) printf 'Demo coverage (stage 6, MANUAL): %s — %s; first: %s (docs/progress/demo-coverage.txt)\n' "$_dc_res" "$_dc_head" "${_dc_first:-see the report}" ;;
+        FAIL*) printf 'Demo coverage (stage 6, MANUAL): FAIL — %s; first: %s (docs/progress/demo-coverage.txt)\n' "$_dc_head" "${_dc_first:-see the report}" ;;
         *)     printf 'Demo coverage (stage 6, MANUAL): unreadable — docs/progress/demo-coverage.txt has no RESULT line; re-run tests/e2e/demo-coverage.js\n' ;;
       esac
     fi

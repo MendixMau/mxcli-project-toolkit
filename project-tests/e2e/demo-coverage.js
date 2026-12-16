@@ -9,7 +9,8 @@
 // Field (HAM fork, Dec 2026): a purchase-request build's CFO inbox and dashboard were empty on demo data — no
 // request above the CFO threshold was seeded — and an independent app judge rated it the build's only P1.
 //
-// Per role (tests/users.json, {"role": "login"}, or --users <logins>): sign in through helpers.js loginOnce
+// Per role (--users <logins>, the build plan's demo users — brd-to-build-plan.md, with DEMO_PASSWORD in the
+// git-ignored .env — or a tests/users.json {"role": "login"} the tester writes once): sign in through helpers.js loginOnce
 // (password from $DEMO_PASSWORD only; $DEMO_PW is accepted as the HAM fork's name), count the items of every
 // visible list on the home page, then open each menu item the role sees (sidebar, top bar, navigation tree; groups
 // expand) and count again. A list is a Data grid 2 (body rows with a cell), a list view, a gallery, a template grid
@@ -182,7 +183,7 @@ async function collect(L, roles, U) {
 // The upstream sign-in adapter (the HAM fork signs in through its own tests/lib.js): the same L interface
 // collect() uses — BASE, start, stop, login(role) -> {page}, logout, settle, menu (optional, absent here).
 function upstreamLib(users, pass) {
-  const H = require('./helpers'), cfg = require('./config'), { settle } = require('./settle');
+  const H = require('./helpers'), { cfg } = require('./config'), { settle } = require('./settle');   // config.js exports { cfg, … }
   const L = { BASE: cfg.baseUrl, _b: null, _page: null };
   L.start = async () => { const { browser, page } = await H.launchBrowser(); L._b = browser; L._page = page; };
   L.stop = async () => { if (L._b) await L._b.close().catch(() => {}); };

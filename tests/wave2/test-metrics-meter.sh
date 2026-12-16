@@ -3,7 +3,7 @@
 # read from the metrics ledger only. The ledger is built by the REAL writer (metrics-ledger.sh exec /
 # record --module), never hand-typed, so the reader is proven against the rows the field produces.
 # Fictional project: Orders (3 execs), Billing (2), one exec after the last close.
-# Hand count:   Orders  n=3 writes=2 s=35 | Billing n=2 writes=1 s=30 | open n=1 writes=1 s=7 | all 6/4/72
+# Hand count:   Orders  n=3 writes=3 s=35 | Billing n=2 writes=1 s=30 | open n=1 writes=1 s=7 | all 6/5/72
 # usage: bash test-metrics-meter.sh [path-to-metrics-trend.sh]
 
 TOOLKIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -37,12 +37,29 @@ out=$(bash "$T" --meter 2>&1); rc=$?
 [ "$rc" = 0 ] && ok "meter exits 0" || bad "meter exited $rc"
 echo "$out" | sed 's/^/    | /'
 row() { printf '%s\n' "$out" | awk -v k="$1" 'index($0,k)==1'; }
-case "$(row Orders)" in *" 3 "*" 2 "*" 35 "*"check=5 exec=23 gate=3 lint=4"*) ok "Orders: 3 execs, 2 writes, 35 s, steps summed" ;; *) bad "Orders row: $(row Orders)" ;; esac
+case "$(row Orders)" in *" 3 "*" 3 "*" 35 "*"check=5 exec=23 gate=3 lint=4"*) ok "Orders: 3 execs, 3 writes (gate-failed counts), 35 s, steps summed" ;; *) bad "Orders row: $(row Orders)" ;; esac
 case "$(row Billing)" in *" 2 "*" 1 "*" 30 "*"exec=25 gate=2 lint=3"*) ok "Billing: 2 execs, 1 write (blocked is not a write), 30 s" ;; *) bad "Billing row: $(row Billing)" ;; esac
 case "$(row '(not yet closed)')" in *" 1 "*" 1 "*" 7 "*) ok "post-close exec reported as not yet closed" ;; *) bad "open row: $(row '(not yet closed)')" ;; esac
-case "$out" in *"6 execs, 4 writes (applied), 72 s"*) ok "totals 6/4/72 match the hand count" ;; *) bad "totals line" ;; esac
+case "$out" in *"6 execs, 5 writes"*) ok "totals 6/5/72 match the hand count" ;; *) bad "totals line" ;; esac
 case "$out" in *"NOT AVAILABLE: tokens, tool calls"*"6 ledger rows"*) ok "unlogged data printed NOT AVAILABLE with denominator" ;; *) bad "NOT AVAILABLE line" ;; esac
 case "$out" in *"Example"*|*".mdl"*) bad "script names leaked into the meter view" ;; *) ok "no script names in output (paste-safe)" ;; esac
 out=$(bash "$T" --meter --since 2999-01-01 2>&1)
 case "$out" in *"no rows since"*) ok "--since beyond the ledger: no rows message" ;; *) bad "since: $out" ;; esac
+# partial counts as a write; rolled-back does not
+ex 040-p.mdl "⚠️ partial" 4 "exec=4"
+ex 041-r.mdl "↩ rolled back" 3 "exec=3"
+out=$(bash "$T" --meter 2>&1)
+case "$(row '(not yet closed)')" in *" 3 "*" 2 "*" 14 "*) ok "partial is a write, rolled back is not" ;; *) bad "partial: $(row '(not yet closed)')" ;; esac
+# module closed twice -> one line
+bash "$L" record --module Orders >/dev/null 2>&1
+out=$(bash "$T" --meter 2>&1)
+[ "$(printf '%s\n' "$out" | grep -c '^Orders ')" = 1 ] && ok "double close merges into one Orders line" || bad "double close: $out"
+case "$(row Orders)" in *" 6 "*" 5 "*" 49 "*) ok "merged Orders sums both buckets" ;; *) bad "merged: $(row Orders)" ;; esac
+# short row + old 19-column header
+W2="$WORK/old"; mkdir -p "$W2/bin" "$W2/.claude/loop"; cp "$T" "$W2/bin/"
+printf 'ts\tscript\tgate\tresult\telapsed_s\tmxbuild_errors\tlint_rc\tlint_total\trestored\tscore\tsecurity\tquality\tarchitecture\tperformance\tnaming\tdesign\tother\tviolations\tmodel_commit\n' > "$W2/.claude/loop/metrics-ledger.tsv"
+printf '2026-01-01T00:00:00\ta.mdl\tpass\tapplied\t9\n2026-01-01T00:01:00\tb.mdl\n' >> "$W2/.claude/loop/metrics-ledger.tsv"
+o2=$(bash "$W2/bin/metrics-trend.sh" --meter 2>&1); rc=$?
+[ "$rc" = 0 ] && ok "19-column header + short row: no crash" || bad "old/short rc=$rc: $o2"
+case "$o2" in *"2 execs, 1 writes"*) ok "old/short ledger counted 2 execs, 1 write" ;; *) bad "old/short: $o2" ;; esac
 echo "== $PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

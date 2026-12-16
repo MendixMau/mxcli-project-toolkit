@@ -28,7 +28,11 @@
 #                                           # (#970). Reads this ledger only; execs since the previous
 #                                           # module-close row belong to the module that row closes, execs
 #                                           # after the last close print as "(not yet closed)". Writes =
-#                                           # execs whose result starts "applied". Not logged here, so printed
+#                                           # execs whose result starts "applied", plus partial and gate-failed
+#                                           # (statements stayed in the model); rolled-back / blocked / refused
+#                                           # are not writes. An exec on module A after A closed is attributed to
+#                                           # the NEXT close (or "(not yet closed)"); a module closed twice is one
+#                                           # line. Not logged here, so printed
 #                                           # NOT AVAILABLE: tokens, tool calls, time before the first exec.
 #
 # Exit 0 with output; 2 when there is no ledger yet (no exec has run here). Read-only.
@@ -63,7 +67,7 @@ while [ $# -gt 0 ]; do
     --score) MODE="score" ;;
     --meter) MODE="meter" ;;
     --since) SINCE="${2:-}"; [ -n "$SINCE" ] || { echo "metrics-trend: --since needs a date" >&2; exit 2; }; shift ;;
-    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
     *) echo "metrics-trend: unknown argument $1" >&2; exit 2 ;;
   esac
   shift
@@ -111,20 +115,28 @@ if mode == "meter":
     def fresh(): return {"n": 0, "w": 0, "s": 0.0, "steps": {}}
     mods = []; cur = fresh(); tot = fresh()
     for r in rows:
-        if r.get("result") == "score-only": continue
-        if r.get("result") == "module-close":
-            name = (r.get("script") or "").split(":", 1)[-1].strip() or "?"
-            mods.append((name, cur)); cur = fresh(); continue
+        r = {k: (v or "") for k, v in r.items() if k is not None}   # short rows: DictReader fills None
+        res = r.get("result", "")
+        if res == "score-only": continue
+        if res == "module-close":
+            name = r.get("script", "").split(":", 1)[-1].strip() or "?"
+            for i, (nm, b0) in enumerate(mods):           # a module closed twice is one line
+                if nm == name:
+                    for k in ("n", "w", "s"): b0[k] += cur[k]
+                    for k, v in cur["steps"].items(): b0["steps"][k] = b0["steps"].get(k, 0) + v
+                    break
+            else: mods.append((name, cur))
+            cur = fresh(); continue
         for b in (cur, tot):
             b["n"] += 1
-            if r.get("result", "").startswith("applied"): b["w"] += 1
+            if res.startswith("applied") or res in ("partial", "gate-failed"): b["w"] += 1
             e = num(r.get("elapsed_s"))
             if e is not None: b["s"] += e
             for kv in (r.get("step_s") or "").split(";"):
                 k, _, v = kv.partition("=")
                 if k and num(v) is not None: b["steps"][k] = b["steps"].get(k, 0) + num(v)
     if cur["n"]: mods.append(("(not yet closed)", cur))
-    print("== meter: %d execs, %d writes (applied), %.0f s in exec, %s → %s" % (tot["n"], tot["w"], tot["s"], rows[0]["ts"][:10], rows[-1]["ts"][:10]))
+    print("== meter: %d execs, %d writes (applied, partial, gate-failed: all left statements in the model; rolled-back, blocked, refused, patch-failed are not), %.0f s in exec, %s → %s" % (tot["n"], tot["w"], tot["s"], rows[0]["ts"][:10], rows[-1]["ts"][:10]))
     print("%-24s %6s %7s %9s  %s" % ("module", "execs", "writes", "seconds", "by step"))
     for name, b in mods:
         st = " ".join("%s=%.0f" % kv for kv in sorted(b["steps"].items())) or "-"

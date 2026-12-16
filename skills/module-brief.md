@@ -311,7 +311,7 @@ never covered) is fed back here, not silently fixed in the model with the brief 
 
 ## How the mdl-agent Uses It
 
-**Short form for dispatch.** `project-bin/short-brief.sh <project> <Module>` prints the one-page projection (this module's `todo` rows, the decision sections, unchecked open questions); equal quality at ~1/3 the words in the A/B (`tests/wave2/fixtures/short-brief/AB.md`). The full brief stays the gate artifact.
+**Short form:** `project-bin/short-brief.sh <project> <Module>` prints a one-page projection of this brief and the plan's unbuilt rows (not yet A/B-proven; the full brief stays the gate artifact).
 
 1. **Step 1 of every build task:** read the module brief. It replaces "read the task spec and hunt
    for context" — the brief *is* the context, pre-synthesized.

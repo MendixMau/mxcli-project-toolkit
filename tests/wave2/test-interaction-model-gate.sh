@@ -363,6 +363,34 @@ OUT="$(run "$P")"
 case "$(imline "$OUT")" in *"0 approval/user-task use cases detected in 1 BRD use cases (confirm none exist)"*) ok "zero-detected summary names the denominator searched" ;; *) bad "$(imline "$OUT")" ;; esac
 case "$(imline "$OUT")" in *"0 of 0 BRD approval"*) bad "bare '0 of 0' still printed" ;; *) ok "no bare '0 of 0'" ;; esac
 
+echo "== T20 (#949, captured field input): workflow user tasks first, title match as the fallback =="
+FX="$(cd "$(dirname "$0")" && pwd)/fixtures/interaction-model-949"
+mkfield() {
+  local d="$WORK/$1"; mkdir -p "$d/analysis/purchase-requests/knowledge-base/brd" "$d/design"
+  printf '# PROJECT.md — fixture\nEntry mode: requirements-driven\n' > "$d/PROJECT.md"
+  cp "$FX/F001-purchase-requests.brd.json" "$d/analysis/purchase-requests/knowledge-base/brd/"
+  cp "$FX/interaction-model.md" "$d/design/"
+  echo "$d"
+}
+IMC="$(cd "$(dirname "$GATE")" && pwd)/lib/interaction-model-check.sh"
+P="$(mkfield t20a)"; OUT="$(bash "$IMC" "$P")"
+case "$(imline "$OUT")" in *"PASS"*"3 of 3 BRD approval/user-task"*) ok "captured build: 3 of 3 workflow user tasks in the inbox (master read 0 of 0)" ;; *) bad "$(imline "$OUT")" ;; esac
+P="$(mkfield t20b)"
+grep -v -E '^\| (ManagerApproval|DirectorApproval|CfoApproval)' "$FX/interaction-model.md" > "$P/design/interaction-model.md"
+OUT="$(bash "$IMC" "$P")"
+for t in ManagerApproval DirectorApproval CfoApproval; do
+  case "$OUT" in *"FAIL   task F001/$t"*) ok "$t demanded once its inbox row is gone" ;; *) bad "$t not demanded: $(imline "$OUT")" ;; esac
+done
+P="$(mkfield t20c)"; B="$P/analysis/purchase-requests/knowledge-base/brd/F001-purchase-requests.brd.json"
+jq 'del(.workflows)' "$FX/F001-purchase-requests.brd.json" > "$B"
+OUT="$(bash "$IMC" "$P")"
+for u in UC011 UC012 UC013 UC021; do
+  case "$OUT" in *"FAIL   task F001/$u"*) ok "$u detected by title (actor-first)" ;; *) bad "$u missed: $(imline "$OUT")" ;; esac
+done
+for u in UC007 UC010; do
+  case "$OUT" in *"task F001/$u"*) bad "$u demanded (false positive)" ;; *) ok "$u not demanded" ;; esac
+done
+
 rm -rf "$WORK"
 echo ""
 echo "test-interaction-model-gate: $PASS passed, $FAIL failed"

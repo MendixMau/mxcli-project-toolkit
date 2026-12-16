@@ -249,13 +249,30 @@ IM_EOF
         manual="a BRD did not parse as JSON — roles could not be read; cannot evaluate, which is not a pass"
       fi
       n_ucs="$(jq -s '[.[] | (.useCases // [])[]] | length' "${files[@]}" 2>/dev/null || echo 0)"
-      if ! tasks="$(jq -r '. as $b | (.useCases // [])[]
-                 | select(
-                     ((.title // "") | tostring
-                        | test("\\b(approves?|rejects?|reviews?|decides?|signs?[- ]offs?)\\b"; "i")
-                          or test("user ?task"; "i"))
-                     or ([(.mdlRefs // [])[]? | tostring | select(test("user ?task"; "i"))] | length > 0))
-                 | [($b.id // (input_filename | split("/") | last | sub("\\.brd\\.json$"; ""))), (.id // ""), (.title // "")]
+      # Workflow user tasks first (#949 item 2): a BRD whose top-level `workflows[]` names
+      # "UserTask <Name> (...)" steps (or step objects of type UserTask) owes an inbox entry per
+      # task NAME — that is what an interaction model lists (field: HAM X1, whose Step-2 rows are
+      # ManagerApproval / DirectorApproval / CfoApproval, not use-case ids). Only a BRD with no
+      # workflow user task falls back to the approval-verb title match. brd-generation.md does
+      # not define `workflows`; it is read when present and never required.
+      if ! tasks="$(jq -r '. as $b
+                 | ($b.id // (input_filename | split("/") | last | sub("\\.brd\\.json$"; ""))) as $id
+                 | ([ ($b.workflows // [] | if type == "array" then .[] else empty end
+                      | objects | (.steps // []) | if type == "array" then .[] else empty end
+                      | if type == "string" then (capture("(^|[^A-Za-z])User ?Task\\s+(?<n>[A-Za-z_][A-Za-z0-9_]*)"; "i")? | .n)
+                        elif type == "object" and (((.type // .kind // "") | tostring) | test("^user ?task$"; "i")) then (.name // empty | tostring)
+                        else empty end) ] | unique) as $wt
+                 | if ($wt | length) > 0 then
+                     $wt[] | [$id, ., "workflow user task " + .]
+                   else
+                     ($b.useCases // [])[]
+                     | select(
+                         ((.title // "") | tostring
+                            | test("\\b(approves?|rejects?|reviews?|decides?|signs?[- ]offs?)\\b"; "i")
+                              or test("user ?task"; "i"))
+                         or ([(.mdlRefs // [])[]? | tostring | select(test("user ?task"; "i"))] | length > 0))
+                     | [$id, (.id // ""), (.title // "")]
+                   end
                  | @tsv' "${files[@]}" 2>/dev/null)"; then
         manual="a BRD did not parse as JSON — user tasks could not be read; cannot evaluate, which is not a pass"
       fi
@@ -353,7 +370,7 @@ IM_EOF
   if [ -n "$manual" ]; then
     counts="roles/user tasks: NOT CHECKED ($manual); $n_wf_ok of $n_wf wireframes carry a valid Page parameter line"
   else
-    local tasks_txt="$n_tasks_ok of $n_tasks BRD approval/user-task use cases are named under an Inbox heading"
+    local tasks_txt="$n_tasks_ok of $n_tasks BRD approval/user-task use cases (or workflow user tasks) are named under an Inbox heading"
     # "0 of 0" read as a pass when the detector simply missed every approval (#949): say what
     # was searched, so a reader can tell "none exist" from "none found".
     if [ "$n_tasks" -eq 0 ] && [ "${n_ucs:-0}" -gt 0 ] 2>/dev/null; then

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fixture for #956: bin/plan-render.sh (prototype) — coverage-ledger Table 1 rendered from the build plan's
+# usage: tests/wave2/test-plan-render.sh bin/plan-render.sh   (run-all.sh resolves the subject from this line)
 # `claims:`. Input: three HAM field builds captured verbatim (tests/wave2/fixtures/plan-render/CAPTURE.md).
 #
 #   tests/wave2/test-plan-render.sh /path/to/bin/plan-render.sh
@@ -9,7 +10,7 @@
 # creates a ledger where none exists, is idempotent, keeps hand text outside the markers, and that --check
 # reports drift. Positive control: on master the script does not exist (every case fails).
 set -uo pipefail
-PR="${1:?usage: test-plan-render.sh /path/to/bin/plan-render.sh}"
+PR="${1:?usage: test-plan-render.sh /path/to/plan-render.sh}"
 PR="$(cd "$(dirname "$PR")" && pwd)/$(basename "$PR")"
 FX="$(cd "$(dirname "$0")" && pwd)/fixtures/plan-render"
 WORK="$(mktemp -d /tmp/planrender.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT

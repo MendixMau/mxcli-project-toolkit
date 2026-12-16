@@ -301,7 +301,7 @@ IM_EOF
         lines="$lines  WAIVED task $unit — $r"$'\n'
       else
         n_fail=$((n_fail+1))
-        lines="$lines  FAIL   task $unit \"$title\" — not named on any line (row or bullet) under an Inbox heading of $rel (interaction-model.md Step 2)"$'\n'
+        lines="$lines  FAIL   task $unit \"$title\" — not named on any line (row or bullet) under an Inbox heading of $rel (interaction-model.md Step 2); not an approval task? add \"$uc_id none — <reason>\" under the Inbox heading, or waive it: \"Waived artifact interaction-model/$unit: <reason>\""$'\n'
       fi
     done <<IM_EOF
 $tasks

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fixture for bin/parity-check.sh: a fork keeps upstream's structure, every difference declared in PARITY.tsv.
+# usage: tests/wave2/test-parity-check.sh bin/parity-check.sh   (run-all.sh resolves the subject from this line)
 #
 #   tests/wave2/test-parity-check.sh /path/to/bin/parity-check.sh
 #
@@ -7,7 +8,7 @@
 # the HAM kit — is cited in the PR, not repeated here (the fork is private). Positive control: on master the
 # script does not exist.
 set -uo pipefail
-PC="${1:?usage: test-parity-check.sh /path/to/bin/parity-check.sh}"
+PC="${1:?usage: test-parity-check.sh /path/to/parity-check.sh}"
 PC="$(cd "$(dirname "$PC")" && pwd)/$(basename "$PC")"
 WORK="$(mktemp -d /tmp/parity.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
 PASS=0; FAIL=0

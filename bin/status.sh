@@ -227,6 +227,7 @@ OB_PENDING="$(printf '%s\n' "$GC" | grep -E '^Obligation ' | grep -E ' (PENDING|
 # place in NEXT whatever the stage line says: a hand-written or lagging line must not hide the
 # module passes a project with an opened module owes (review of #326). The FIRST "Stage N" on the
 # line is the stage; the screen's "obligations pending" line still lists final-look.
+# demo-data (from Stage 6, like final-look) is hidden from NEXT the same way.
 OB_NEXT="$OB_PENDING"
 case "$STAGE_LINE" in *"(derived by gate-check"*)
   CUR_STAGE="$(printf '%s\n' "$STAGE_LINE" | grep -oE 'Stage [0-9P]' | head -1 | sed 's/^Stage //')"
@@ -236,7 +237,7 @@ case "$STAGE_LINE" in *"(derived by gate-check"*)
     [0-9]:[0-9]*) [ "$CUR_STAGE" -lt "$FL_FROM" ] && _behind=1 || _behind=0 ;;
     *) _behind=0 ;;
   esac
-  [ "$_behind" = 1 ] && OB_NEXT="$(printf '%s\n' "$OB_PENDING" | tr ',' '\n' | sed -E 's/^ +//' | grep -v '^final-look:' | paste -s -d, - | sed 's/,/, /g')" ;;
+  [ "$_behind" = 1 ] && OB_NEXT="$(printf '%s\n' "$OB_PENDING" | tr ',' '\n' | sed -E 's/^ +//' | grep -vE '^(final-look|demo-data):' | paste -s -d, - | sed 's/,/, /g')" ;;
 esac
 MOD_OPENED="$(printf '%s\n' "$GC" | grep -m1 -E '^Obligation look ' | grep -q 'no module has been opened' && echo 0 || echo '≥1')"
 GC_NEXT="$(printf '%s\n' "$GC" | grep -m1 '^Next up:' | sed 's/^Next up: *//')"

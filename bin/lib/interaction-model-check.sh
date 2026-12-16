@@ -233,7 +233,7 @@ mxtk_interaction_model_check() {
   local rel="${im#"$root"/}"
 
   # ── (a) and (b): roles and user tasks, from the BRDs ──────────────────────────────────────
-  local brds roles="" tasks="" n_ucs=0 n_roles=0 n_roles_ok=0 n_roles_open=0 n_tasks=0 n_tasks_ok=0
+  local brds roles="" tasks="" n_ucs=0 n_assumed=0 n_roles=0 n_roles_ok=0 n_roles_open=0 n_tasks=0 n_tasks_ok=0
   brds="$(discover_brds "$root")"
   if [ -n "$brds" ]; then
     if ! command -v jq >/dev/null 2>&1; then
@@ -259,20 +259,19 @@ IM_EOF
                  | ($b.id // (input_filename | split("/") | last | sub("\\.brd\\.json$"; ""))) as $id
                  | ([ ($b.workflows // [] | if type == "array" then .[] else empty end
                       | objects | (.steps // []) | if type == "array" then .[] else empty end
-                      | if type == "string" then (capture("(^|[^A-Za-z])User ?Task\\s+(?<n>[A-Za-z_][A-Za-z0-9_]*)"; "i")? | .n)
+                      | if type == "string" then (capture("(^|[^A-Za-z])User ?Task\\s+(?<n>[A-Za-z_][A-Za-z0-9_]*)"; "i")? | .n | select(test("^[A-Z]")))
                         elif type == "object" and (((.type // .kind // "") | tostring) | test("^user ?task$"; "i")) then (.name // empty | tostring)
                         else empty end) ] | unique) as $wt
-                 | if ($wt | length) > 0 then
-                     $wt[] | [$id, ., "workflow user task " + .]
-                   else
-                     ($b.useCases // [])[]
+                 | ( $wt[] | [$id, ., "workflow user task " + .] ),
+                   ( ($b.useCases // [])[]
                      | select(
                          ((.title // "") | tostring
                             | test("\\b(approves?|rejects?|reviews?|decides?|signs?[- ]offs?)\\b"; "i")
                               or test("user ?task"; "i"))
                          or ([(.mdlRefs // [])[]? | tostring | select(test("user ?task"; "i"))] | length > 0))
-                     | [$id, (.id // ""), (.title // "")]
-                   end
+                     # with workflow user tasks present the title matches are ASSUMED to be those
+                     # tasks — counted and said, never demanded (review of #959)
+                     | [$id, ((if ($wt | length) > 0 then "~" else "" end) + (.id // "")), (.title // "")] )
                  | @tsv' "${files[@]}" 2>/dev/null)"; then
         manual="a BRD did not parse as JSON — user tasks could not be read; cannot evaluate, which is not a pass"
       fi
@@ -305,6 +304,7 @@ IM_EOF
       [ -n "$row" ] || continue
       brd_id="${row%%$'\t'*}"; row="${row#*$'\t'}"
       uc_id="${row%%$'\t'*}"; title="${row#*$'\t'}"
+      case "$uc_id" in "~"*) n_assumed=$((n_assumed+1)); continue ;; esac
       n_tasks=$((n_tasks+1))
       found=""
       if [ -n "$inbox" ]; then
@@ -376,6 +376,7 @@ IM_EOF
     if [ "$n_tasks" -eq 0 ] && [ "${n_ucs:-0}" -gt 0 ] 2>/dev/null; then
       tasks_txt="0 approval/user-task use cases detected in $n_ucs BRD use cases (confirm none exist)"
     fi
+    [ "$n_assumed" -gt 0 ] && tasks_txt="$tasks_txt ($n_assumed approval-titled use case(s) assumed covered by workflow user tasks — confirm)"
     counts="$n_roles_ok of $n_roles BRD actors have a Role homes row, $tasks_txt, $n_wf_ok of $n_wf wireframes carry a valid Page parameter line"
   fi
   [ "$n_waived" -gt 0 ] && counts="$counts, $n_waived waived"

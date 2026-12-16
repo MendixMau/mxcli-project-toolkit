@@ -375,6 +375,12 @@ mkfield() {
 IMC="$(cd "$(dirname "$GATE")" && pwd)/lib/interaction-model-check.sh"
 P="$(mkfield t20a)"; OUT="$(bash "$IMC" "$P")"
 case "$(imline "$OUT")" in *"PASS"*"3 of 3 BRD approval/user-task"*) ok "captured build: 3 of 3 workflow user tasks in the inbox (master read 0 of 0)" ;; *) bad "$(imline "$OUT")" ;; esac
+case "$(imline "$OUT")" in *"4 approval-titled use case(s) assumed covered by workflow user tasks"*) ok "title matches skipped in workflow mode are counted, not silent" ;; *) bad "$(imline "$OUT")" ;; esac
+P="$(mkfield t20d)"; B="$P/analysis/purchase-requests/knowledge-base/brd/F001-purchase-requests.brd.json"
+jq '.workflows[0].steps += ["Create user task for the manager"]' "$FX/F001-purchase-requests.brd.json" > "$B"
+OUT="$(bash "$IMC" "$P")"
+case "$OUT" in *"task F001/for"*) bad "a plain word captured as a task name" ;; *) ok "lower-case word after 'user task' is not a task name" ;; esac
+case "$(imline "$OUT")" in *"3 of 3 BRD approval/user-task"*) ok "task count unchanged by the prose step" ;; *) bad "$(imline "$OUT")" ;; esac
 P="$(mkfield t20b)"
 grep -v -E '^\| (ManagerApproval|DirectorApproval|CfoApproval)' "$FX/interaction-model.md" > "$P/design/interaction-model.md"
 OUT="$(bash "$IMC" "$P")"

@@ -52,12 +52,25 @@ printf '\n## Module briefs to write later\nx\n' >> "$P/architecture/build-plan.m
 L="$(brief_line "$P")"
 case "$L" in *"PENDING"*) ok "'Module briefs to write later' is not a brief" ;; *) bad "false positive: $L" ;; esac
 
-echo "== T4: one heading expression, three readers =="
+echo "== T4: one heading expression in every shell reader (gate-check.sh carries it in stage4_briefs_missing, its ledger reader and check_build_ready) =="
 EXPR='sed -nE '"'"'s/^#+[[:space:]]+Module brief[[:space:]]+(—|–|-|:)[[:space:]]*([A-Za-z0-9_]+).*/\2/p'"'"
 for f in "$LIB" "$TK/bin/gate-check.sh" "$TK/bin/lib/obligation-check.sh"; do
   if grep -qF -- "$EXPR" "$f"; then ok "$(basename "$f") carries the shared expression"
   else bad "$(basename "$f") lacks the byte-identical expression — the readers have drifted"; fi
 done
+# No brief reader may keep a private, narrower heading pattern (build-ready used '^## +Module brief +(—|-) +').
+n="$(grep -c -F -- "$EXPR" "$TK/bin/gate-check.sh")"
+[ "$n" -ge 3 ] && ok "gate-check.sh: all three brief readers use it ($n)" || bad "gate-check.sh: only $n reader(s) use the shared expression; expected 3"
+grep -nE "Module brief \+\(—\|-\)" "$TK/bin/gate-check.sh" "$LIB" "$TK/bin/lib/obligation-check.sh" >/dev/null \
+  && bad "a narrower private brief pattern is still present" || ok "no narrower private brief pattern left"
+# The Python reader (progress-report.py) cannot share the sed text; it must accept the same forms.
+PY="$(command -v python3 || command -v python)"
+if [ -n "$PY" ]; then
+  for h in '## Module brief — Loans' '### Module brief – Loans' '## Module brief - Loans' '## Module brief : Loans'; do
+    printf '%s\n' "$h" | "$PY" -c "import re,sys;sys.path.insert(0,'$TK/project-bin');src=open('$TK/project-bin/progress-report.py',encoding='utf-8').read();m=re.search(r'BRIEF_SECTION_RE = (re\.compile\(.*\))',src);rx=eval(m.group(1));sys.exit(0 if rx.search(sys.stdin.read()) else 1)" \
+      && ok "progress-report.py accepts: $h" || bad "progress-report.py rejects: $h"
+  done
+fi
 
 rm -rf "$WORK"
 echo ""

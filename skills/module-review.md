@@ -382,6 +382,18 @@ Severity: **P1** user cannot complete a task (unclickable nav, silent save failu
 field, empty grid with no message, button wired to the wrong page). **P2** confusing, inconsistent,
 diverges from intent, or a built component not reused. **P3** polish.
 
+Two lines the verdict must name, so two judges reach the same grade. A role's **main task page** is
+the page its first journey's first step lands on. Grade a page once, at its highest severity.
+
+- **Demo data too thin to show a role's journey** — not empty, but fewer rows than the journey's
+  `seeds[]` or `fixture-seeding.md`'s floors (2-3 rows on a role-scoped list, 5-20 per entity)
+  need. **P1** on a main task page, **P2** elsewhere; a seed gap, not a page defect. Write
+  "N rows shown, M needed for <journey>".
+- **Divergence from the wireframe.** **P3** only when a person CONFIRMED it with a reason in
+  `PROJECT.md` (`ASSUMED` is the builder grading itself); **P2** if it makes a task harder (an
+  extra click, or a field the wireframe shows missing); **P1** when a bare or stock page stands
+  where the wireframe designs a layout, on a main task page. Name the wireframe and region.
+
 Each finding: page, element (by `mx-name-` class), what is wrong, the **root cause** not the
 symptom, and a wireframe-vs-live side-by-side where a wireframe exists.
 

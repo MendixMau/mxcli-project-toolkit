@@ -3265,6 +3265,8 @@ fi
 echo ""
 result_line applied yes yes 0
 echo "✓ Script applied to $MPR_BASE."
+# Row identity -> commit trailers (#969). A string only, no process start (exec budget): the agent runs it.
+case "$ROW_NOTE" in "row: "*) _rt="${ROW_NOTE#row: }"; echo "  commit trailers: git commit -m \"Row ${_rt%%,*}: <what>\" -m \"\$(./bin/row-trailers.sh ${_rt%% *})\" -- <paths>" ;; esac
 echo ""
 _EL=$(( ${EPOCHSECONDS:-$(date +%s)} - _T0 ))
 _TIME_SHOWN=1

@@ -56,7 +56,6 @@ READ_VERB = re.compile(r"(^|[\s;|&(])(cat|sed|head|tail|less|more|grep|rg|awk|jq
 
 HEREDOC = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
 INTERP = re.compile(r"(^|[\s;|&(])(python3?|node|bash|sh|ruby|perl)\b[^\n<]*<<")
-SEARCHER = re.compile(r"(^|[\s;|&(])(grep|rg|egrep|fgrep)\b")
 
 
 def split_heredocs(cmd):
@@ -76,32 +75,65 @@ def split_heredocs(cmd):
     return "\n".join(head), bodies
 
 
-def in_quotes(text, start):
-    """Is position start inside a '…' or "…" span of text (same line)?"""
-    line_start = text.rfind("\n", 0, start) + 1
-    seg = text[line_start:start]
-    return seg.count("'") % 2 == 1 or seg.count('"') % 2 == 1
+SEG_SPLIT = re.compile(r"\|\||&&|[|;\n]")
+
+
+def segment_of(text, start):
+    """(segment, offset of start inside it): the one shell command (split on | ; && || and
+    newlines) that holds position start, leading blanks stripped."""
+    seg_start = 0
+    for m in SEG_SPLIT.finditer(text):
+        if m.end() <= start: seg_start = m.end()
+        else: break
+    seg = text[seg_start:]
+    nxt = SEG_SPLIT.search(seg)
+    if nxt: seg = seg[:nxt.start()]
+    lead = len(seg) - len(seg.lstrip())
+    return seg.lstrip(), start - seg_start - lead
+
+
+def is_search_term(text, start):
+    """Is the match at `start` the SEARCH TERM of a grep/rg command — its own command segment
+    starts with grep/rg/egrep/fgrep, and the match is that command's first non-option argument
+    (quoted or not)? A path piped into grep, or a pathspec after a multi-line commit message, is
+    not (re-review of #961)."""
+    seg, off = segment_of(text, start)
+    w = re.match(r"(grep|rg|egrep|fgrep)\b", seg)
+    if not w: return False
+    # walk the arguments after the command word; skip options (and -e/-f's value? -e IS the term)
+    pos = w.end()
+    for t in re.finditer(r"'[^']*'|\"[^\"]*\"|\S+", seg[pos:]):
+        tok = t.group(0); a, b = pos + t.start(), pos + t.end()
+        if tok.startswith("-") and tok not in ("-e", "--regexp"):
+            continue
+        if tok in ("-e", "--regexp"):
+            continue   # the next token is the term
+        return a <= off < b
+    return False
 
 
 def classify(name, inp, pats):
     """[(kind, matched name)] for one tool call — every distinct match, not only the first."""
     out = []
-    def hits(hay, kind):
-        hay = hay.replace("\\", "/")   # Windows transcripts record C:\\…\\definition.md (review of #961)
+    def hits(hay, kind, raw=False):
+        if not raw: hay = hay.replace("\\", "/")   # Windows transcripts record C:\\…\\definition.md (review of #961)
         for p in pats:
             for m in sorted({m.group(0): m for m in p.finditer(hay)}.values(), key=lambda m: m.start()):
                 out.append((kind(hay, m) if callable(kind) else kind, m.group(0)))
     if name == "Read": hits(str(inp.get("file_path", "")), "read")
     elif name in ("Grep", "Glob"):
         hits(" ".join(str(inp.get(k, "")) for k in ("path", "glob")), "search")
-        hits(str(inp.get("pattern", "")), "name-search")   # searching FOR the name reads nothing
+        hits(str(inp.get("pattern", "")), "name-search", raw=True)   # a regex: \\. is not a path separator   # searching FOR the name reads nothing
     elif name in ("Write", "Edit", "MultiEdit", "NotebookEdit"): hits(str(inp.get("file_path", "")), "write")
     elif name == "Bash":
         head, bodies = split_heredocs(str(inp.get("command", "")))
         def shell_kind(hay, m):
-            if re.search(r">\s*\S*" + re.escape(m.group(0)), hay) or SHELL_WRITE.search(hay): return "write"
-            if SEARCHER.search(hay) and in_quotes(hay, m.start()): return "name-search"
-            return "shell" if READ_VERB.search(hay) else "shell-other"
+            # judged by the match's OWN command segment, not the whole command line: a pathspec
+            # in `git commit -- f` after an unrelated `grep` elsewhere is not a read
+            seg, _ = segment_of(hay, m.start())
+            if re.search(r">\s*\S*" + re.escape(m.group(0)), hay) or SHELL_WRITE.search(seg): return "write"
+            if is_search_term(hay, m.start()): return "name-search"
+            return "shell" if READ_VERB.match(" " + seg) else "shell-other"
         hits(head, shell_kind)
         for feeder, body in bodies:
             if INTERP.search(feeder):

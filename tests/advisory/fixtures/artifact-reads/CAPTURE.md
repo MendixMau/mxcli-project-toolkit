@@ -20,12 +20,15 @@ Expected output (re-asserted after the #961 review; each record was classified b
     role             kind         file                   count
     general-purpose  shell        artifact-manifest.tsv  1
     lead             mention      artifact-manifest.tsv  1   (05:32:09: cat > pr950.md <<EOF, a PR body naming the file)
-    lead             name-search  artifact-manifest.tsv  2   (grep -rln 'artifact-manifest.tsv' …, the search term)
-    lead             shell        artifact-manifest.tsv  4
+    lead             name-search  artifact-manifest.tsv  1   (05:30:41: grep -rln 'artifact-manifest.tsv' …, the search term)
+    lead             shell        artifact-manifest.tsv  4   (sed -n / grep -n on the file, incl. the commands after the patchers)
+    lead             shell-other  artifact-manifest.tsv  1   (05:31:31: the pathspec of git commit -- … after a multi-line message)
     lead             write        artifact-manifest.tsv  2   (Python heredoc patchers: open(p,'w'))
 
 The first version counted the 05:32:09 PR body as a read and the grep search terms as reads. The
-review of #961 caught both.
+review of #961 caught both. Its re-review caught a third case: quotes were judged across the whole
+line, so the 05:31:31 commit pathspec read as a search term. Shell matches are now judged by their
+own command segment.
 
 With `--after-stage 3`, the output (on stderr in TSV mode) says "NO 'Stage 3 … PASS' line found",
 because the capture holds no gate output. An absent cut-off is never treated as the start.

@@ -28,7 +28,7 @@
 #                                           # (#970). Reads this ledger only; execs since the previous
 #                                           # module-close row belong to the module that row closes, execs
 #                                           # after the last close print as "(not yet closed)". Writes =
-#                                           # execs whose result starts "applied", plus partial and gate-failed
+#                                           # execs whose result starts "applied", plus partial and gate-failed with restored!=1
 #                                           # (statements stayed in the model); rolled-back / blocked / refused
 #                                           # are not writes. An exec on module A after A closed is attributed to
 #                                           # the NEXT close (or "(not yet closed)"); a module closed twice is one
@@ -129,14 +129,14 @@ if mode == "meter":
             cur = fresh(); continue
         for b in (cur, tot):
             b["n"] += 1
-            if res.startswith("applied") or res in ("partial", "gate-failed"): b["w"] += 1
+            if res.startswith("applied") or res == "partial" or (res == "gate-failed" and r.get("restored") != "1"): b["w"] += 1
             e = num(r.get("elapsed_s"))
             if e is not None: b["s"] += e
             for kv in (r.get("step_s") or "").split(";"):
                 k, _, v = kv.partition("=")
                 if k and num(v) is not None: b["steps"][k] = b["steps"].get(k, 0) + num(v)
     if cur["n"]: mods.append(("(not yet closed)", cur))
-    print("== meter: %d execs, %d writes (applied, partial, gate-failed: all left statements in the model; rolled-back, blocked, refused, patch-failed are not), %.0f s in exec, %s → %s" % (tot["n"], tot["w"], tot["s"], rows[0]["ts"][:10], rows[-1]["ts"][:10]))
+    print("== meter: %d execs, %d writes (see --help), %.0f s in exec, %s → %s" % (tot["n"], tot["w"], tot["s"], rows[0]["ts"][:10], rows[-1]["ts"][:10]))
     print("%-24s %6s %7s %9s  %s" % ("module", "execs", "writes", "seconds", "by step"))
     for name, b in mods:
         st = " ".join("%s=%.0f" % kv for kv in sorted(b["steps"].items())) or "-"

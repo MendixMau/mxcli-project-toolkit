@@ -89,7 +89,7 @@ Skeleton proven 2026-12-15: docs/skeleton-proof.md (7 of 7).
 | OI-1 | BRD openQuestions D1–D4 | Decision | all resolved by assumption (auto-mode), user to confirm |
 | OI-2 | Cross-module associations to Administration.Account | Scripted | owned by Purchasing entities, created in the domain row |
 | OI-3 | Marketplace Buy decisions | Dependency | none bought; Workflow Commons/Charts deliberately not used (fit-gap) |
-| OI-4 | <model engine> traps for this shape (workflow targeting, complete-task needs assignee, CE0161 hasOwner) | Handoff | skills/mendixcli-gotchas.md + idioms; FINDINGS.md |
+| OI-4 | <model engine> traps for this shape (workflow targeting, complete-task needs assignee, CE0161 hasOwner) | Handoff | skills/<fork-gotchas>.md + idioms; FINDINGS.md |
 | OI-5 | Behaviour vs source | n/a | no source app; all behaviour is designed (SKETCH) |
 
 ## Accepted divergences (LOOK)

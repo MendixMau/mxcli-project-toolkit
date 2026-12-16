@@ -6,8 +6,8 @@
 # Golden input: two PROJECT.md registers CAPTURED from real unattended HAM-fork builds of invented
 # demo apps (PurchaseRequests, EquipmentLoans), tests/wave2/fixtures/decision-register/. Redacted, and
 # nothing else touched: the toolkit path (by the HAM fork), and in upstream the fork's model-engine
-# name, version, commands and paths (lines 11-12, 31-33, two Decisions-row texts, one Open-questions
-# text) — every table row, Stage and Status cell is verbatim. The HAM fork's third capture is not
+# name, version, commands and paths (lines 11-12 and 31-33, one Decisions-row Decision cell, one
+# Open-questions text, one "Waived artifact" line) — every Stage and Status cell is verbatim. The HAM fork's third capture is not
 # carried upstream (its origin is unconfirmed); its cases run on purchase-requests-lean. For each:
 #   - register.sh's ✋ count equals gate-check's "N ✋ decision(s)" line;
 #   - adding a CONFIRMED and an ASSUMED non-✋ row leaves every gate-check Stage line and the

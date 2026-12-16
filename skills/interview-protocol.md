@@ -66,7 +66,7 @@ recorded the same way — `| 3 | <decision> | ASSUMED | consentBy: auto-mode, co
 only, and Stage 7 cutover is `CONFIRMED` only in every mode. The human moves to release, not
 out: every `gate-check.sh` run prints `N ✋ decision(s) assumed by auto-mode — confirm before
 release: <ids>`, and Stage 6 FAILs until a person **confirms or overturns** each — any status, `consentBy` naming
-them; a row still stamped `auto-mode` counts whatever its status says.
+them; a row still stamped `auto-mode` counts whatever its status says. Do it with `bin/register.sh confirm <project> --line <N> --by <person>`, not a hand edit.
 Failure this replaces: an unattended run produced every Stage 3–4 artifact, then FAILed both
 gates by design with nothing saying so (#624).
 

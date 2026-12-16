@@ -103,6 +103,7 @@ for L in single app; do
   run "$P" mdlsource/hdr.mdl;      rc0 "header 16"
   has " · row: 16" && ok "header 16: tag row: 16" || bad "header 16: tag" "$ROW"
   warn "names no build-plan row" && bad "header 16: no WARN expected" || ok "header 16: no WARN"
+  warn 'row-trailers.sh 16)' && ok "header 16: commit-trailer hint printed" || bad "header 16: trailer hint" "$(tail -8 "$WORK/out")"
   run "$P" mdlsource/hdr2.mdl;     rc0 "header 16,17"; has " · row: 16,17" && ok "header 16,17: tag" || bad "header 16,17: tag" "$ROW"
   run "$P" mdlsource/hdrrange.mdl; rc0 "header 16-17"; has " · row: 16,17" && ok "header range: expanded" || bad "header range" "$ROW"
   run "$P" mdlsource/hdrbad.mdl;   rc0 "header 99 (not in plan)"
@@ -113,6 +114,7 @@ for L in single app; do
   # --- no row at all
   run "$P" mdlsource/plain.mdl;    rc0 "no row"
   warn "names no build-plan row" && ok "no row: WARN" || bad "no row: WARN"
+  warn 'row-trailers.sh' && bad "no row: no trailer hint expected" || ok "no row: no trailer hint"
   has " · no-row" && ok "no row: tagged no-row" || bad "no row: tag" "$ROW"
   # --- file name
   run "$P" mdlsource/16-orders.mdl; rc0 "file name 16-orders.mdl"

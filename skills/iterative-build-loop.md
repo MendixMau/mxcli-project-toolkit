@@ -466,7 +466,7 @@ Resolve it by enumerating first, then naming:
 mxcli exec mdlsource/my-script.mdl -p App.mpr
 git status --short                      # <- the list of what exec actually wrote
 git add App.mpr mprcontents/ javasource/ javascriptsource/ mdlsource/my-script.mdl
-git commit -m "..."
+git commit -m "Row 16: <what>" -m "$(./bin/row-trailers.sh 16)"   # Row:/Claims: trailers; exec.sh prints this line
 ```
 
 `mprcontents/` as a directory pathspec is the right grain: it catches every unit the exec

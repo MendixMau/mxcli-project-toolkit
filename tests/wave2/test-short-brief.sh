@@ -34,7 +34,9 @@ O="$(SHORT_BRIEF_ALL=1 bash "$SB" "$WORK/real" DashboardPublishing 2>/dev/null)"
 [ "$(rows "$O")" = "$EXP_ALL" ] && ok "real plan: all $EXP_ALL non-BRIEF rows found" || bad "real plan: found $(rows "$O"), expected $EXP_ALL"
 O="$(bash "$SB" "$WORK/real" DashboardPublishing 2>/dev/null)"
 [ "$(rows "$O")" = "$EXP_UNB" ] && [ "$EXP_UNB" -gt 0 ] && ok "real plan: $EXP_UNB unbuilt rows (not built / blocked)" || bad "real plan unbuilt: found $(rows "$O"), expected $EXP_UNB"
-has "$O" "| BRIEF |" && bad "BRIEF row listed" || ok "BRIEF rows skipped"
+EXP_B=$(grep -cE '^\| [0-9]+[a-z]? \| BRIEF \|' "$REAL")
+[ "$(grep -c '^  brief row ' <<<"$O")" = "$EXP_B" ] && [ "$EXP_B" -gt 0 ] && ok "real plan: all $EXP_B BRIEF rows listed apart, built or not" || bad "BRIEF rows: $(grep -c '^  brief row ' <<<"$O") of $EXP_B"
+[ "$(rows "$O")" = "$EXP_UNB" ] && ok "BRIEF rows are not counted as work rows" || bad "BRIEF mixed into work rows"
 has "$O" "10b" || ok "built row 10b not listed"
 # a module the plan's `**Module:**` header does not name, no heading/BRIEF row naming it -> no rows
 mkdir -p "$WORK/real/architecture/modules/Other"; cp "$WORK/real/architecture/modules/DashboardPublishing/module-brief.md" "$WORK/real/architecture/modules/Other/"
@@ -46,6 +48,8 @@ OUT="$(bash "$SB" "$FX" Lending 2>"$WORK/err")"; rc=$?
 [ "$rc" = 0 ] && ok "exit 0" || bad "exit $rc"
 [ "$(rows "$OUT")" = 6 ] && ok "6 unbuilt Lending rows (2-7)" || bad "rows: $(rows "$OUT")"
 for x in "01-lending-domain" "04-lending-return.mdl | ACT_Loan_Return | skills: learned-microflow-patterns.md | partial" "05-lending-pages" "| blocked"; do has "$OUT" "$x" && ok "row text: $x" || bad "missing row text: $x"; done
+has "$OUT" "@B" && bad "marker leaked into output"
+[ "$(grep -c '^  brief row ' <<<"$OUT")" = 1 ] && has "$OUT" "## Brief rows (context" && has "$OUT" "brief row 1 | BRIEF |" && ok "Lending: its one BRIEF row listed (built), Notifications' BRIEF row not" || bad "Lending brief rows"
 has "$OUT" "00-lending-seed" && bad "built row 8 listed" || ok "built row dropped"
 has "$OUT" "06-notifications" && bad "other module's row leaked" || ok "other module's phase not listed"
 O2="$(SHORT_BRIEF_ALL=1 bash "$SB" "$FX" Lending 2>/dev/null)"

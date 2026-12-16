@@ -33,7 +33,7 @@ BRIEF="$P/architecture/modules/$M/module-brief.md"
 # headings, then tables of `| # | Kind | Step | Produces / Proves | Depends on | Skills | State |`
 # (>= 7 cells, first cell digits, second upper-case — the same row test as _rows.sh). A phase is the
 # module's when its heading or any of its rows names the module (`modules/<M>/`, as the BRIEF row does);
-# a plan that declares one `**Module:** `M`` owns every phase. BRIEF rows are skipped. Unless
+# a plan that declares one `**Module:** `M`` owns every phase. BRIEF rows are listed apart, in any state (context, not work). Unless
 # SHORT_BRIEF_ALL=1, only rows not yet built (State not starting built/done/complete/verified/
 # proven/passed/applied) are listed.
 ROWS="$(awk -F'|' -v m="$M" -v all="${SHORT_BRIEF_ALL:-0}" '
@@ -55,13 +55,15 @@ ROWS="$(awk -F'|' -v m="$M" -v all="${SHORT_BRIEF_ALL:-0}" '
     if (n !~ /^[0-9]+[a-z]?$/ || k !~ /^[A-Z]+$/) next
     if (index($0,"modules/" m "/")) own[np]=1
     nr++; ph[nr]=np; kind[nr]=k; st[nr]=tolower(trim($(NF-1)))
-    line[nr]="- " n " | " k " | " trim($4) " | " trim($5) " | skills: " trim($(NF-2)) " | " trim($(NF-1))
+    line[nr]=n " | " k " | " trim($4) " | " trim($5) " | skills: " trim($(NF-2)) " | " trim($(NF-1))
   }
   END { for (i=1;i<=nr;i++) {
       if (!(single || own[ph[i]])) continue
-      if (kind[i]=="BRIEF") continue
+      if (kind[i]=="BRIEF") { print "@B   brief row " line[i]; continue }
       if (!all && st[i] ~ /^(built|done|complete|verified|proven|passed|applied)/) continue
-      print line[i] } }' "$PLAN")"
+      print "- " line[i] } }' "$PLAN")"
+BRIEFROWS="$(grep '^@B ' <<<"$ROWS" | sed 's/^@B //')"
+ROWS="$(grep -v '^@B ' <<<"$ROWS")"
 [ -n "$ROWS" ] || { echo "short-brief: $M has no unbuilt row in the plan (SHORT_BRIEF_ALL=1 lists built ones too)" >&2; exit 2; }
 
 section() { # <heading prefix> [unchecked] -> body lines of that heading, HTML comments dropped
@@ -76,6 +78,7 @@ section() { # <heading prefix> [unchecked] -> body lines of that heading, HTML c
 OUT="$(
 echo "# $M — build brief (generated from build-plan.md + module-brief.md; the full brief stays the source)"
 echo; echo "## Rows to build (not yet built)"; echo "$ROWS"
+if [ -n "$BRIEFROWS" ]; then echo; echo "## Brief rows (context, any state)"; echo "$BRIEFROWS"; fi
 for s in "### Roles & journeys" "### Screens per role" "### Access table" "### Field-level validation" "### Golden-path data effects" "### Domain summary" "### Cross-module dependencies" "### Arch constraints" "### Build skills to read first"; do
   b="$(section "$s")"
   if [ -n "$b" ]; then echo; echo "## ${s#\#\#\# }"; echo "$b"

@@ -32,3 +32,12 @@ own command segment.
 
 With `--after-stage 3`, the output (on stderr in TSV mode) says "NO 'Stage 3 … PASS' line found",
 because the capture holds no gate output. An absent cut-off is never treated as the start.
+
+Shell-splitting probes. These are synthetic commands, kept here as the expected classification
+(default patterns):
+
+    grep -n 'Entity\|Assoc' architecture/modules/G/definition.md   -> shell (a quoted \| is not a pipe)
+    sed -n 1,5p "architecture/modules/A/definition.md" | grep -c X -> shell
+    grep -rn 'module-design.html' skills/                           -> name-search
+    git commit -m "x<newline>y" -- architecture/modules/A/definition.md -> shell-other
+    cat architecture/modules/A/definition.md architecture/modules/B/definition.md -> shell ×2

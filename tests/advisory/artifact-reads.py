@@ -75,19 +75,34 @@ def split_heredocs(cmd):
     return "\n".join(head), bodies
 
 
-SEG_SPLIT = re.compile(r"\|\||&&|[|;\n]")
+
+
+def separators(text):
+    """[(start, end)] of the shell command separators | ; && || and newline in text, skipping any
+    inside '…' or "…" and a backslash-escaped one (grep 'a\\|b' is one command, re-review of #961)."""
+    out, i, q = [], 0, None
+    while i < len(text):
+        ch = text[i]
+        if q:
+            if ch == "\\" and q == '"': i += 2; continue
+            if ch == q: q = None
+            i += 1; continue
+        if ch == "\\": i += 2; continue
+        if ch in "'\"": q = ch; i += 1; continue
+        if text.startswith("&&", i) or text.startswith("||", i): out.append((i, i + 2)); i += 2; continue
+        if ch in "|;\n": out.append((i, i + 1))
+        i += 1
+    return out
 
 
 def segment_of(text, start):
-    """(segment, offset of start inside it): the one shell command (split on | ; && || and
-    newlines) that holds position start, leading blanks stripped."""
-    seg_start = 0
-    for m in SEG_SPLIT.finditer(text):
-        if m.end() <= start: seg_start = m.end()
-        else: break
-    seg = text[seg_start:]
-    nxt = SEG_SPLIT.search(seg)
-    if nxt: seg = seg[:nxt.start()]
+    """(segment, offset of start inside it): the one shell command (split on unquoted | ; && ||
+    and newlines) that holds position start, leading blanks stripped."""
+    seg_start, seg_end = 0, len(text)
+    for a, b in separators(text):
+        if b <= start: seg_start = b
+        elif a >= start: seg_end = a; break
+    seg = text[seg_start:seg_end]
     lead = len(seg) - len(seg.lstrip())
     return seg.lstrip(), start - seg_start - lead
 

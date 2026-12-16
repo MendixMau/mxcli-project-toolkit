@@ -21,7 +21,9 @@
 #            leaf below it (`…/useCases/<n>/mainFlow/3`). Pointers at other BRD keys (rules,
 #            entities) cover no use case. <BRD id> is the BRD's `id`, else its file name
 #            without .brd.json — the same key interaction-model-check.sh uses.
-#   PASS run a journey whose rows in docs/report.json (journey == its id, notAResult not true)
+#   PASS run a journey whose journey-runner rows in docs/report.json (journey == its id,
+#            instrument journey-runner — page-join / page-scope rows also carry a journey id but
+#            judge pages, not the walk — notAResult not true)
 #            number at least one and are all verdict "pass". An empty row set is not a pass.
 #            report.json holds the latest normalized run only, so this is "passed when last run".
 #
@@ -51,7 +53,7 @@ files=(); while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done <<<"$BRDS"
 # brd<TAB>index<TAB>uc id<TAB>title, one per use case
 if ! UCS="$(jq -r '. as $b | ($b.id // (input_filename | split("/") | last | sub("\\.brd\\.json$"; ""))) as $id
       | (.useCases // []) | to_entries[]
-      | [$id, (.key|tostring), (.value.id // ""), (.value.title // "" | tostring | gsub("[\t\n]"; " "))] | @tsv' \
+      | [$id, (.key|tostring), (.value.id // "#\(.key)" | tostring | if . == "" then "#?" else . end), (.value.title // "" | tostring | gsub("[\t\n]"; " "))] | @tsv' \
       "${files[@]}" 2>/dev/null)"; then
   echo "Use-case coverage (NOTE): NOT CHECKED — a BRD did not parse as JSON"; exit 2
 fi
@@ -63,20 +65,27 @@ fi
 # brd<TAB>index<TAB>journey id, one per pointer that reaches a use case
 JD="$(_art_journey_dir "$ROOT")"; case "$JD" in /*) ;; *) JD="$ROOT/$JD" ;; esac
 jfiles=(); for f in "$JD"/*.journey.json; do [ -s "$f" ] && jfiles+=("$f"); done
-PTRS=""; NJ="${#jfiles[@]}"
+PTRS=""; NJ="${#jfiles[@]}"; ODD=""
+# A *.journey.json without a top-level steps[] is not the journey-runner contract (field: a HAM
+# fork project keeps a declared journey LIST there, {journeys:[{id,requirements:["/useCases/0"]}]}).
+# Its pointers are not read; it is named, so "0 of N" is never mistaken for "no journeys".
+if [ "$NJ" -gt 0 ]; then
+  ODD="$(jq -r 'select((.steps | type) != "array") | input_filename | split("/") | last' "${jfiles[@]}" 2>/dev/null | paste -sd, - | sed 's/,/, /g')"
+fi
 if [ "$NJ" -gt 0 ]; then
   PTRS="$(jq -r '(.id // (input_filename | split("/") | last | sub("\\.journey\\.json$"; ""))) as $j
-      | [(.requirement // [])[], ((.steps // [])[] | (.requirement // [])[])]
+      | def reqs: (.requirement // []) | if type == "array" then .[] else . end;
+        [reqs, ((.steps // [])[] | objects | reqs)]
       | .[] | tostring | capture("^(?<b>[A-Za-z][A-Za-z0-9_-]*)#/useCases/(?<n>[0-9]+)(/|$)")?
       | [.b, .n, $j] | @tsv' "${jfiles[@]}" 2>/dev/null | sort -u)" \
-    || { echo "Use-case coverage (NOTE): NOT CHECKED — a journey under ${JD#"$ROOT"/} did not parse as JSON"; exit 2; }
+    || { echo "Use-case coverage (NOTE): NOT CHECKED — a journey under ${JD#"$ROOT"/} is not valid JSON"; exit 2; }
 fi
 
 # journey<TAB>verdict summary ("pass" or the distinct non-pass verdicts), from docs/report.json
 REP="$ROOT/docs/report.json"; VERD=""; SRC=""
 if [ -s "$REP" ]; then
   if VERD="$(jq -r 'if (.aborted // null) != null then empty else
-        [.checks[]? | select(.journey != null and (.notAResult // false) != true)]
+        [.checks[]? | select(.journey != null and .instrument == "journey-runner" and (.notAResult // false) != true)]
         | group_by(.journey)[]
         | [.[0].journey, ([.[].verdict] | unique | if . == ["pass"] then "pass" else (map(select(. != "pass")) | join("/")) end)]
         | @tsv end' "$REP" 2>/dev/null)"; then
@@ -90,7 +99,7 @@ fi
 U=0; P=0; lines=""
 while IFS=$'\t' read -r b i ucid title; do
   [ -n "$b" ] || continue
-  unit="$b/${ucid:-#$i}"
+  unit="$b/$ucid"
   js="$(printf '%s\n' "$PTRS" | awk -F'\t' -v b="$b" -v i="$i" '$1 == b && $2 == i { print $3 }' | sort -u)"
   if [ -z "$js" ]; then
     lines="$lines  NO JOURNEY  $unit \"$title\" — no journey requirement points at $b#/useCases/$i"$'\n'
@@ -116,5 +125,6 @@ else
 fi
 printf 'Use-case coverage (NOTE): %s of %s BRD use cases have >=1 journey pointer (%s journey file(s) under %s) · %s\n' \
   "$U" "$N" "$NJ" "${JD#"$ROOT"/}" "$pass_txt"
+[ -n "$ODD" ] && printf '  NOT READ    %s — no top-level steps[]: not the journey-runner contract (skills/journey-proof.md), so its requirement pointers were not counted\n' "$ODD"
 [ -n "$lines" ] && printf '%s' "$lines"
 exit 0

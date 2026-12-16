@@ -42,12 +42,17 @@ case "$OUT" in *"F101/UC001"*) bad "covered use case listed" ;; *) ok "covered u
 grep -q '#/pages/' "$P/journeys/full.journey.json" && ok "input carries non-use-case pointers" || bad "fixture input changed"
 
 echo "== T2: the journey's rows all pass — 1 of 2 PASS =="
-P="$(mk t2)"; report "$P" null "[{\"journey\":\"$J\",\"verdict\":\"pass\"},{\"journey\":\"$J\",\"verdict\":\"pass\"},{\"journey\":null,\"verdict\":\"fail\"}]"
+P="$(mk t2)"; report "$P" null "[{\"journey\":\"$J\",\"instrument\":\"journey-runner\",\"verdict\":\"pass\"},{\"journey\":\"$J\",\"instrument\":\"journey-runner\",\"verdict\":\"pass\"},{\"journey\":null,\"instrument\":\"journey-runner\",\"verdict\":\"fail\"}]"
 OUT="$("$UCC" "$P")"
 case "$OUT" in *"1 of 2 have a PASS run"*) ok "PASS counted; a non-journey fail does not count against it" ;; *) bad "$OUT" ;; esac
 
+echo "== T2b: page-join / page-scope rows carry the journey id but do not judge the walk =="
+P="$(mk t2b)"; report "$P" null "[{\"journey\":\"$J\",\"instrument\":\"journey-runner\",\"verdict\":\"pass\"},{\"journey\":\"$J\",\"instrument\":\"page-join\",\"verdict\":\"manual\"},{\"journey\":\"$J\",\"instrument\":\"page-scope\",\"verdict\":\"fault\"}]"
+OUT="$("$UCC" "$P")"
+case "$OUT" in *"1 of 2 have a PASS run"*) ok "only journey-runner rows decide the PASS" ;; *) bad "$OUT" ;; esac
+
 echo "== T3: one failing row — NO PASS, verdict named =="
-P="$(mk t3)"; report "$P" null "[{\"journey\":\"$J\",\"verdict\":\"pass\"},{\"journey\":\"$J\",\"verdict\":\"fail\"}]"
+P="$(mk t3)"; report "$P" null "[{\"journey\":\"$J\",\"instrument\":\"journey-runner\",\"verdict\":\"pass\"},{\"journey\":\"$J\",\"instrument\":\"journey-runner\",\"verdict\":\"fail\"}]"
 OUT="$("$UCC" "$P")"
 case "$OUT" in *"0 of 2 have a PASS run"*) ok "mixed rows are not a pass" ;; *) bad "$OUT" ;; esac
 case "$OUT" in *"NO PASS     F101/UC001"*"$J (fail)"*) ok "NO PASS line names journey and verdict" ;; *) bad "$OUT" ;; esac
@@ -56,7 +61,7 @@ echo "== T4: an empty row set is not a pass; an aborted run is no result =="
 P="$(mk t4)"; report "$P" null '[]'
 OUT="$("$UCC" "$P")"
 case "$OUT" in *"0 of 2 have a PASS run"*"$J (not in report)"*) ok "journey absent from report is not a pass" ;; *) bad "$OUT" ;; esac
-report "$P" '"signal SIGINT"' "[{\"journey\":\"$J\",\"verdict\":\"pass\",\"notAResult\":true}]"
+report "$P" '"signal SIGINT"' "[{\"journey\":\"$J\",\"instrument\":\"journey-runner\",\"verdict\":\"pass\",\"notAResult\":true}]"
 OUT="$("$UCC" "$P")"
 case "$OUT" in *"ABORTED run"*) ok "aborted report reads NOT MEASURED" ;; *) bad "$OUT" ;; esac
 
@@ -68,6 +73,22 @@ echo "== T6: no journeys at all — every use case listed, still exit 0 =="
 P="$(mk t6)"; rm -f "$P/journeys/"*.json; OUT="$("$UCC" "$P")"; RC=$?
 case "$OUT" in *"0 of 2 BRD use cases"*"0 journey file(s)"*) ok "zero journeys stated" ;; *) bad "$OUT" ;; esac
 [ "$RC" -eq 0 ] && ok "NOTE never fails" || bad "exit $RC"
+
+echo "== T7: a use case with no id keeps its title; a string requirement is read, not fatal =="
+P="$(mk t7)"
+printf '{"id":"F9","useCases":[{"title":"No id here"},{"id":"U2","title":"Second"}]}\n' > "$P/knowledge-base/brd/F9.brd.json"
+printf '{"id":"J-STR","requirement":"F9#/useCases/1","steps":[{"name":"s","requirement":"F9#/useCases/1/mainFlow/0"}]}\n' > "$P/journeys/str.journey.json"
+OUT="$("$UCC" "$P")"; RC=$?
+case "$OUT" in *'NO JOURNEY  F9/#0 "No id here"'*) ok "id-less use case named by its index, title intact" ;; *) bad "$OUT" ;; esac
+case "$OUT" in *"F9/U2"*) bad "string requirement not read: $OUT" ;; *) ok "string requirement counted as a pointer" ;; esac
+[ "$RC" -eq 0 ] && ok "exit 0" || bad "exit $RC"
+
+echo "== T8: a journey file that is not the runner contract is named, not silently read as 0 =="
+P="$(mk t8)"
+printf '{"module":"X","journeys":[{"id":"J-01","requirements":["/useCases/0"]}]}\n' > "$P/journeys/List.journey.json"
+OUT="$("$UCC" "$P")"
+case "$OUT" in *"NOT READ    List.journey.json"*) ok "non-runner journey file named" ;; *) bad "$OUT" ;; esac
+case "$OUT" in *"NOT READ"*"full.journey.json"*) bad "runner-shaped file flagged" ;; *) ok "runner-shaped file not flagged" ;; esac
 
 rm -rf "$WORK"
 echo ""

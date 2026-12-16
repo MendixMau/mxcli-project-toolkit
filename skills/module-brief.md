@@ -311,6 +311,8 @@ never covered) is fed back here, not silently fixed in the model with the brief 
 
 ## How the mdl-agent Uses It
 
+**Short form:** `project-bin/short-brief.sh <project> <Module>` prints a one-page projection of this brief and the plan's unbuilt rows (not yet A/B-proven; the full brief stays the gate artifact).
+
 1. **Step 1 of every build task:** read the module brief. It replaces "read the task spec and hunt
    for context" — the brief *is* the context, pre-synthesized.
    **Dispatching a helper?** Run `bin/context-pack.sh <Module> <Step> --out

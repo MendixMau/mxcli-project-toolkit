@@ -587,6 +587,16 @@ else
   echo "Created/updated: .gitignore (.mxtk/ ignored)"
 fi
 
+# .claude/loop/ holds append-only machine ledgers (lint, dispatch, look, verify); their summaries
+# are committed elsewhere (docs/). close-task.sh, look-ledger.sh, ready.sh and gate-check.sh all
+# assume it is ignored (#941).
+if mxtk_gitignore_has "$GITIGNORE" .claude/loop; then
+  echo "Skip: /.claude/loop/ already listed in .gitignore."
+else
+  mxtk_gitignore_ensure "$GITIGNORE" .claude/loop '# Machine-local loop ledgers (lint, dispatch, look, verify) — summaries are committed under docs/' '/.claude/loop/'
+  echo "Created/updated: .gitignore (/.claude/loop/ ignored)"
+fi
+
 # .env holds the demo password (DEMO_PASSWORD) and any other secret the build needs; the plan
 # names the variable, never the value (brd-to-build-plan.md Step 7, #893). Never shared.
 if mxtk_gitignore_has "$GITIGNORE" .env; then

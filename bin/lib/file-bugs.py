@@ -107,6 +107,30 @@ RE_IP4 = re.compile(r"(?<![\w.])(?<!v)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25
 RE_IP6 = re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|[0-9A-Fa-f:]*::[0-9A-Fa-f:]*)(?:%\w+)?(?![\w:])")
 RE_OPAQUE = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])")
 RE_HEXTOK = re.compile(r"(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])")
+HOST_WORD = r"(?:host|server|endpoint|address|domain|url|uri)"
+
+
+def host_key(k, prose):
+    """Is this config key's value a server name? Yes when a key segment (split on . _ - and camelCase) starts
+    or ends with a host word: db_host, DatabaseHost, serverName, baseurl, mailserver, apiEndpoints. A host
+    word only inside a segment (dbhostname, but also 'security', which holds 'uri') counts only when the value
+    is not the first word of prose: "security": "The admin role ..." made 'The' a host everywhere (#916)."""
+    for seg in re.split(r"[._-]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", k)):
+        seg = seg.lower()
+        if re.match(HOST_WORD, seg) or re.search(HOST_WORD + r"s?$", seg):
+            return True
+    return not prose and re.search(HOST_WORD, k, re.I) is not None
+
+
+def path_shaped(s):
+    """A slash path made only of lowercase segments (tests/wave2/test-journey-preflight.sh) is words, not an
+    opaque secret (#932). Random base64 is mixed-case and may carry + or =, so it stays refused; a segment of
+    32+ characters, or an unbroken run of 20+ letters and digits holding both, is never exempt."""
+    segs = s.split("/")
+    return (len(segs) > 1 and "+" not in s and "=" not in s and
+            all(len(x) < 32 and re.fullmatch(r"[a-z0-9._-]*", x) and
+                not any(re.search(r"\d", r) and re.search(r"[a-z]", r) for r in re.findall(r"[a-z0-9]{20,}", x))
+                for x in segs))
 RE_VERCTX = re.compile(r"(?i)\b(?:mendix|studio\s*pro|mxbuild|mxcli|toolkit|runtime|version|v)\W{0,3}$")
 RE_COMMITCTX = re.compile(r"(?i)\b(?:commit|sha)\W{0,3}$")
 RE_VER = re.compile(r"\bv?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.]+)?")
@@ -395,7 +419,9 @@ class Redactor:
         out, seen = set(), 0
         p = self.project
         dirs = [p] + [os.path.join(p, d) for d in ("config", "configs", "deployment", "settings", "docker", "env", "conf")]
-        kv = re.compile(r"(?i)\b[\w.-]*(?:host|server|endpoint|address|domain|url|uri)[\w.-]*[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+)")
+        # A lookahead, so a key that is not a server key never swallows the next line's key (yaml "database:");
+        # group 3 is set when the value runs on into another word (prose, not a server name).
+        kv = re.compile(r"\b(?=([\w.-]{1,128})[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+)([ \t]+[A-Za-z])?)")
         for d in dirs:
             if not os.path.isdir(d):
                 continue
@@ -409,7 +435,7 @@ class Redactor:
                     txt = norm(open(fp, errors="replace").read(200000))
                 except OSError:
                     continue
-                vals = kv.findall(txt) + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
+                vals = [v for k, v, prose in kv.findall(txt) if host_key(k, prose)] + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
                 for v in vals:
                     v = re.sub(r"^(?:[a-z][a-z0-9+.-]*:)+//", "", v, flags=re.I)
                     v = re.sub(r"^[^/@]*@", "", v).split("/")[0].split(":")[0].strip("[]")
@@ -566,6 +592,8 @@ class Redactor:
                 bad.append("secret flag " + m.group(1))
         for m in RE_OPAQUE.finditer(t):
             s = m.group(0)
+            if path_shaped(s):
+                continue
             if RE_HEXTOK.fullmatch(s):
                 if not hex_ok(t, m):
                     bad.append("opaque string " + s[:12] + "...")

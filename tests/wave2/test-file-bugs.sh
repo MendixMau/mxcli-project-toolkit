@@ -16,7 +16,8 @@
 #   E --links: encoded, capped (also a 7000-char title), non-string target skipped, no crash
 #   F guards: no tty refused (env hook is gone), --add numbers PBUG-NN, never BUG-n
 #   G names inside identifiers, attributes/pages/microflows, Unicode lookalikes, line-break splits
-#   H secrets: key=value, JSON, --flag value, hex, ASIA, paths, IPv6, any-TLD hosts, config hosts
+#   H secrets: key=value, JSON, --flag value, hex, ASIA, paths, IPv6, any-TLD hosts, config hosts;
+#     #916 a 'security' key's prose is not a host list; #932 a lowercase slash path is not opaque
 #   I deny list: regex value, project file, both, invalid line warned, none warned
 #   J versions line and the dotted-quad exemption; exact allowed-URL match
 #   K ordinary-word names (Order, Check, Home, Create): whole words only, mxcli verbs and toolkit
@@ -142,6 +143,7 @@ bodyof() {
   cp "$P/Zorbix.mpr" "$P2/"; cp "$P/mdlsource/"* "$P2/mdlsource/"; cp "$P/config/"* "$P2/config/"
   [ -n "${P2MDL:-}" ] && printf '%s\n' "$P2MDL" > "$P2/mdlsource/02-extra.mdl"
   [ -n "${P2CONF:-}" ] && printf '%s\n' "$P2CONF" > "$P2/config/extra.yaml"
+  [ -n "${P2BRD:-}" ] && printf '%s\n' "$P2BRD" > "$P2/.mx-brd.json"
   [ -n "${P2DENY:-}" ] && printf '%s\n' "$P2DENY" > "$P2/.leakguard-deny"
   [ -n "${P2PM:-}" ] && printf '%s\n' "$P2PM" > "$P2/PROJECT.md"
   FB_TEXT="$1" FB_TITLE="${2:-t}" FB_VERS="${3:-$EMPTYJ}" "$PY" -I - "$P2/docs/bugs.jsonl" <<'PY'
@@ -271,6 +273,24 @@ chk "any dotted hostname (all TLDs) and config-file server names redacted" '! ec
 G="$(bodyof 'see README.md, bugs.jsonl, docs/bugs.jsonl, mxcli.exe and Quuxmod.Widgetron')"
 chk "file names are not over-redacted as hosts" 'echo "$G" | grep -q "README.md" && echo "$G" | grep -q "bugs.jsonl" && ! echo "$G" | grep -q "<host>"'
 chk "scan flags each secret form too" '[ -n "$(scanof "\"password\": \"hunter2\"")" ] && [ -n "$(scanof "--password hunter3")" ] && [ -n "$(scanof 0123456789abcdef0123456789abcdef)" ] && [ -n "$(scanof ASIAABCDEFGHIJKLMNOP)" ] && [ -n "$(scanof fe80::1)" ] && [ -n "$(scanof api.zonkco.sg)" ] && [ -n "$(scanof build-srv-01)" ]'
+
+# #916/#937: a key that merely holds a host word ("security" holds "uri") is not a server key. Values are
+# the ones the two reports quote from real .mx-brd.json files; on master "The"/"the"/"Each" became <host>.
+BRD916='{"security": "The admin role can see everything", "securitySegregation": "Each user sees own rows", "notes": "the level that applies"}'
+CONF916='database:
+  DatabaseHost: build-srv-01.corp.zonkco
+security: the level that applies
+dbhostname: dbprodbox
+smtp_host: smtpbox
+serverUrl: https://api.zonkco.sg/x'
+G="$(P2BRD="$BRD916" P2CONF="$CONF916" bodyof 'Open the page. The page opens. Each user sees it. The page stays shut. TheBox and Theme stay.')"
+chk "#916 prose under a security key: ordinary words (The, the, Each) survive, also inside identifiers" 'echo "$G" | grep -qF "Open the page. The page opens. Each user sees it. The page stays shut. TheBox and Theme stay." && ! echo "$G" | grep -q "<host> page"'
+G="$(P2BRD="$BRD916" P2CONF="$CONF916" bodyof 'hosts build-srv-01, dbprodbox, smtpbox and api.zonkco.sg are down')"
+chk "#916 real server names from config keys (segment, camelCase, compound dbhostname) are still redacted" '! echo "$G" | grep -qi "build-srv\|dbprodbox\|smtpbox\|zonkco"'
+# #932: a lowercase slash path is words, not an opaque secret; base64-like tokens with / are still refused.
+G="$(bodyof 'see tests/wave2/test-journey-preflight.sh and pipelines/outsystems/pipeline/extractors/x2/y.js')"
+chk "#932 a long lowercase slash path with a digit is not refused as opaque, and is kept" 'echo "$G" | grep -qF "tests/wave2/test-journey-preflight.sh"'
+chk "#932 base64-like tokens are still refused: mixed case with /, + or =, and a long lowercase letter-digit run" '[ -n "$(scanof "A8f3K2m9Qz7Lp4Xw1Vb6Nc5Rd0Ty8Ue3Ig/Kq9")" ] && [ -n "$(scanof "abcd/EFGH1234ijkl5678MNOP9012qrst3456")" ] && [ -n "$(scanof "dGhpcyBpcyBhIHNlY3JldA+/dGhpcyBpcyBhIHNlY3JldA==")" ] && [ -n "$(scanof "a8f3k2m9qz7lp4xw1vb6nc5rd0ty8ue3ig/kq9")" ] && [ -n "$(scanof "x/ab8f3k2m9qz7lp4xw1vb6/abcdefghij")" ] && [ -z "$(scanof "tests/wave2/test-journey-preflight.sh")" ]'
 
 echo "I. deny list"
 G="$(P2DENY= LEAKGUARD_DENY='Frumbo|Zipple' bodyof 'Frumbo and Zipple and Glorpley')"

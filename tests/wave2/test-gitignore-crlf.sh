@@ -68,9 +68,9 @@ for COPY in "bin/lib/gitignore-ensure.sh" "project-bin/_common.sh"; do
 done
 
 # ---- the real scripts -------------------------------------------------------------------------
-echo "== init-project.sh on a CRLF .gitignore that already has all six entries"
+echo "== init-project.sh on a CRLF .gitignore that already has all eight entries"
 P="$WORK/init-present"; mkdir -p "$P"
-printf 'sources/\r\n.mxtk/\r\n/.claude/loop/\r\n.claude/settings.local.json\r\n/.claude/progress-report-sessions.txt\r\n.env\r\n' > "$P/.gitignore"
+printf 'sources/\r\n.mxtk/\r\n/.claude/loop/\r\n.claude/settings.local.json\r\n/.claude/progress-report-sessions.txt\r\n.env\r\n/mxcli.exe\r\n/mxcli\r\n' > "$P/.gitignore"
 cp "$P/.gitignore" "$WORK/before"
 ( HOME="$WORK/home" bash "$TOOLKIT/bin/init-project.sh" "$P" --ignore-sources </dev/null >"$WORK/init.out" 2>&1 )
 cmp -s "$WORK/before" "$P/.gitignore" && ok ".gitignore byte-identical (no duplicate entries)" || bad "init duplicated entries: $(tr -d '\r' < "$P/.gitignore" | sort | uniq -d | tr '\n' ' ')"
@@ -80,6 +80,10 @@ P="$WORK/init-missing"; mkdir -p "$P"; printf 'node_modules/\r\nbuild/' > "$P/.g
 ( HOME="$WORK/home" bash "$TOOLKIT/bin/init-project.sh" "$P" --ignore-sources </dev/null >"$WORK/init.out" 2>&1 )
 { [ "$(ncrlf "$P/.gitignore")" = "$(nlines "$P/.gitignore")" ] && [ "$(nmatch "$P/.gitignore" 'sources')" = 1 ] && [ "$(nmatch "$P/.gitignore" '\.mxtk')" = 1 ]; } \
   && ok "every line CRLF, each entry once" || bad "init CRLF append: $(od -c "$P/.gitignore" | head -6)"
+# The mxcli binary pair (#980): one comment line over both entries, each entry once, in CRLF.
+{ [ "$(nmatch "$P/.gitignore" 'mxcli\.exe')" = 1 ] && [ "$(nmatch "$P/.gitignore" 'mxcli')" = 1 ] \
+  && [ "$(grep -c 'The mxcli binary' "$P/.gitignore")" = 1 ]; } \
+  && ok "mxcli binary: both entries once, under one comment" || bad "init mxcli lines: $(tr -d '\r' < "$P/.gitignore" | grep -n mxcli | tr '\n' ' ')"
 
 echo "== init-project.sh on a fresh project: LF, four entries once each"
 P="$WORK/init-fresh"; mkdir -p "$P"

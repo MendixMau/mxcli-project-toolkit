@@ -385,7 +385,7 @@ _ob_built_pages() {
   # 2. page statements in *.mdl scripts. Pruned: VCS, dependencies, Mendix build output and the
   # toolkit's own loop state — none of them is a build script, and deployment/ can be huge.
   local scripts
-  scripts="$(find "$root" -maxdepth 7 \( -name .git -o -name node_modules -o -name deployment \
+  scripts="$(find -H "$root" -maxdepth 7 \( -name .git -o -name node_modules -o -name deployment \
       -o -name .claude -o -name javasource -o -name vendorlib -o -name widgets -o -name themesource \
       -o -name theme -o -name resources \) -prune -o -type f -name '*.mdl' ! -name '*.test.mdl' -print 2>/dev/null \
       | LC_ALL=C sort)"
@@ -486,7 +486,9 @@ _ob_find() {
   # Found 2026-09-01 on a dashboard-publishing migration: three review reports, the newest with
   # five citations and five committed captures, the oldest with none. The oldest won.
   local sorted f d mt
-  sorted="$(for f in $root/$pattern; do
+  # "$root" quoted, $pattern left bare so it still globs: a root holding a space ("My Project")
+  # split into two words that are not files, and every report read as missing (#919).
+  sorted="$(for f in "$root"/$pattern; do
               [ -s "$f" ] || continue
               d="$(basename "$f" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1)"
               [ -n "$d" ] || d="0000-00-00"
@@ -499,9 +501,12 @@ _ob_find() {
                     || stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)"
               printf '%s\t%s\t%s\n' "$d" "${mt:-0}" "$f"
             done | LC_ALL=C sort -k1,1r -k2,2nr -k3,3r | cut -f3)"
-  for f in $sorted; do
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     if [ "$unit" = "-" ] || grep -qF -- "$unit" "$f" 2>/dev/null; then printf '%s\n' "$f"; fi
-  done
+  done <<OB_SORTED
+$sorted
+OB_SORTED
   return 0
 }
 

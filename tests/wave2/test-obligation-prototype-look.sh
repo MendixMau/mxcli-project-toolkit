@@ -130,7 +130,18 @@ printf '%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA3" "$PROOF" > "$C/design/ui-r
 l="$("$OBCHECK" "$C" 2>&1 | grep -E '^Obligation prototype-look ' | head -1)"
 case "$l" in *PASS*) ok "CRLF prototype hashes like the LF one the assembler printed" ;; *) bad "CRLF checkout misread: $l" ;; esac
 
-echo "== T13: two stamps -> the headline (first) one decides, not a later quote of the LOOK it replaces (#922) =="
+echo "== T13 (#919): a project root holding a space -> the report is still found (PASS, not PENDING) =="
+# On master _ob_find globbed `$root/$pattern` unquoted: "<tmp>/my project" split into two words that
+# are not files, every report read as missing, and the verdict was PENDING.
+S="$WORK/my project"; mkdir -p "$S/design/ui-reviews/shots"
+printf '# PROJECT.md\n\nToolkit commit: none\n' > "$S/PROJECT.md"
+cp "$P/design/prototype.html" "$S/design/prototype.html"
+cp "$P/design/ui-reviews/shots/"*.png "$S/design/ui-reviews/shots/"
+printf '%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA3" "$PROOF" > "$S/design/ui-reviews/prototype-look-2026-11-05.html"
+l="$("$OBCHECK" "$S" 2>&1 | grep -E '^Obligation prototype-look ' | head -1)"
+case "$l" in *PASS*) ok "a spaced project root gives the same PASS" ;; *) bad "spaced root misread: $l" ;; esac
+
+echo "== T14: two stamps -> the headline (first) one decides, not a later quote of the LOOK it replaces (#922) =="
 # Project C's prototype hashes to SHA3; SHA is the v1 prototype, an older LOOK's stamp.
 CREP="$C/design/ui-reviews/prototype-look-2026-11-05.html"
 cline()  { "$OBCHECK" "$C" 2>&1 | grep -E '^Obligation prototype-look ' | head -1; }

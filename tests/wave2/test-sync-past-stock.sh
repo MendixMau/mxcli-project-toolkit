@@ -168,7 +168,7 @@ printf '%s' "$OUT" | grep -q "Refreshed: .claude/agents/ba-agent.md (unedited st
 cmp -s "$AD/mdl-agent.md" "$WORK/t9-mdl" && grep -q '^effort: high' "$AD/mdl-agent.md" \
   && ok "edited model:/effort: lines survive sync" || bad "mdl-agent with a tuned model:/effort: was OVERWRITTEN" "$(diff "$WORK/t9-mdl" "$AD/mdl-agent.md")"
 cmp -s "$AD/gate-agent.md" "$WORK/t9-gate" && ok "a partly filled stub survives sync" || bad "partly filled gate-agent was OVERWRITTEN"
-printf '%s' "$OUT" | grep -q "Kept: .claude/agents/mdl-agent.md is a stub with local edits" \
+printf '%s' "$OUT" | grep -q "Kept: .claude/agents/mdl-agent.md is a stub that is not provably an unedited" \
   && ok "kept stub is reported in one line" || bad "edited mdl-agent not reported" "$OUT"
 OUT="$("$SYNC" "$P" 2>&1)"
 cmp -s "$AD/mdl-agent.md" "$WORK/t9-mdl" && cmp -s "$AD/gate-agent.md" "$WORK/t9-gate" \
@@ -178,12 +178,12 @@ echo "== T10: a stub whose only open slot spans lines is still a stub (#926) =="
 P="$(mkproj t10)"; AD="$P/.claude/agents"
 # Fill every single-line slot of the CURRENT stub, keep line 11's DOUBLE_BRACE prose; only the
 # four-line PROJECT_LOCAL_SOURCES_OF_TRUTH slot stays open. A per-line scan called this completed.
-sed -E '/DOUBLE_BRACE/!s/\{\{[^}]*\}\}/filled/g' "$AD/mdl-agent.md" > "$WORK/t10" && cp "$WORK/t10" "$AD/mdl-agent.md"
+sed -E '/DOUBLE_BRACE/!s/\{\{[^}]*\}\}/filled/g' "$AD/mdl-agent.md" > "$WORK/t10-mdl" && cp "$WORK/t10-mdl" "$AD/mdl-agent.md"
 grep -q '{{PROJECT_LOCAL_SOURCES_OF_TRUTH' "$AD/mdl-agent.md" || { echo "FIXTURE ERROR: multi-line slot gone"; exit 2; }
 OUT="$("$SYNC" "$P" 2>&1)"
-printf '%s' "$OUT" | grep -q "Kept: .claude/agents/mdl-agent.md is a stub with local edits" \
+printf '%s' "$OUT" | grep -q "Kept: .claude/agents/mdl-agent.md is a stub that is not provably an unedited" \
   && ok "multi-line slot detected: kept as an edited stub, not called completed" || bad "multi-line-slot stub misclassified" "$(printf '%s' "$OUT" | grep mdl-agent)"
-cmp -s "$AD/mdl-agent.md" "$WORK/t10" && ok "and not overwritten" || bad "multi-line-slot stub OVERWRITTEN"
+cmp -s "$AD/mdl-agent.md" "$WORK/t10-mdl" && ok "and not overwritten" || bad "multi-line-slot stub OVERWRITTEN"
 
 echo
 echo "past-stock: $PASS passed, $FAIL failed"

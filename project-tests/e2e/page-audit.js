@@ -516,6 +516,22 @@ async function liveSweep(pages, perPage) {
   });
   if (!reachable) return faultAll(`no HTTP answer from ${app.baseUrl}`);
 
+  // Before the browser (#929): a blank user or password — a credentials() that fails closed to ''
+  // when the persona variables are not exported — was filled in and submitted, rejected, and each
+  // attempt counts toward the lockout. Not measured instead. Same rule as config.js
+  // loginCredentialProblem (not required here: config.js exits on require); an app that opens
+  // already signed in (ALLOW_NO_LOGIN / allowNoLogin, #886) is not refused.
+  {
+    const c = PROJ.credentials();
+    const allowNoLogin = process.env.ALLOW_NO_LOGIN === '1' || PROJ.allowNoLogin === true;
+    const blank = !String(c.user || '').trim() ? 'user name' : (!auditSignInPass(c.pass) ? 'password' : null);
+    if (blank && !allowNoLogin) {
+      return faultAll(`persona credentials not set: the sign-in ${blank} is blank. Set TEST_USER / TEST_PASS in ` +
+        "git-ignored .env (or the variables your project.config.js credentials() reads) and load it first " +
+        '(`set -a; . ./.env; set +a`); an app that opens already signed in sets ALLOW_NO_LOGIN=1. No login was attempted');
+    }
+  }
+
   let chromium;
   try { ({ chromium } = require('playwright')); }
   catch (e) { return faultAll(`playwright is not installed: ${e.message}`); }

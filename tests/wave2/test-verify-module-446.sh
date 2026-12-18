@@ -29,9 +29,14 @@
 #   V12 (#659) the real config.js beside the harness with the template placeholder password and
 #       TEST_PASS unset: ONE "e2e credentials" FAULT carrying the reason, journeys and monkey
 #       SKIPPED, neither started (no login attempted); TEST_PASS set, ALLOW_CONFIG_CREDENTIALS=1,
-#       or both rungs skipped by flag: no credentials row. Then the REAL journey-runner aborting in
+#       or (#944) both rungs skipped by flag with TEST_PASS set: no credentials row; skipped by flag
+#       with the placeholder: the row names only the rendered design audit, which runs static-only.
+#       Then the REAL journey-runner aborting in
 #       its own preflight (a requiresEnv var unset): a FAULT row whose 5th column is the log path
 #       (CAPTURE writes that summary + log as the report-normalize golden, fixtures/verify-659/)
+#   V13 (#929, #944) a blank password (DEFAULT_PASS emptied, nothing exported): one credentials FAULT
+#       naming TEST_PASS in .env, even with ALLOW_CONFIG_CREDENTIALS=1; journeys + monkey SKIPPED;
+#       the design audit runs static-only (no login). ALLOW_NO_LOGIN=1: nothing refused.
 set -uo pipefail
 TK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SUT="${1:-$TK/project-bin/verify-module.sh}"
@@ -244,7 +249,37 @@ if [ -f "$E2ESRC/config.js" ] && [ -f "$E2ESRC/project.config.template.js" ]; th
   TEST_PASS= APP_PASS= ALLOW_CONFIG_CREDENTIALS=1 vm MyFirstModule
   ! printf '%s' "$sum" | grep -q '^e2e credentials' && ok "V12: ALLOW_CONFIG_CREDENTIALS=1 overrides" || bad "V12: override ignored" "$sum"
   TEST_PASS= APP_PASS= ALLOW_CONFIG_CREDENTIALS= vm MyFirstModule --skip-journeys --skip-monkey
-  ! printf '%s' "$sum" | grep -q '^e2e credentials' && ok "V12: both login rungs skipped by flag: no credentials row" || bad "V12: credentials row with nothing to log in" "$sum"
+  # #944: the rendered design audit signs in too, so with journeys and monkey skipped the
+  # placeholder is still refused — for the design audit alone, which then runs static-only.
+  { row '^e2e credentials' | grep -q '^FAULT	(credentials: TEST_PASS unset, template placeholder password)$' \
+      && printf '%s' "$out" | grep -q 'Not run because of it: the rendered design audit\.' \
+      && printf '%s' "$sum" | grep -q '^design audit.*static-only'; } \
+    && ok "V12: both login rungs skipped by flag: the credentials row names only the rendered design audit, which runs static-only (#944)" \
+    || bad "V12: design audit signed in with the placeholder" "$sum"
+  TEST_PASS=x vm MyFirstModule --skip-journeys --skip-monkey
+  ! printf '%s' "$sum" | grep -q '^e2e credentials' && ok "V12: both login rungs skipped, TEST_PASS set: no credentials row" || bad "V12: credentials row with a usable password" "$sum"
+  # V13 (#929, #944): a BLANK password — a project credentials() that fails closed to '' when its
+  # persona variables are not exported (here: DEFAULT_PASS emptied, nothing exported). On master it
+  # read passSource 'project.config.js', nothing refused it, and journeys, monkey and the rendered
+  # design audit each submitted a blank login.
+  cp "$P/tests/e2e/project.config.js" "$WORK/stub/project.config.js.keep"
+  sed "s/^const DEFAULT_PASS = .*/const DEFAULT_PASS = '';/" "$WORK/stub/project.config.js.keep" > "$P/tests/e2e/project.config.js"
+  rm -f "$_vl/20-journeys.log" "$_vl/30-monkey.log" "$_vl/40-design-audit.log"
+  TEST_PASS= APP_PASS= DEMO_PASSWORD= ALLOW_CONFIG_CREDENTIALS=1 ALLOW_NO_LOGIN= vm MyFirstModule
+  { [ "$(printf '%s\n' "$sum" | grep -c '^e2e credentials')" = 1 ] \
+      && row '^e2e credentials' | grep -q '^FAULT	(not run: persona credentials not set (blank password for "demo_test_user"))$' \
+      && printf '%s' "$out" | grep -q 'Fix: set TEST_USER / TEST_PASS in git-ignored .env' \
+      && row '^journeys$' | grep -q '^SKIPPED	(not run: credentials' && row '^monkey$' | grep -q '^SKIPPED	(not run: credentials' \
+      && [ ! -e "$_vl/20-journeys.log" ] && [ ! -e "$_vl/30-monkey.log" ] \
+      && grep -q 'stub design-audit --static-only' "$_vl/40-design-audit.log"; } \
+    && ok "V13: blank password (even with ALLOW_CONFIG_CREDENTIALS=1): one credentials FAULT naming TEST_PASS in .env; journeys + monkey SKIPPED; design audit static-only, no login" \
+    || bad "V13: blank password not refused" "$sum / $(cat "$_vl/40-design-audit.log" 2>/dev/null)"
+  TEST_PASS= APP_PASS= DEMO_PASSWORD= ALLOW_NO_LOGIN=1 vm MyFirstModule
+  { ! printf '%s' "$sum" | grep -q '^e2e credentials' && row '^journeys [(]UI' | grep -q '^PASS' && row '^monkey' | grep -q '^INFO' \
+      && ! printf '%s' "$sum" | grep -q '^design audit.*static-only'; } \
+    && ok "V13: ALLOW_NO_LOGIN=1 (app opens already signed in, #886): blank credentials not refused, everything runs" \
+    || bad "V13: ALLOW_NO_LOGIN app newly refused" "$sum"
+  cp "$WORK/stub/project.config.js.keep" "$P/tests/e2e/project.config.js"
   # The real runner's own preflight abort: its FAULT row's 5th column is the log path, and the
   # reason is only in the log (report-normalize reads it from there).
   cp "$P/tests/e2e/journey-runner.js" "$WORK/stub/journey-runner.js.stub"

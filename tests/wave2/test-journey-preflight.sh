@@ -144,6 +144,32 @@ out('EP', [
   const same = [OLD, REAL].every(c => envs.every(env => aud(c.pass, env) === ep({ env, creds: c })));
   out('AUDIT', { same, placeholderFixed: aud('Demo2025!', { DEMO_PASSWORD: 'dp-value' }) === 'dp-value' });
 }
+// #929: a blank resolved password is 'unset' — checked before the env guess — and is refused
+// before any login, without requiresEnv; an app that opens already signed in (#886) is not.
+out('PS_BLANK', [
+  ps({ env: {}, creds: { pass: '' } }),
+  ps({ env: { TEST_PASS: '' }, creds: { pass: '' } }),
+  ps({ env: { DEMO_PASSWORD: 'dp-value' }, creds: { pass: '' } }),
+  ps({ env: {}, creds: { pass: 'x', source: 'env:ROLE_ADMIN_PASS' } }),
+]);
+calls = 0;
+p = R.preflight([data, ui], { env: {}, probe: probe(R.classifyAdminProbe(E.OKOUT, 0)), admin: { ...admin, passFromEnv: false, passSource: 'unset' } });
+out('CRED_UNSET', { abort: p.abort, calls, line: p.lines[0] || '' });
+calls = 0;
+p = R.preflight([{ id: 'J', steps: [] }], { env: { ALLOW_CONFIG_CREDENTIALS: '1' }, probe: probe(R.classifyAdminProbe(E.OKOUT, 0)), admin: { ...admin, user: '', passSource: 'env' } });
+out('CRED_NOUSER', { abort: p.abort, calls, line: p.lines[0] || '' });
+p = R.preflight([data], { env: {}, probe: probe(R.classifyAdminProbe(E.OKOUT, 0)), admin: { ...admin, user: '', passSource: 'unset', allowNoLogin: true } });
+out('CRED_NOLOGIN', { abort: p.abort, cred: p.lines.some(l => l.includes('credentials')) });
+// the same rule for the instruments with no preflight of their own (monkey.js, design-audit.js)
+const lcp = typeof C.loginCredentialProblem === 'function' ? C.loginCredentialProblem : () => 'NOFN';
+out('LCP', [
+  lcp({ user: 'u', passSource: 'unset' }, {}),
+  lcp({ user: '', passSource: 'env' }, {}),
+  lcp({ user: '', passSource: 'unset', allowNoLogin: true }, {}),
+  lcp({ user: 'u', passSource: 'template placeholder' }, {}),
+  lcp({ user: 'u', passSource: 'template placeholder' }, { ALLOW_CONFIG_CREDENTIALS: '1' }),
+  lcp({ user: 'u', passSource: 'project.config.js' }, {}),
+].map(x => x === null ? null : x === 'NOFN' ? 'NOFN' : (/TEST_PASS/.test(x) && /\.env/.test(x) ? 'refused+fix' : 'refused-nofix')));
 // the shipped template's DEFAULT_PASS is the placeholder this list names
 out('TPL_LISTED', (C.TEMPLATE_PASSWORDS || []).includes(E.TPL_PASS));
 
@@ -287,6 +313,15 @@ case "$(line CRED_TPL)" in *'"abort":2'*'placeholder password'*DEMO_PASSWORD*) o
 [ "$(line EP)" = '[["dp-value","env"],["Demo2025!","template placeholder"],["Real-Proj-Pass","project.config.js"]]' ] && ok "#893: older config + placeholder + DEMO_PASSWORD → DEMO_PASSWORD, src env; no DEMO_PASSWORD → still the refused placeholder; a real DEFAULT_PASS stays the project's" || bad "DEMO_PASSWORD fallback wrong (a placeholder could be submitted as env)" "$(line EP)"
 [ "$(line AUDIT)" = '{"same":true,"placeholderFixed":true}' ] && ok "#893: page-audit's sign-in password equals effectivePass (older config + placeholder + DEMO_PASSWORD → DEMO_PASSWORD)" || bad "page-audit sign-in password drifted from effectivePass (would submit the placeholder)" "$(line AUDIT)"
 grep -q "#password', signInPass)" "$E2E/page-audit.js" && ok "page-audit's login form is filled with the resolved password, not the raw config one" || bad "page-audit fills the login form with the raw config password"
+echo "== T2b'': a blank password or user is refused before any login (#929, #944) =="
+[ "$(line PS_BLANK)" = '["unset","unset","unset","env:ROLE_ADMIN_PASS"]' ] && ok "passwordSource: a blank password is 'unset' (not 'project.config.js', not 'env'); a credentials() source label is preferred" || bad "blank password mislabelled" "$(line PS_BLANK)"
+case "$(line CRED_UNSET)" in *'"abort":2,"calls":0'*'SETUP  credentials: the sign-in password is blank'*demo_user*TEST_PASS*.env*ALLOW_NO_LOGIN*) ok "blank password → abort 2 before the probe, no requiresEnv needed, names TEST_PASS in .env" ;; *) bad "blank password not refused (the walk would submit a blank login)" "$(line CRED_UNSET)" ;; esac
+case "$(line CRED_NOUSER)" in *'"abort":2,"calls":0'*'user name is blank'*) ok "blank user → abort 2, even with ALLOW_CONFIG_CREDENTIALS=1" ;; *) bad "blank user not refused" "$(line CRED_NOUSER)" ;; esac
+[ "$(line CRED_NOLOGIN)" = '{"abort":null,"cred":false}' ] && ok "allowNoLogin (#886): blank credentials not refused — the app opens already signed in" || bad "ALLOW_NO_LOGIN app newly refused" "$(line CRED_NOLOGIN)"
+[ "$(line LCP)" = '["refused+fix","refused+fix",null,"refused+fix",null,null]' ] && ok "loginCredentialProblem (monkey, design audit): blank pass/user and placeholder refused with the .env fix; allowNoLogin, ALLOW_CONFIG_CREDENTIALS and a project password pass" || bad "loginCredentialProblem wrong" "$(line LCP)"
+grep -q 'loginCredentialProblem()' "$E2E/monkey.js" && ok "monkey.js checks the credential before the browser" || bad "monkey.js has no credential check"
+grep -q 'credCheck(cfg)' "$E2E/design-audit.js" && ok "design-audit.js checks the credential before the browser" || bad "design-audit.js has no credential check"
+grep -q 'persona credentials not set: the sign-in \${blank} is blank' "$E2E/page-audit.js" && ok "page-audit.js refuses a blank user/password before the browser" || bad "page-audit.js has no blank-credential check"
 [ -n "$TPL_PASS" ] && [ "$(line TPL_LISTED)" = true ] && ok "the shipped template's DEFAULT_PASS is the listed placeholder" || bad "template DEFAULT_PASS not in TEMPLATE_PASSWORDS (got '$TPL_PASS')" "$(line TPL_LISTED)"
 
 echo "== T2c: resetsData / --protect-state (#279) =="

@@ -20,6 +20,14 @@ sed -E '/DOUBLE_BRACE/!s/\{\{[^}]*\}\}/filled/g' "$f" > "$f.n" && mv "$f.n" "$f"
 out="$(bash "$CK" "$T" 2>&1)"; rc=$?
 [ $rc -eq 3 ] && echo "$out" | grep -q "UNFILLED mdl-agent: 1 occurrence(s) of 1 slot(s) — PROJECT_LOCAL_SOURCES_OF_TRUTH" \
   && ok "T6 a slot wrapped over several lines is counted (and the prose '{{' on line 11 does not swallow it)" || bad "T6 rc=$rc $out"
+# #926: the refuse-check command each template's prose tells the agent to run must see that slot too
+CMD_TEXT="sed 's/{{DOUBLE_BRACE}}//g' <this file> | tr '\\n' ' ' | grep -o '{{[^{}]*}}'"
+for tpl in "$TK"/agents/*-agent.md; do
+  grep -q 'refuse to proceed' "$tpl" || continue
+  grep -qF -- "$CMD_TEXT" "$tpl" || bad "T7 $(basename "$tpl") prose does not name the line-joining check"
+done
+n=$(sed 's/{{DOUBLE_BRACE}}//g' "$f" | tr '\n' ' ' | grep -o '{{[^{}]*}}' | wc -l | tr -d ' ')
+[ "$n" = 1 ] && ok "T7 the prose's refuse-check finds the multi-line slot (per-line grep found 0)" || bad "T7 prose check found $n"
 perl -0777 -pi -e 's/\{\{PROJECT_LOCAL_SOURCES_OF_TRUTH.*?\}\}/filled/s' "$f"
 out="$(bash "$CK" "$T" 2>&1)"; rc=$?
 [ $rc -eq 0 ] && echo "$out" | grep -q "mdl-agent: filled" && ok "T3 filled stub exits 0 (DOUBLE_BRACE prose ignored)" || bad "T3 rc=$rc $out"

@@ -726,20 +726,40 @@ fi
 # it load without the stack's ownership marker; nothing is contacted). A config.js that cannot be
 # read leaves CRED_OK=1: each instrument's own preflight still decides.
 CRED_OK=1
-if [ "$SKIP_JOURNEYS" -eq 0 ] || [ "$SKIP_MONKEY" -eq 0 ]; then
+# #944: the rendered design audit signs in too, so the probe also runs when it will (stack verified,
+# axe-core present, design-audit.js installed), and a BLANK user or password (#929: a project
+# credentials() that fails closed to '' when its persona variables are not exported) is refused
+# like the placeholder — whatever ALLOW_CONFIG_CREDENTIALS says — unless the app opens already
+# signed in (cfg.allowNoLogin, ALLOW_NO_LOGIN=1, #886). On a refusal the design audit runs
+# --static-only (it contacts no app) and journeys/monkey are SKIPPED as before.
+_cred_users=""
+{ [ "$SKIP_JOURNEYS" -eq 0 ] || [ "$SKIP_MONKEY" -eq 0 ]; } && _cred_users="journeys and monkey"
+if [ "${STACK_OK:-0}" -eq 1 ] && [ "$AXE_OK" -eq 1 ] && [ -f "${DESIGN_AUDIT_JS:-$ROOT/tests/e2e/design-audit.js}" ]; then
+  _cred_users="${_cred_users:+journeys, monkey and }the rendered design audit"
+fi
+if [ -n "$_cred_users" ]; then
   _cfg_js=""
   for _d in ${_E2E_DIRS[@]+"${_E2E_DIRS[@]}"}; do [ -f "$_d/config.js" ] && { _cfg_js="$_d/config.js"; break; }; done
-  if [ -n "$_cfg_js" ] && [ "${ALLOW_CONFIG_CREDENTIALS:-}" != 1 ] && command -v node >/dev/null 2>&1; then
+  if [ -n "$_cfg_js" ] && command -v node >/dev/null 2>&1; then
     _cred="$(ALLOW_UNVERIFIED_APP=1 node -e 'const c = (require(process.argv[1]).cfg) || {};
-      const ph = c.passSource === "template placeholder";
-      console.log(ph ? `placeholder\t${c.user || ""}` : "ok")' "$_cfg_js" 2>/dev/null | tail -1)"
+      const blank = !c.allowNoLogin && ((typeof c.user === "string" && !c.user.trim()) || c.passSource === "unset");
+      const ph = c.passSource === "template placeholder" && process.env.ALLOW_CONFIG_CREDENTIALS !== "1";
+      console.log(blank ? `blank\t${c.user || ""}` : ph ? `placeholder\t${c.user || ""}` : "ok")' "$_cfg_js" 2>/dev/null | tail -1)"
     case "$_cred" in
+      blank*)
+        CRED_OK=0
+        _u="${_cred#blank?}"; _what="user name"; [ -n "$_u" ] && _what="password for \"$_u\""
+        fault "e2e credentials" "not run: persona credentials not set (blank $_what)" \
+              "$(printf '%s\n' "SETUP  credentials: the sign-in $_what is blank — $_cred_users would submit a blank login the app rejects, and each rejected attempt counts toward the account lockout." \
+                 "      Fix: set TEST_USER / TEST_PASS in git-ignored .env (or the variables your project.config.js credentials() reads) and load it first (\`set -a; . ./.env; set +a\`). An app that opens already signed in sets ALLOW_NO_LOGIN=1." \
+                 "      Not run because of it: $_cred_users. No login was attempted.")"
+        ;;
       placeholder*)
         CRED_OK=0
         fault "e2e credentials" "credentials: TEST_PASS unset, template placeholder password" \
-              "$(printf '%s\n' "SETUP  credentials: TEST_PASS is unset — journeys and monkey would log in as \"${_cred#placeholder?}\" with project.config.template.js's placeholder password, then the fallback account; each rejected attempt counts toward the account lockout." \
+              "$(printf '%s\n' "SETUP  credentials: TEST_PASS is unset — $_cred_users would log in as \"${_cred#placeholder?}\" with project.config.template.js's placeholder password, then the fallback account; each rejected attempt counts toward the account lockout." \
                  "      Fix: keep the real demo password in git-ignored .env as DEMO_PASSWORD (never in the committed project.config.js), and export TEST_USER / TEST_PASS or DEMO_PASSWORD (e.g. \`set -a; . ./.env; set +a\`), or ALLOW_CONFIG_CREDENTIALS=1 if the placeholder is the real demo password." \
-                 "      Not run because of it: journeys and monkey. No login was attempted.")"
+                 "      Not run because of it: $_cred_users. No login was attempted.")"
         ;;
     esac
   fi
@@ -882,7 +902,7 @@ DESIGN_AUDIT_JS="${DESIGN_AUDIT_JS:-$ROOT/tests/e2e/design-audit.js}"
 if [ ! -f "$DESIGN_AUDIT_JS" ]; then
   fault "design audit (rungs 6-7 — UI/a11y, informational)" "not installed at ${DESIGN_AUDIT_JS#$ROOT/}" \
         "Set DESIGN_AUDIT_JS, or see harness-architecture.md §6 for the instrument this expects. UI/a11y quality for $MODULE is UNMEASURED — it never gates a run even when present."
-elif [ "${STACK_OK:-0}" -eq 1 ] && [ "$AXE_OK" -eq 1 ]; then
+elif [ "${STACK_OK:-0}" -eq 1 ] && [ "$AXE_OK" -eq 1 ] && [ "$CRED_OK" -eq 1 ]; then
   run "design audit (rungs 6-7 — UI/a11y, informational)" "$OUTDIR/40-design-audit.log" info 900 -- \
     node "$DESIGN_AUDIT_JS"
 else

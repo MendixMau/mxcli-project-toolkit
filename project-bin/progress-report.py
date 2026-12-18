@@ -32,10 +32,22 @@ IDLE_GAP_S = 600          # a gap longer than this between two events counts as 
 CACHE_TTL_S = 300         # prompt cache time to live assumed for the cache rewrite observation
 ACTIVE_S = 600            # a build counts as active when its last session or exec event is younger than this
 STALE_S = 300             # the page says "No update for N" once it is older than this: the page changes only when a build step ends
-# Placeholder list prices in USD per million tokens: glob, input, cache write, cache read, output.
-# These are ASSUMED rates, not read from any source. Override with --rates FILE (same 5 columns).
-DEFAULT_RATES = [("*opus*", 5.0, 6.25, 0.50, 25.0), ("*sonnet*", 3.0, 3.75, 0.30, 15.0),
-                 ("*haiku*", 1.0, 1.25, 0.10, 5.0)]
+# Anthropic API list prices in USD per million tokens, copied from platform.claude.com/docs/en/about-claude/pricing on
+# RATES_AS_OF: glob, input, 5-minute cache write, cache read, output, 1-hour cache write. First match wins, so a
+# specific model comes before its family. Not priced: fast mode, inference_geo "us" (1.1x), batch, and Haiku 5.5 prompts
+# over 100k tokens (priced here at its up-to-100k rate). A model that matches no glob shows "n/a".
+# Override with --rates FILE (5 columns, no 1-hour column: a 1-hour write is then priced at 2x the file's input price,
+# which is the published 1-hour rate of every model on that page).
+RATES_AS_OF = "2026-12-18"
+DEFAULT_RATES = [("*fable-5-2*", 8.0, 10.0, 0.20, 40.0, 16.0), ("*mythos-5-2*", 8.0, 10.0, 0.20, 40.0, 16.0),
+                 ("*fable-5-1*", 10.0, 12.5, 0.25, 50.0, 20.0), ("*mythos-5-1*", 10.0, 12.5, 0.25, 50.0, 20.0),
+                 ("*fable-5*", 10.0, 12.5, 1.0, 50.0, 20.0), ("*mythos-5*", 10.0, 12.5, 1.0, 50.0, 20.0),
+                 ("*opus-5-5*", 4.0, 5.0, 0.20, 20.0, 8.0),
+                 ("*opus-4-1*", 15.0, 18.75, 1.50, 75.0, 30.0), ("*opus-4-2025*", 15.0, 18.75, 1.50, 75.0, 30.0),
+                 ("*opus*", 5.0, 6.25, 0.50, 25.0, 10.0),                    # Opus 5, 4.8, 4.7, 4.6, 4.5
+                 ("*sonnet-5-5*", 2.0, 2.5, 0.10, 10.0, 4.0), ("*sonnet-5*", 2.0, 2.5, 0.20, 10.0, 4.0),
+                 ("*sonnet*", 3.0, 3.75, 0.30, 15.0, 6.0),                   # Sonnet 4.6, 4.5, 4
+                 ("*haiku-5-5*", 0.10, 0.125, 0.01, 0.50, 0.20), ("*haiku*", 1.0, 1.25, 0.10, 5.0, 2.0)]
 # Sub-agent description -> stage override (first match wins); otherwise the time window decides.
 PHASE_LEAD_S = 1800
 AGENT_STAGE_RULES = [(r"Stage\s*(\d)", None), (r"inventory", "0"), (r"extractor|Path [AB]\b|extraction", "1"),
@@ -447,8 +459,9 @@ def render_pages(proj, outdir, skip=()):
 
 # ----------------------------------------------------------------- session
 def rate_for(model, rates):
-    for g, i, cw, cr, o in rates:
-        if fnmatch.fnmatch(model or "", g): return (i, cw, cr, o)
+    """(input, 5-minute write, read, output, 1-hour write); a 5-column rates file has no 1-hour price: 2 x input."""
+    for r in rates:
+        if fnmatch.fnmatch(model or "", r[0]): return (r[1], r[2], r[3], r[4], r[5] if len(r) > 5 else 2 * r[1])
     return None
 def load_rates(path):
     if not path: return DEFAULT_RATES
@@ -463,7 +476,8 @@ def load_rates(path):
 def cost_of(u, model, rates):
     r = rate_for(model, rates)
     if not r: return None
-    return (u["in"] * r[0] + u["cw"] * r[1] + u["cr"] * r[2] + u["out"] * r[3]) / 1e6
+    cw1h = min(u.get("cw1h", 0), u["cw"])   # 1-hour writes at their own rate; the rest (and logs without the split) at 5-minute
+    return (u["in"] * r[0] + (u["cw"] - cw1h) * r[1] + cw1h * r[4] + u["cr"] * r[2] + u["out"] * r[3]) / 1e6
 
 def scan_transcript(path, is_main=False, clip=None):
     """Returns messages (dedup by message.id, max of each counter), event times, compactions, prompts, tool events."""
@@ -498,9 +512,11 @@ def scan_transcript(path, is_main=False, clip=None):
             m = o.get("message", {}); u = m.get("usage") or {}; mid = m.get("id") or o.get("uuid")
             if m.get("model") in (None, "<synthetic>"): continue
             if "[1m]" in str(m.get("model")): flag_1m = True
-            cur = msgs.setdefault(mid, {"t": ts, "model": m["model"], "in": 0, "out": 0, "cr": 0, "cw": 0})
+            cur = msgs.setdefault(mid, {"t": ts, "model": m["model"], "in": 0, "out": 0, "cr": 0, "cw": 0, "cw1h": 0})
             for k, uk in (("in", "input_tokens"), ("out", "output_tokens"), ("cr", "cache_read_input_tokens"), ("cw", "cache_creation_input_tokens")):
                 cur[k] = max(cur[k], u.get(uk) or 0)
+            cc = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
+            cur["cw1h"] = max(cur["cw1h"], cc.get("ephemeral_1h_input_tokens") or 0)
             for b in m.get("content", []):
                 if b.get("type") == "tool_use" and b.get("id") and ts:
                     i = b.get("input") or {}; n = b.get("name"); cmd = i.get("command") or "" if n == "Bash" else ""
@@ -1659,7 +1675,7 @@ def advisory(info, an, main, agents, rates, tot, peak):
     reqs = sorted(main["msgs"], key=lambda m: m["t"] or 0); rew = 0; rewtok = 0; rewcost = 0.0
     for a, b in zip(reqs, reqs[1:]):
         if b["t"] and a["t"] and b["t"] - a["t"] > CACHE_TTL_S and b["cw"] > 50_000:
-            rew += 1; rewtok += b["cw"]; rt = rate_for(b["model"], rates); rewcost += b["cw"] * rt[1] / 1e6 if rt else 0
+            rew += 1; rewtok += b["cw"]; rewcost += cost_of({"in": 0, "out": 0, "cr": 0, "cw": b["cw"], "cw1h": b.get("cw1h", 0)}, b["model"], rates) or 0
     rule(rew / ADV["cache_rewrites"], "tokens", "Cache rewrites after waiting",
          "%d resumptions after more than %d minutes rewrote %s tokens of cache (about $%.0f at cache write price)." % (rew, CACHE_TTL_S // 60, fmt_tok(rewtok), rewcost),
          "A cache that expired while the session waited is paid for again in full on the next request.",
@@ -2036,7 +2052,7 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     overall = sum(prog.values()) / len(STAGES)
     npass = sum(1 for s in STAGES if states[s] == "passed")
     dec = {s: collections.Counter(d[2] for d in info["decisions"] if d[0] == s) for s in STAGES}
-    cost_note = "estimate at placeholder list prices"
+    cost_note = "estimate at the rates in your rates file" if args.rates_used else "estimate at list prices as of %s" % RATES_AS_OF
     unp = any(S[s][p].get("unpriced") for s in S for p in ("main", "sub", "wf"))
     def money(c): return "n/a" if unp else "$%.0f" % c
     cost_all = sum(S[s][p]["cost"] for s in S for p in ("main", "sub", "wf"))
@@ -2251,8 +2267,9 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
         if cnote: w("<div class=note>Window note: %s.</div>" % esc(cnote))
         w("</div>")
         # tokens per stage
-        w("<h2>Tokens and estimated cost per stage</h2><div class=sub>Cost is an estimate at placeholder list prices per million tokens (%s). Edit DEFAULT_RATES or pass --rates.</div><div class=card><div class=tw><table><tr><th>Stage</th><th class=n>Input</th><th class=n>Output</th><th class=n>Cache write</th><th class=n>Cache read</th><th class=n>New tokens</th><th class=n>Est. cost</th><th>Share of cost</th></tr>" %
-          esc("; ".join("%s %g in, %g write, %g read, %g out" % r for r in rates)))
+        w("<h2>Tokens and estimated cost per stage</h2><div class=sub>Cost is an estimate at %s per million tokens (%s). Edit DEFAULT_RATES or pass --rates.</div><div class=card><div class=tw><table><tr><th>Stage</th><th class=n>Input</th><th class=n>Output</th><th class=n>Cache write</th><th class=n>Cache read</th><th class=n>New tokens</th><th class=n>Est. cost</th><th>Share of cost</th></tr>" %
+          ("the rates in your rates file" if args.rates_used else "list prices as of %s" % RATES_AS_OF,
+           esc("; ".join("%s %g in, %g write (%g 1h), %g read, %g out" % (r[0], r[1], r[2], r[5] if len(r) > 5 else 2 * r[1], r[3], r[4]) for r in rates))))
         for s in ["pre"] + STAGES:
             sd = S[s]; tk = zero()
             for p in ("main", "sub", "wf"):
@@ -2352,7 +2369,7 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
         nd = [s for s in STAGES[1:6] if not sg.get(s) and not skip_reason(s, info, gate)]; na = [s for s in STAGES[1:6] if not sg.get(s) and skip_reason(s, info, gate)]
         w("<li><b>Source.</b> The Claude Code session logs of this project on this machine (%d session file(s), %d sub-agent log(s)). Usage is counted once per message id across all session files, taking the maximum of each counter, because the log writes one record per streamed block (same method as the toolkit's token-burn.sh)%s. Synthetic records are skipped. New tokens = input + output + cache write; cache reads are shown apart. Only numbers, timestamps, tool names and sub-agent short descriptions are used; no prompt or message text is copied into this page.</li>" % (args.n_sessions, len(agents),
           "; %d response(s) appeared in more than one session file (a forked or resumed session) and were counted once" % main["shared_msgs"] if main.get("shared_msgs") else ""))
-        w("<li><b>Cost.</b> Estimate only: tokens times placeholder list prices (see the token table), not an invoice. Cache write and read are priced separately. Set your own rates with a rates file (same format as token-burn.sh --rates) at .claude/progress-report-rates.txt.</li>")
+        w("<li><b>Cost.</b> Estimate only: tokens times built-in list prices as of %s, or your rates file (see the token table), not an invoice. Cache read, 5-minute cache write and 1-hour cache write are priced separately. Not priced: fast mode, US-only inference (1.1x), batch, and Haiku 5.5 prompts over 100k tokens. Set your own rates with a rates file (same format as token-burn.sh --rates) at .claude/progress-report-rates.txt; it has no 1-hour column, so 1-hour writes are priced at 2x its input price.</li>" % RATES_AS_OF)
         w("<li><b>Stage windows (approximate).</b> A stage starts at the first signal found, strongest first: a gate-check call for the previous stage in the main thread (any path, flags anywhere, parsed not pattern-matched), then the previous stage's sign-off time in PROJECT.md, then the git commit time of its artifacts (triage, BRD JSON, architecture and design files, build plan), and only then agent description words; P = toolkit-init skill; 0 = first gate-check run; 2 = the first write of the BRD contract comes first. A stage with no signal is shown as boundary not detected. 5 = the first row of the exec log (metrics ledger, else BUILD-LOG) or the timed Stage 4 sign-off, whichever is earlier; only with no exec log rows, the first exec.sh call, a build skill or an mdlsource write in the session log. Windows are made monotonic. Detected starts: %s.</li>" %
           esc(", ".join("%s %s (%s)" % (s, local_hm(sg[s]), BSRC.get(s, "session log")) for s in STAGES if sg.get(s)) or "none") + (" Boundary not detected: %s." % esc(", ".join(nd)) if nd else "") + (" Not applicable here: %s." % esc(", ".join(na)) if na else ""))
         w("<li><b>Attribution.</b> Main-thread requests go to the window they start in. Sub-agents go by description first (Stage N, inventory, extractor, BRD) and by start time otherwise, so a Stage 3 agent started during Stage 4 counts to Stage 3, while work done by the main thread in that window counts to Stage 4. Session time before the project existed is shown as Before Stage P.</li>")
@@ -2363,7 +2380,7 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     shown = [esc(x) for x in args.sessions[:6]]
     logs_txt = ("<code>" + "</code>, <code>".join(shown) + "</code>" + (" and %d more" % (len(args.sessions) - 6) if len(args.sessions) > 6 else "")) if args.sessions else ("none found under <code>%s</code>" % esc(args.logs_base) if args.logs_base else "not read")
     how = "chosen with --session-log" if args.session_log else "found by discovery" + (", %d of them from other folders by tool calls on the project" % len(DISCOVERY["mention"]) if DISCOVERY.get("mention") else "")
-    rates_txt = ("<code>%s</code>" % esc(args.rates_used)) if args.rates_used else "built-in placeholder rates (a file at <code>%s</code> or --rates would override them)" % esc(args.rates_default)
+    rates_txt = ("<code>%s</code>" % esc(args.rates_used)) if args.rates_used else ("built-in list prices as of %s" % RATES_AS_OF) + " (a file at <code>%s</code> or --rates would override them)" % esc(args.rates_default)
     regen = "project-bin/build-plan-status.sh &lt;project&gt; --html" + "".join(" --session-log &lt;path&gt;" for _ in args.session_log[:1])
     direct = "progress-report.py &lt;project&gt; " + (" ".join("--session-log <code>%s</code>" % esc(x) for x in args.session_log) if args.session_log else "--logs-dir &lt;dir&gt;")
     w("<li><b>Inputs.</b> Project folder: <code>%s</code> (the project root). Session log(s) (%s): %s. Rates file: %s. To regenerate with the same inputs: <code>%s</code>, or <code>%s</code>.</li>" % (esc(proj), how, logs_txt, rates_txt, regen, direct))
@@ -2389,13 +2406,13 @@ def main_():
                    next to each log (<session>/subagents/) are read too. Needed when the session was started outside the project
                    folder and discovery cannot find it. Discovery stays the default.
   rates file       prices per million tokens: --rates FILE, else <project>/.claude/progress-report-rates.txt when present, else
-                   the placeholder rates in the script. One line per model: glob input cache-write cache-read output.
+                   the built-in list prices in the script (dated RATES_AS_OF). One line per model: glob input cache-write cache-read output.
   context window   200k unless the log records 1M (a [1m] model id or a context-1m beta/flag). Above 200k with no marker the
                    window is capped at the auto-compaction point and labelled "inferred". Percentages never exceed 100.
   page name        REPORT_FILE in the script (--print-name prints it).""")
     ap.add_argument("project")
     ap.add_argument("--out"); ap.add_argument("--toolkit")
-    ap.add_argument("--rates", help="rates file (glob input cache-write cache-read output per line); default <project>/.claude/progress-report-rates.txt if present, else placeholder rates")
+    ap.add_argument("--rates", help="rates file (glob input cache-write cache-read output per line); default <project>/.claude/progress-report-rates.txt if present, else built-in list prices")
     ap.add_argument("--fragment", help="HTML file with the plan tables and views A and B, embedded as the build detail")
     ap.add_argument("--phase-detail", help="HTML file of <!--phase:ID-->...<!--/phase--> blocks (rows with Produces, Depends on, Scripts, and Claims), spliced into each phase card")
     ap.add_argument("--plan-json", help="parsed build plan (build-plan-status.sh --json shape)")

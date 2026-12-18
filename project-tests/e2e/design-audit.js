@@ -833,6 +833,13 @@ async function appSweep(pages, navMap, controlNotes) {
   } catch (e) {
     return faultAll(`harness dependency missing: ${e.message}`);
   }
+  // Before the browser (#944): a blank user/password (a project credentials() that fails closed
+  // to '' when the persona variables are not exported) or the template placeholder was submitted,
+  // rejected — one attempt toward the account lockout — and every rendered check faulted 'could not
+  // sign in'. Refuse up front with the real reason. Older config.js: no function, no check.
+  const credCheck = (require('./config') || {}).loginCredentialProblem;
+  const credProblem = typeof credCheck === 'function' ? credCheck(cfg) : null;
+  if (credProblem) return faultAll(`not run: ${credProblem}. No login was attempted`);
 
   // A Playwright whose browser was never downloaded (a project-local `npm i -D playwright`
   // shadowing a global one) throws here. That is "rung 7 did not run", a FAULT row per page —

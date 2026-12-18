@@ -308,6 +308,20 @@ LOG="${LOGDIR:+$LOGDIR/$(basename "$MPR" .mpr)-run-local.log}"; LOG="${LOG:-$REC
 log_dir() { [ -n "${LOGDIR:-}" ] && return 0
   mkdir -p "$REC_DIR" 2>/dev/null && { [ -f "$REC_DIR/.gitignore" ] || printf '*\n' > "$REC_DIR/.gitignore"; }; }
 
+# try_mxcli_restart [honour-dry] — a --detach run left .mxcli/run-state.json: mxcli recorded its exact
+# start arguments, so `mxcli run restart` restarts it with them and wait_ready proves it is back (and
+# exits). Returns 1, touching nothing, when there is no run-state.json or no mxcli here.
+try_mxcli_restart() {
+  local _rs="" _d _mx
+  for _d in "$MPR_DIR" "$MODEL_DIR"; do [ -f "$_d/.mxcli/run-state.json" ] && { _rs=1; break; }; done
+  _mx="$(find_project_mxcli 2>/dev/null || command -v mxcli 2>/dev/null || true)"
+  [ -n "$_rs" ] && [ -n "$_mx" ] || return 1
+  echo "  mxcli run restart -p $(basename "$MPR")   (a --detach run: mxcli restarts it with its own arguments)"
+  [ "${1:-}" = honour-dry ] && [ "$DRY" = 1 ] && { echo "  (dry run — nothing stopped or started)"; exit 0; }
+  log_dir; "$_mx" run restart -p "$MPR" >>"$LOG" 2>&1 </dev/null || echo "  ! mxcli run restart exited $? — see $LOG; checking the app anyway"
+  wait_ready
+}
+
 # ── 1b. --probe / --if-client-gone: look before touching anything ───────────
 if [ "$MODE" = probe ]; then
   [ "$ALIVE" = 1 ] || { echo "✗ app-restart --probe: the recorded app (pid $PID) is not running — start it: ./bin/app-restart.sh"; exit 1; }
@@ -330,13 +344,7 @@ if [ "$MODE" = client ]; then
   fi
   echo "→ app-restart: after the full build :$PORT is not serving ($MXTK_PROBE_DOWN)."
   echo "  The toolkit started this app (pid $PID), so it restarts it now."
-  _rs=""; for _d in "$MPR_DIR" "$MODEL_DIR"; do [ -f "$_d/.mxcli/run-state.json" ] && { _rs=1; break; }; done
-  _mx="$(find_project_mxcli 2>/dev/null || command -v mxcli 2>/dev/null || true)"
-  if [ -n "$_rs" ] && [ -n "$_mx" ]; then
-    echo "  mxcli run restart -p $(basename "$MPR")   (a --detach run: mxcli restarts it with its own arguments)"
-    log_dir; "$_mx" run restart -p "$MPR" >>"$LOG" 2>&1 </dev/null || echo "  ! mxcli run restart exited $? — see $LOG; checking the app anyway"
-    wait_ready
-  fi
+  try_mxcli_restart
   # No run-state.json (not a --detach run) or no mxcli here: the recorded-pid restart below.
 fi
 
@@ -351,16 +359,21 @@ elif [ "$ALIVE" = 1 ] && [ "$(mxtk_platform)" = macos ] && [ ! -f "$REC" ]; then
   # Last resort, only with nothing remembered (#737: this used to run BEFORE start.cmd and then
   # overwrote a good start.cmd). `ps` joins argv with spaces, so it is lossy: refuse when a path
   # we know of holds whitespace, and never write what it returned to start.cmd.
+  # A --detach run needs no reconstruction: mxcli restarts it with its own recorded arguments (#935).
   for _p in "$PROJECT_ROOT" "$MPR"; do
-    case "$_p" in *[[:space:]]*) refuse "this app's start command cannot be read back exactly on macOS: a path holds a space ($_p)." \
+    case "$_p" in *[[:space:]]*) try_mxcli_restart honour-dry
+      refuse "this app's start command cannot be read back exactly on macOS: a path holds a space ($_p)." \
       "→ Pass it once: ./bin/app-restart.sh --cmd './mxcli run --local --watch -p \"<project>.mpr\"'" \
-      "  (the exact command you started it with; it is remembered for the next restart)" ;; esac
+      "  (the exact command you started it with; it is remembered for the next restart)" \
+      "  (or, for a --detach run: mxcli run restart -p \"<project>.mpr\")" ;; esac
   done
   # shellcheck disable=SC2207
   ARGV=($(ps -o args= -p "$PID" 2>/dev/null)); PS_DERIVED=1
   START_CWD="$(lsof -a -p "$PID" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
-  case "$START_CWD" in *[[:space:]]*) refuse "this app's working directory holds a space ($START_CWD); \`ps\` cannot give its start command back exactly." \
-    "→ Pass it once: ./bin/app-restart.sh --cmd '<the exact start command>'" ;; esac
+  case "$START_CWD" in *[[:space:]]*) try_mxcli_restart honour-dry
+    refuse "this app's working directory holds a space ($START_CWD); \`ps\` cannot give its start command back exactly." \
+    "→ Pass it once: ./bin/app-restart.sh --cmd '<the exact start command>'" \
+    "  (or, for a --detach run: mxcli run restart -p \"<project>.mpr\")" ;; esac
   HOW="ps -o args= (whitespace-split, never remembered — pass --cmd if an argument held a space)"
 fi
 if [ ${#ARGV[@]} -eq 0 ] && [ -f "$REC" ]; then

@@ -1384,7 +1384,7 @@ find_artifact() {
     if [ "$first" = 1 ]; then prune+=( -name "$d" ); first=0
     else prune+=( -o -name "$d" ); fi
   done
-  find "$PROJECT_DIR" \( "${prune[@]}" \) -prune -o \( "$@" \) -print -quit 2>/dev/null
+  find -H "$PROJECT_DIR" \( "${prune[@]}" \) -prune -o \( "$@" \) -print -quit 2>/dev/null
 }
 
 # advise <key> <message> — print an advisory the FIRST time this project sees it, then never again.

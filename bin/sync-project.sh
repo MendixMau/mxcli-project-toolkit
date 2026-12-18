@@ -1003,7 +1003,7 @@ fi
 # --- 2c. CLAUDE.local.md: append the Wiring block if this project predates it -----------
 # Agents resolve all paths from this block; a project scaffolded before it has none.
 if [ -f "$CL" ] && ! grep -q "## Wiring" "$CL"; then
-  MPR_NAME="$(ls "$PROJECT_DIR"/*.mpr 2>/dev/null | head -1 | xargs -r basename || echo "<name>.mpr")"
+  MPR_NAME="$(for f in "$PROJECT_DIR"/*.mpr; do [ -e "$f" ] && { basename "$f"; exit 0; }; done; echo "<name>.mpr")"
   w_app "$CL" <<EOF
 
 ## Wiring — single source of truth for all paths (agents read THIS block, not per-agent copies)
@@ -1803,6 +1803,31 @@ if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
    && git -C "$PROJECT_DIR" ls-files --error-unmatch .claude/progress-report-sessions.txt >/dev/null 2>&1; then
   echo "Note: .claude/progress-report-sessions.txt is already tracked by git; untrack it with: git rm --cached .claude/progress-report-sessions.txt"
 fi
+
+# ── mxcli binary in the project root: per platform, ~100 MB, keep it out of git (#980) ──────
+# doctor.sh --install fetches mxcli.exe (Git Bash) or mxcli; `mxcli init` leaves the Linux build
+# for the Dev Container. A project scaffolded before #980 has no line for either; field case: a
+# `git add -A` committed a 117 MB mxcli.exe. Only a binary that is actually there gets a line.
+for _mx in mxcli.exe mxcli; do
+  [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] && [ -f "$PROJECT_DIR/$_mx" ] || continue
+  git -C "$PROJECT_DIR" check-ignore -q --no-index "$_mx" 2>/dev/null && continue
+  if git -C "$PROJECT_DIR" ls-files --error-unmatch "$_mx" >/dev/null 2>&1; then
+    echo "Note: $_mx is tracked by git (a per-platform ~100 MB binary); untrack it with: git rm --cached $_mx  (then sync again)"
+    continue
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "Would add: /$_mx to .gitignore (the mxcli binary, per platform)"
+    CHANGES=$((CHANGES + 1))
+    continue
+  fi
+  _gi_rc=0
+  mxtk_gitignore_ensure "$PROJECT_DIR/.gitignore" "$_mx" '' '# The mxcli binary (per platform, ~100 MB) — never committed' "/$_mx" || _gi_rc=$?
+  case "$_gi_rc" in
+    0) echo "Added: /$_mx to .gitignore (the mxcli binary, per platform)"; CHANGES=$((CHANGES + 1)) ;;
+    1) echo "Note: /$_mx is already in .gitignore but git does not treat it as ignored — check for a later '!' line or the file's line endings." ;;
+    *) warn "could not write $PROJECT_DIR/.gitignore — add /$_mx to it yourself." ;;
+  esac
+done
 
 # ── Starlark lint rules ──────────────────────────────────────────────────────────────────
 # Gated on WIRED for the same reason as the crash net: a mistyped path must not scatter

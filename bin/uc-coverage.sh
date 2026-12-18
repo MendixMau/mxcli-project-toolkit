@@ -37,6 +37,7 @@ set -uo pipefail
 
 _UCC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$_UCC_DIR/lib/discover-brds.sh"
+. "$_UCC_DIR/lib/portable.sh"   # mxtk_jq: jq without a Windows jq.exe's CR (#946)
 type _art_journey_dir >/dev/null 2>&1 || . "$_UCC_DIR/lib/artifact-check.sh"
 
 ROOT="${1:-}"
@@ -51,7 +52,7 @@ fi
 files=(); while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done <<<"$BRDS"
 
 # brd<TAB>index<TAB>uc id<TAB>title, one per use case
-if ! UCS="$(jq -r '. as $b | ($b.id // (input_filename | split("/") | last | sub("\\.brd\\.json$"; ""))) as $id
+if ! UCS="$(mxtk_jq -r '. as $b | ($b.id // (input_filename | split("/") | last | sub("\\.brd\\.json$"; ""))) as $id
       | (.useCases // []) | to_entries[]
       | [$id, (.key|tostring), (.value.id // "#\(.key)" | tostring | if . == "" then "#?" else . end), (.value.title // "" | tostring | gsub("[\t\n]"; " "))] | @tsv' \
       "${files[@]}" 2>/dev/null)"; then
@@ -70,10 +71,10 @@ PTRS=""; NJ="${#jfiles[@]}"; ODD=""
 # fork project keeps a declared journey LIST there, {journeys:[{id,requirements:["/useCases/0"]}]}).
 # Its pointers are not read; it is named, so "0 of N" is never mistaken for "no journeys".
 if [ "$NJ" -gt 0 ]; then
-  ODD="$(jq -r 'select((.steps | type) != "array") | input_filename | split("/") | last' "${jfiles[@]}" 2>/dev/null | paste -sd, - | sed 's/,/, /g')"
+  ODD="$(mxtk_jq -r 'select((.steps | type) != "array") | input_filename | split("/") | last' "${jfiles[@]}" 2>/dev/null | paste -sd, - | sed 's/,/, /g')"
 fi
 if [ "$NJ" -gt 0 ]; then
-  PTRS="$(jq -r 'select((.steps | type) == "array") | (.id // (input_filename | split("/") | last | sub("\\.journey\\.json$"; ""))) as $j
+  PTRS="$(mxtk_jq -r 'select((.steps | type) == "array") | (.id // (input_filename | split("/") | last | sub("\\.journey\\.json$"; ""))) as $j
       | def reqs: (.requirement // []) | if type == "array" then .[] else . end;
         [reqs, ((.steps // [])[] | objects | reqs)]
       | .[] | tostring | capture("^(?<b>[A-Za-z][A-Za-z0-9_-]*)#/useCases/(?<n>[0-9]+)(/|$)")?
@@ -84,13 +85,13 @@ fi
 # journey<TAB>verdict summary ("pass" or the distinct non-pass verdicts), from docs/report.json
 REP="$ROOT/docs/report.json"; VERD=""; SRC=""
 if [ -s "$REP" ]; then
-  if VERD="$(jq -r 'if (.aborted // null) != null then empty else
+  if VERD="$(mxtk_jq -r 'if (.aborted // null) != null then empty else
         [.checks[]? | select(.journey != null and .instrument == "journey-runner" and (.notAResult // false) != true)]
         | group_by(.journey)[]
         | [.[0].journey, ([.[].verdict] | unique | if . == ["pass"] then "pass" else (map(select(. != "pass")) | join("/")) end)]
         | @tsv end' "$REP" 2>/dev/null)"; then
     SRC="docs/report.json"
-    [ "$(jq -r '.aborted // empty' "$REP" 2>/dev/null)" ] && SRC="docs/report.json is an ABORTED run — no result"
+    [ "$(mxtk_jq -r '.aborted // empty' "$REP" 2>/dev/null)" ] && SRC="docs/report.json is an ABORTED run — no result"
   else
     SRC="docs/report.json did not parse — NOT MEASURED"; VERD=""
   fi

@@ -54,16 +54,20 @@
 
 set -uo pipefail
 
+# An array, never a joined string: `TARGETS="$*"` re-split a path holding a space into words that
+# are not files, so a named stylesheet was skipped without a word (#927).
+TARGETS=()
 if [ "$#" -gt 0 ]; then
-  TARGETS="$*"
+  TARGETS=("$@")
 else
-  TARGETS=""
   for c in design/ds.css design/design-system.css theme/web/main.scss; do
-    [ -f "$c" ] && TARGETS="$TARGETS $c"
+    [ -f "$c" ] && TARGETS+=("$c")
   done
   # Every app-level partial main.scss imports, which is where the ported rules actually live.
   for c in theme/web/*.scss themesource/*/web/*.scss; do
-    [ -f "$c" ] && case " $TARGETS " in *" $c "*) ;; *) TARGETS="$TARGETS $c" ;; esac
+    [ -f "$c" ] || continue
+    _dup=0; for t in ${TARGETS[@]+"${TARGETS[@]}"}; do [ "$t" = "$c" ] && _dup=1; done
+    [ "$_dup" = 1 ] || TARGETS+=("$c")
   done
 fi
 
@@ -108,7 +112,7 @@ fi
 # Strip comment lines and blank lines before matching, but keep original line numbers.
 code_lines() { grep -n '' "$1" | grep -vE ':[[:space:]]*(/\*|\*|//)' ; }
 
-for f in $TARGETS; do
+for f in ${TARGETS[@]+"${TARGETS[@]}"}; do
   [ -f "$f" ] || continue
   SCANNED=$((SCANNED + 1))
 

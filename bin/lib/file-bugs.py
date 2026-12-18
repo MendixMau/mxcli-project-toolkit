@@ -108,24 +108,20 @@ RE_IP6 = re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|[0-9
 RE_OPAQUE = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])")
 RE_HEXTOK = re.compile(r"(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])")
 HOST_WORD = r"(?:host|server|endpoint|address|domain|url|uri)"
-# English words that spell a host word without naming a server ('security' holds 'uri').
-HOST_WORD_WORDS = set("""security securities insecurity curiosity curious during obscurity maturity purity impurity
-furious luxurious injurious penury usury""".split())
+# Ordinary English words that spell a host word without naming a server: secu-URI-ty (#916, #937).
+HOST_WORD_WORDS = ("insecurity", "securities", "security", "insecure", "curiosity", "curious", "during",
+                   "obscurity", "maturity", "impurity", "purity", "furious", "luxurious", "injurious")
 
 
-def host_key(k, v):
-    """Is this config key's value a server name? A key segment (split on . _ - and camelCase) that holds a
-    host word counts -- db_host, DatabaseHost, serverName, baseurl, dbhostname, zookeeperhostlist -- as it
-    did before #916, with one exception: every such segment is an English word that merely spells a host
-    word (secu-uri-ty) AND the value is a plain alphabetic word. "security": "The admin role ..." made 'The'
-    a host everywhere (#916); a value with a digit, '.', '-' or '_' under such a key stays a host."""
-    segs = [x.lower() for x in re.split(r"[._-]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", k))]
-    hits = [x for x in segs if re.search(HOST_WORD, x)]
-    if not hits:
-        return False
-    if any(x not in HOST_WORD_WORDS for x in hits):
-        return True
-    return not re.fullmatch(r"[A-Za-z]+", v)
+def not_host_key(k, v):
+    """The one exemption from master's config-key match: every host word in the key sits inside one of
+    HOST_WORD_WORDS AND the value is a plain alphabetic word. "security": "The admin role ..." made 'The'
+    a host everywhere (#916). Any other key or value is matched exactly as before, so 'security: secgw01'
+    and 'security.ldap.url: ...' are still hosts."""
+    masked = k.lower()
+    for w in HOST_WORD_WORDS:
+        masked = masked.replace(w, "#" * len(w))
+    return re.search(HOST_WORD, masked) is None and re.fullmatch(r"[A-Za-z]+", v) is not None
 
 
 def path_shaped(s):
@@ -426,8 +422,7 @@ class Redactor:
         out, seen = set(), 0
         p = self.project
         dirs = [p] + [os.path.join(p, d) for d in ("config", "configs", "deployment", "settings", "docker", "env", "conf")]
-        # A lookahead, so a key that is not a server key never swallows the next line's key (yaml "database:").
-        kv = re.compile(r"\b(?=([\w.-]{1,128})[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+))")
+        kv = re.compile(r"(?i)\b([\w.-]*(?:host|server|endpoint|address|domain|url|uri)[\w.-]*)[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+)")
         for d in dirs:
             if not os.path.isdir(d):
                 continue
@@ -441,7 +436,7 @@ class Redactor:
                     txt = norm(open(fp, errors="replace").read(200000))
                 except OSError:
                     continue
-                vals = [v for k, v in kv.findall(txt) if host_key(k, v)] + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
+                vals = [v for k, v in kv.findall(txt) if not not_host_key(k, v)] + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
                 for v in vals:
                     v = re.sub(r"^(?:[a-z][a-z0-9+.-]*:)+//", "", v, flags=re.I)
                     v = re.sub(r"^[^/@]*@", "", v).split("/")[0].split(":")[0].strip("[]")

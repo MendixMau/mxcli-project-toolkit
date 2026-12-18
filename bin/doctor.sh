@@ -1627,6 +1627,16 @@ if [ "$INSTALL" -eq 1 ]; then
              && probe_runs "$PROJECT_DIR/$MXCLI_DEST"; then
             ok "mxcli fetched into the project root: $(probe_line)"
             PMXCLI="$PROJECT_DIR/$MXCLI_DEST"
+            # The binary is ~100 MB and per platform (the Dev Container's Linux mxcli and Git
+            # Bash's mxcli.exe coexist): never something to commit. Field case (#980): a
+            # `git add -A` after --install committed a 117 MB mxcli.exe.
+            if [ -e "$PROJECT_DIR/.git" ]; then
+              for _mx in mxcli.exe mxcli; do
+                git -C "$PROJECT_DIR" check-ignore -q --no-index "$_mx" 2>/dev/null && continue
+                gi_add "/$_mx" '# The mxcli binary (per platform, ~100 MB; bin/doctor.sh --install fetches it) — never committed' \
+                  && note "(added /$_mx to the project's .gitignore — the mxcli binary is per machine)"
+              done
+            fi
           else
             rm -f "$PROJECT_DIR/$MXCLI_DEST" 2>/dev/null
             [ -n "$ASIDE_MXCLI" ] && [ -f "$ASIDE_MXCLI" ] && mv "$ASIDE_MXCLI" "$WRONG_MXCLI"

@@ -57,11 +57,13 @@ cd "$PROJECT_ROOT"
 git rev-parse --show-toplevel >/dev/null 2>&1 || { echo "install-project-hooks.sh: $PROJECT_ROOT is not in a git repository"; exit 2; }
 HOOKS="$(git rev-parse --git-path hooks)"
 HOOK="$HOOKS/pre-commit"
-MARK="# mxtk-model-stamp hook v1"
+# v2 (#980): Studio Pro-safe bodies. --check wants the current version, so sync-project.sh refreshes an
+# older hook; any version of our own hook is replaced in place, never chained as foreign.
+MARK="# mxtk-model-stamp hook v2"; MARK_ANY="# mxtk-model-stamp hook v"
 # bin/ relative to the git top level, so the hook works when the project root is a subdir.
 BIN_REL="$(git rev-parse --show-prefix)bin"
 
-NOTE_MARK="# mxtk-mx-metadata hook v1"
+NOTE_MARK="# mxtk-mx-metadata hook v2"; NOTE_ANY="# mxtk-mx-metadata hook v"
 RESTATE_MARK="# mxtk-restatement-mark hook v1"
 # Team Server remotes: the platform's git host, plus any remote named in MXTK_TS_REMOTES.
 # The configured URL, not `git remote -v`: that one shows the URL after url.*.insteadOf rewriting.
@@ -98,7 +100,7 @@ fi
 if [ "${1:-}" = "--check" ]; then
   rc=0
   if [ -f "$HOOK" ] && grep -q "^$MARK" "$HOOK"; then echo "  ✓ pre-commit hook installed ($HOOK)"
-  else echo "  ✗ pre-commit model-verification hook missing — run ./bin/install-project-hooks.sh"; rc=1; fi
+  else echo "  ✗ pre-commit model-verification hook missing or older than v2 — run ./bin/install-project-hooks.sh"; rc=1; fi
   # Missing pre-push = rc 1, so sync-project.sh (which installs only when --check fails) adds it
   # to existing projects: `Gate mode: check` is the default, and this hook is its full build.
   # v2 (#686): full build once per module. v3 (#686/#721): the restart line only after an in-place
@@ -107,7 +109,7 @@ if [ "${1:-}" = "--check" ]; then
   else echo "  ✗ pre-push full-build hook missing or older than v3 — run ./bin/install-project-hooks.sh"; rc=1; fi
   for h in post-commit post-rewrite; do
     if [ -f "$HOOKS/$h" ] && grep -q "^$NOTE_MARK" "$HOOKS/$h"; then echo "  ✓ $h revision-note hook installed"
-    else echo "  ✗ $h revision-note hook missing — run ./bin/install-project-hooks.sh"; rc=1; fi
+    else echo "  ✗ $h revision-note hook missing or older than v2 — run ./bin/install-project-hooks.sh"; rc=1; fi
   done
   for h in post-merge post-checkout; do
     if [ -f "$HOOKS/$h" ] && grep -q "^$RESTATE_MARK" "$HOOKS/$h"; then echo "  ✓ $h restatement-ledger hook installed"
@@ -122,22 +124,65 @@ if [ "${1:-}" = "--check" ]; then
   exit $rc
 fi
 
+# Studio Pro has the project open: it keeps <App>.mpr.lock beside the .mpr (any of the three layouts)
+# for as long as the project is open. Globs only, no process. Embedded verbatim in the hooks (#980).
+SP_OPEN='sp_open() { for _l in "$1"/*.mpr.lock "$1"/app/*.mpr.lock "$1"/apps/*/*.mpr.lock; do [ -e "$_l" ] && { sp_lock="$_l"; return 0; }; done; return 1; }'
+
+# An older version of our own hook is rewritten (that is how a fix reaches a synced project). Its
+# shipped v1 body varied across releases and with $BIN_REL, so "edited locally" cannot be told from
+# "an older template": the old file is kept beside it, never silently lost (#980 review).
+keep_old_own() {  # <hook file> <any-version marker> <current marker>
+  if [ -f "$1" ] && grep -q "^$2" "$1" && ! grep -q "^$3" "$1"; then
+    cp -p "$1" "$1.mxtk-old" && echo "  older toolkit $(basename "$1") hook replaced; the old file is kept as $(basename "$1").mxtk-old (copy any local edits across, then delete it)"
+  fi
+  return 0
+}
+
 mkdir -p "$HOOKS"
-if [ -f "$HOOK" ] && ! grep -q "^$MARK" "$HOOK"; then
+keep_old_own "$HOOK" "$MARK_ANY" "$MARK"
+if [ -f "$HOOK" ] && ! grep -q "^$MARK_ANY" "$HOOK"; then
   mv "$HOOK" "$HOOK.pre-mxtk"
   echo "  existing pre-commit hook kept as $(basename "$HOOK").pre-mxtk and chained first"
 fi
 cat > "$HOOK" <<HOOKEOF
 #!/usr/bin/env bash
 $MARK — written by bin/install-project-hooks.sh (mxcli-project-toolkit). Re-run it to refresh.
+# Studio Pro's Commit button runs this hook too (#980), with no terminal and its own PATH. Git gives a
+# pre-commit hook an empty stdin; nothing here reads one, prompts, or starts mxcli. On Git for Windows
+# the MSYS tools must win over C:\\Windows\\System32 (sort.exe, find.exe), which a GUI caller's PATH can list first.
+case "\${OSTYPE:-}" in msys*|cygwin*) PATH="/usr/bin:\$PATH" ;; esac
 top="\$(git rev-parse --show-toplevel)"
-[ -x "\$(dirname "\$0")/pre-commit.pre-mxtk" ] && { "\$(dirname "\$0")/pre-commit.pre-mxtk" || exit 1; }
+# .git/mxtk-hooks.log (never committed, last ~200 lines kept): a "start" line on entry and an outcome
+# line on exit. A GUI client shows only its own error dialog, so these lines tell "refused", "slow" and
+# "killed mid-hook" (a start with no outcome: no trap runs on TerminateProcess) apart afterwards.
+$SP_OPEN
+why="started"; hl="\${0%/*}/../mxtk-hooks.log"
+hline() {
+  if [ -n "\${EPOCHSECONDS:-}" ]; then ts="\$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' -1)"; else ts="\$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fi
+  s=n; sp_open "\$top/$BIN_REL/.." && s=y
+  printf '%s pre-commit %s sp-open=%s\\n' "\$ts" "\$1" "\$s" >> "\$hl" 2>/dev/null
+}
+hlog() {
+  r=\$?; t=n; [ -t 2 ] && t=y
+  hline "rc=\$r \${SECONDS}s tty=\$t \$why"
+  n="\$(wc -l < "\$hl" 2>/dev/null | tr -d ' ')"
+  case "\$n" in ''|*[!0-9]*) ;; *) [ "\$n" -gt 400 ] && tail -n 200 "\$hl" > "\$hl.tmp" 2>/dev/null && mv -f "\$hl.tmp" "\$hl" 2>/dev/null ;; esac
+  return 0
+}
+hline "start"
+trap hlog EXIT
+[ -x "\${0%/*}/pre-commit.pre-mxtk" ] && { why="chained pre-commit.pre-mxtk refused"; "\${0%/*}/pre-commit.pre-mxtk" || exit 1; }
 stamp="\$top/$BIN_REL/model-stamp.sh"
 if [ ! -x "\$stamp" ]; then
+  why="no model-stamp.sh, not checked"
   echo "⚠ $BIN_REL/model-stamp.sh is missing — the model-verification hook cannot check this commit (re-run the toolkit's sync-project.sh)" >&2
   exit 0
 fi
-if ! "\$stamp" check --staged; then
+why="model-stamp.sh check --staged did not return"
+chk="\$("\$stamp" check --staged 2>&1)"; crc=\$?
+[ -n "\$chk" ] && printf '%s\\n' "\$chk" >&2
+why="pass: \${chk%%\$'\\n'*}"
+if [ "\$crc" != 0 ]; then
   alt=""
   blog="\$top/docs/BUILD-LOG.md"
   max_age="\${MODEL_EVIDENCE_MAX_AGE:-14400}"
@@ -151,11 +196,14 @@ if ! "\$stamp" check --staged; then
     fi
   fi
   if [ -n "\$alt" ]; then
+    why="pass via BUILD-LOG row; stamp check said: \${chk%%\$'\\n'*}"
     echo "⚠ no local model-stamp, but accepting \$alt as evidence the model was mxbuild-gated." >&2
     echo "  (this is NOT a guarantee the staged content matches that row — verify-model.sh is the strong check)" >&2
   elif [ "\${MODEL_UNVERIFIED_OK:-0}" = "1" ]; then
+    why="pass via MODEL_UNVERIFIED_OK=1"
     echo "⚠ MODEL_UNVERIFIED_OK=1 — committing a model the mxbuild gate has not verified." >&2
   else
+    why="refused: \${chk%%\$'\\n'*}"
     echo "" >&2
     echo "✗ commit refused: the staged model has not passed the mxbuild gate on this machine." >&2
     echo "  Run   ./bin/verify-model.sh   (one mxbuild, stamps the model when clean), then commit again." >&2
@@ -266,7 +314,8 @@ echo "  ✓ pre-push hook installed (full build once per module; every push unde
 # Windows Store alias stub). No Python, or no _common.sh: one warning, the commit stands.
 for h in post-commit post-rewrite; do
   HF="$HOOKS/$h"
-  if [ -f "$HF" ] && ! grep -q "^$NOTE_MARK" "$HF"; then
+  keep_old_own "$HF" "$NOTE_ANY" "$NOTE_MARK"
+  if [ -f "$HF" ] && ! grep -q "^$NOTE_ANY" "$HF"; then
     mv "$HF" "$HF.pre-mxtk"
     echo "  existing $h hook kept as $h.pre-mxtk and chained first"
   fi
@@ -287,6 +336,17 @@ $( [ "$h" = post-rewrite ] && echo 'input="$(cat)"' )
 $CHAIN
 note="\$(git rev-parse --show-toplevel)/$BIN_REL/mx-metadata-note.py"
 proj="\$(dirname "\$(dirname "\$note")")"
+# #980: Studio Pro writes this note itself right after its own commit, with a \`git notes add\` that
+# fails ("failed to attach metadata notes") when a note is already there, and mxcli must not read a
+# model Studio Pro holds open anyway. So while the project is open in Studio Pro (its <App>.mpr.lock
+# exists) the note is left to Studio Pro. A model commit made outside Studio Pro meanwhile gets none
+# until a backfill (it skips commits that have a note); the line below says so on each such commit.
+$SP_OPEN
+if sp_open "\$proj"; then
+  git diff-tree -r --root --no-commit-id --name-only HEAD 2>/dev/null | grep -qE '(\.mpr\$|(^|/)mprcontents/)' \\
+    && echo "→ Studio Pro has this project open (\${sp_lock##*/}): revision note left to Studio Pro. Committed outside Studio Pro? bin/mx-metadata-note.py backfill adds it later" >&2
+  exit 0
+fi
 # mxcli v0.26+ writes this note itself (mxcli git note, mendixlabs/mxcli#1337): prefer it when the
 # project's pinned binary has the command; older pins fall back to bin/mx-metadata-note.py.
 mx="\$proj/mxcli"; mpr="\$(ls "\$proj"/*.mpr 2>/dev/null | head -1)"

@@ -38,7 +38,7 @@ mxtk_ready_claim_faults() {
   {
     # root status files in any case: a field copy kept five claims in a lowercase status.md
     [ -f "$root/PROJECT.md" ] && printf '%s\n' "$root/PROJECT.md"
-    find "$root" -maxdepth 1 -type f \( -iname 'resume.md' -o -iname 'status*.md' -o -iname 'progress*.md' \) 2>/dev/null
+    find -H "$root" -maxdepth 1 -type f \( -iname 'resume.md' -o -iname 'status*.md' -o -iname 'progress*.md' \) 2>/dev/null
     [ -d "$root/docs" ] && find "$root/docs" -type f -name '*.md' \
       ! -path '*/docs/progress/ready-*' ! -path '*/docs/progress/review-packets/*' \
       ! -path '*/docs/progress/look-reviews/*' ! -path '*/docs/progress/must-haves/*' 2>/dev/null

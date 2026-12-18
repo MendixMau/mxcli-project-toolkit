@@ -179,7 +179,7 @@ cmd_seen() {
   local input path src mt
   input=$(cat 2>/dev/null) || return 0
   if command -v jq >/dev/null 2>&1; then
-    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
+    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null | tr -d '\r')
   else
     path=$(printf '%s' "$input" | tr -d '\n' \
       | sed -n 's/.*"tool_input"[[:space:]]*:[[:space:]]*{[^}]*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \

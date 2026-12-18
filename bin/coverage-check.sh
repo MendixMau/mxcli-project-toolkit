@@ -83,7 +83,7 @@ trap 'rm -rf "$TMPDIR"' EXIT
 jq -r 'paths as $p
        | select(getpath($p) | type | IN("object","array") | not)
        | "/" + ($p | map(tostring) | join("/"))' "$BRD" \
-  | sort -u > "$TMPDIR/leaves.txt"
+  | tr -d '\r' | sort -u > "$TMPDIR/leaves.txt"
 
 LEAF_COUNT=$(wc -l < "$TMPDIR/leaves.txt" | tr -d ' ')
 
@@ -227,7 +227,7 @@ done < "$TMPDIR/rows.tsv"
 #   anything else                                                          -> PHANTOM
 BRD_DIR="$(dirname "$BRD")"
 BRD_BASE="$(basename "$BRD")"; BRD_BASE="${BRD_BASE%.json}"; BRD_BASE="${BRD_BASE%.brd}"
-BRD_IDS=" $BRD_BASE ${BRD_BASE%%-*} $(jq -r '.id? // empty | strings' "$BRD" 2>/dev/null || true) "
+BRD_IDS=" $BRD_BASE ${BRD_BASE%%-*} $(jq -r '.id? // empty | strings' "$BRD" 2>/dev/null | tr -d '\r' || true) "
 : > "$TMPDIR/other_brd.txt"
 brd_is_self() { [[ "$BRD_IDS" == *" $1 "* ]]; }
 brd_is_other() {

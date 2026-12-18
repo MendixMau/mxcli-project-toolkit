@@ -616,6 +616,17 @@ else
   echo "Created/updated: .gitignore (.claude/progress-report-sessions.txt ignored)"
 fi
 
+# The mxcli binary in the project root (`mxcli init`'s Linux build for the Dev Container,
+# doctor.sh --install's mxcli.exe for Git Bash): ~100 MB, per platform, never tracked (#980).
+for _mx in mxcli.exe mxcli; do
+  if mxtk_gitignore_has "$GITIGNORE" "$_mx"; then
+    echo "Skip: /$_mx already listed in .gitignore."
+  else
+    mxtk_gitignore_ensure "$GITIGNORE" "$_mx" '# The mxcli binary (per platform, ~100 MB) — never committed' "/$_mx"
+    echo "Created/updated: .gitignore (/$_mx ignored)"
+  fi
+done
+
 # ---------------------------------------------------------------------------
 # Register this project's name with the toolkit's leak guard.
 #

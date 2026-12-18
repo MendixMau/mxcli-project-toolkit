@@ -31,8 +31,8 @@ input=$(cat 2>/dev/null || true)
 
 cwd=""; session=""
 if command -v jq >/dev/null 2>&1; then
-  cwd=$(printf     '%s' "$input" | jq -r '.cwd        // empty' 2>/dev/null)
-  session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)
+  cwd=$(printf     '%s' "$input" | jq -r '.cwd        // empty' 2>/dev/null | tr -d '\r')
+  session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null | tr -d '\r')
 fi
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
 root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(pwd)

@@ -27,7 +27,10 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [ "$#" -gt 0 ]; then TARGETS="$*"; else TARGETS="$ROOT/bin $ROOT/project-bin $ROOT/claude-hooks $ROOT/tests"; fi
+# TARGET_ARGS is what find walks (an array: a path holding a space must stay one argument, #927);
+# TARGETS is the same list joined, for messages only.
+if [ "$#" -gt 0 ]; then TARGET_ARGS=("$@"); else TARGET_ARGS=("$ROOT/bin" "$ROOT/project-bin" "$ROOT/claude-hooks" "$ROOT/tests"); fi
+TARGETS="${TARGET_ARGS[*]}"
 
 VIOLATIONS=0
 SCANNED=0
@@ -232,7 +235,7 @@ EOF
 $(code_lines "$f")
 EOF
 done <<EOF
-$(find $TARGETS -name '*.sh' -type f 2>/dev/null | sort)
+$(find "${TARGET_ARGS[@]}" -name '*.sh' -type f 2>/dev/null | sort)
 EOF
 
 # A checker that inspected nothing must not report a pass. Found 2026-08-18 by a parallel

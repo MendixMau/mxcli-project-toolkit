@@ -128,7 +128,18 @@ fi
 # for as long as the project is open. Globs only, no process. Embedded verbatim in the hooks (#980).
 SP_OPEN='sp_open() { for _l in "$1"/*.mpr.lock "$1"/app/*.mpr.lock "$1"/apps/*/*.mpr.lock; do [ -e "$_l" ] && { sp_lock="$_l"; return 0; }; done; return 1; }'
 
+# An older version of our own hook is rewritten (that is how a fix reaches a synced project). Its
+# shipped v1 body varied across releases and with $BIN_REL, so "edited locally" cannot be told from
+# "an older template": the old file is kept beside it, never silently lost (#980 review).
+keep_old_own() {  # <hook file> <any-version marker> <current marker>
+  if [ -f "$1" ] && grep -q "^$2" "$1" && ! grep -q "^$3" "$1"; then
+    cp -p "$1" "$1.mxtk-old" && echo "  older toolkit $(basename "$1") hook replaced; the old file is kept as $(basename "$1").mxtk-old (copy any local edits across, then delete it)"
+  fi
+  return 0
+}
+
 mkdir -p "$HOOKS"
+keep_old_own "$HOOK" "$MARK_ANY" "$MARK"
 if [ -f "$HOOK" ] && ! grep -q "^$MARK_ANY" "$HOOK"; then
   mv "$HOOK" "$HOOK.pre-mxtk"
   echo "  existing pre-commit hook kept as $(basename "$HOOK").pre-mxtk and chained first"
@@ -141,16 +152,24 @@ $MARK — written by bin/install-project-hooks.sh (mxcli-project-toolkit). Re-ru
 # the MSYS tools must win over C:\\Windows\\System32 (sort.exe, find.exe), which a GUI caller's PATH can list first.
 case "\${OSTYPE:-}" in msys*|cygwin*) PATH="/usr/bin:\$PATH" ;; esac
 top="\$(git rev-parse --show-toplevel)"
-# One outcome line per run in .git/mxtk-hooks.log (never committed): a GUI client shows only its own
-# error dialog, so this line is where "refused", "slow" and "never finished" are told apart afterwards.
+# .git/mxtk-hooks.log (never committed, last ~200 lines kept): a "start" line on entry and an outcome
+# line on exit. A GUI client shows only its own error dialog, so these lines tell "refused", "slow" and
+# "killed mid-hook" (a start with no outcome: no trap runs on TerminateProcess) apart afterwards.
 $SP_OPEN
-why="started"
-hlog() {
-  r=\$?
+why="started"; hl="\${0%/*}/../mxtk-hooks.log"
+hline() {
   if [ -n "\${EPOCHSECONDS:-}" ]; then ts="\$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' -1)"; else ts="\$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fi
-  t=n; [ -t 2 ] && t=y; s=n; sp_open "\$top/$BIN_REL/.." && s=y
-  printf '%s pre-commit rc=%s %ss tty=%s sp-open=%s %s\\n' "\$ts" "\$r" "\$SECONDS" "\$t" "\$s" "\$why" >> "\${0%/*}/../mxtk-hooks.log" 2>/dev/null
+  s=n; sp_open "\$top/$BIN_REL/.." && s=y
+  printf '%s pre-commit %s sp-open=%s\\n' "\$ts" "\$1" "\$s" >> "\$hl" 2>/dev/null
 }
+hlog() {
+  r=\$?; t=n; [ -t 2 ] && t=y
+  hline "rc=\$r \${SECONDS}s tty=\$t \$why"
+  n="\$(wc -l < "\$hl" 2>/dev/null | tr -d ' ')"
+  case "\$n" in ''|*[!0-9]*) ;; *) [ "\$n" -gt 400 ] && tail -n 200 "\$hl" > "\$hl.tmp" 2>/dev/null && mv -f "\$hl.tmp" "\$hl" 2>/dev/null ;; esac
+  return 0
+}
+hline "start"
 trap hlog EXIT
 [ -x "\${0%/*}/pre-commit.pre-mxtk" ] && { why="chained pre-commit.pre-mxtk refused"; "\${0%/*}/pre-commit.pre-mxtk" || exit 1; }
 stamp="\$top/$BIN_REL/model-stamp.sh"
@@ -295,6 +314,7 @@ echo "  ✓ pre-push hook installed (full build once per module; every push unde
 # Windows Store alias stub). No Python, or no _common.sh: one warning, the commit stands.
 for h in post-commit post-rewrite; do
   HF="$HOOKS/$h"
+  keep_old_own "$HF" "$NOTE_ANY" "$NOTE_MARK"
   if [ -f "$HF" ] && ! grep -q "^$NOTE_ANY" "$HF"; then
     mv "$HF" "$HF.pre-mxtk"
     echo "  existing $h hook kept as $h.pre-mxtk and chained first"

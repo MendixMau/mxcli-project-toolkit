@@ -28,6 +28,10 @@
 #   F17 with exec log rows the Stage 4 to 5 switch follows the log; an earlier exec.sh call in the session log is ignored.
 #   F18 two session logs that share history (a forked or resumed session): each response, prompt and compaction counts
 #       once across them, and the Source note names the overlap (#877).
+#   F19 dated list prices (#878): Opus 5.5 at $4 / $5 5m write / $8 1h write / $0.20 read / $20 out, 1-hour writes priced
+#       at their own rate from usage.cache_creation, the "as of" date on the page, and a 5-column rates file still applies
+#       (1-hour writes then at 2x its input). Exception to "invented" above: the three usage objects in F19 are captured
+#       verbatim (counters only) from real claude-opus-5-5 Claude Code session logs; ids and timestamps are invented.
 #
 # Usage: bash tests/wave2/test-progress-report-field-fixes.sh
 
@@ -546,6 +550,42 @@ t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(sys.argv[1], encoding="utf-
 assert "for 12 requests" in t, "request count not 12"
 assert "12 response(s) appeared in more than one session file" in t, "overlap should be 12 distinct responses"
 PYEOF18C
+
+echo "F19 dated list prices; 1-hour cache writes priced at their own rate; 5-column rates files still work (#878)"
+P19="$WORK/proj19"; mkproj "$P19"; mkdir -p "$WORK/logs19" "$WORK/out19"
+"$PY" - "$WORK/logs19/s.jsonl" <<'PYEOF19MK'
+import json, sys
+# usage objects captured from real claude-opus-5-5 session logs (counters verbatim; the rest of each record dropped)
+U = [{"input_tokens": 2, "cache_creation_input_tokens": 619, "cache_read_input_tokens": 475138, "output_tokens": 231, "service_tier": "standard",
+      "cache_creation": {"ephemeral_1h_input_tokens": 619, "ephemeral_5m_input_tokens": 0}, "inference_geo": "global", "speed": "standard"},
+     {"input_tokens": 1, "cache_creation_input_tokens": 687964, "cache_read_input_tokens": 62894, "output_tokens": 699, "service_tier": "standard",
+      "cache_creation": {"ephemeral_1h_input_tokens": 687964, "ephemeral_5m_input_tokens": 0}, "inference_geo": "global", "speed": "standard"},
+     {"input_tokens": 4, "cache_creation_input_tokens": 171555, "cache_read_input_tokens": 56459, "output_tokens": 165, "service_tier": "standard",
+      "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 171555}, "inference_geo": "global", "speed": "standard"}]
+open(sys.argv[1], "w").write("".join(json.dumps({"type": "assistant", "uuid": "a%d" % i, "timestamp": "2026-10-10T11:%02d:00Z" % i,
+    "message": {"id": "msg_%d" % i, "model": "claude-opus-5-5", "usage": u, "content": []}}) + "\n" for i, u in enumerate(U)))
+PYEOF19MK
+"$PY" - "$GEN" "$WORK/logs19/s.jsonl" <<'PYEOF19' && ok "captured opus-5-5 usage: read-heavy \$0.2472 -> \$0.1046, 1h write \$4.3487 -> \$5.5303, 5m write \$1.1046 -> \$0.8724" || bad "dated prices and 1-hour write rate"
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("pr", sys.argv[1]); pr = importlib.util.module_from_spec(sp); sp.loader.exec_module(pr)
+ms = sorted(pr.scan_transcript(sys.argv[2])["msgs"], key=lambda m: m["id"])
+old = lambda m: (m["in"] * 5 + m["cw"] * 6.25 + m["cr"] * 0.50 + m["out"] * 25) / 1e6   # master's placeholder rates, one write rate
+new = [pr.cost_of(m, m["model"], pr.DEFAULT_RATES) for m in ms]
+assert [round(old(m), 4) for m in ms] == [0.2472, 4.3487, 1.1046], [old(m) for m in ms]
+assert [round(c, 4) for c in new] == [0.1046, 5.5303, 0.8724], new          # 4 in / 5 5m / 8 1h / 0.20 read / 20 out
+assert [m["cw1h"] for m in ms] == [619, 687964, 0], "1-hour writes not read from usage.cache_creation"
+assert pr.rate_for("claude-opus-4-8", pr.DEFAULT_RATES)[:4] == (5.0, 6.25, 0.50, 25.0), "older Opus lost its own price"
+assert pr.rate_for("claude-sonnet-5-5", pr.DEFAULT_RATES) == (2.0, 2.5, 0.10, 10.0, 4.0)
+assert pr.rate_for("claude-mythos-preview", pr.DEFAULT_RATES) is None, "a model with no published price must stay unpriced"
+m = dict(ms[1]); del m["cw1h"]                                              # a log without the split: all writes at the 5-minute rate
+assert round(pr.cost_of(m, m["model"], pr.DEFAULT_RATES), 4) == 3.4664, pr.cost_of(m, m["model"], pr.DEFAULT_RATES)
+PYEOF19
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P19" --out "$WORK/out19/r.html" --session-log "$WORK/logs19/s.jsonl" >/dev/null 2>&1
+has "$WORK/out19/r.html" "estimate at list prices as of 20[0-9-]*" "the cost figure carries the as-of date of the built-in prices"
+mkdir -p "$P19/.claude"; printf '*opus* 4 5 0.2 20   # a 5-column rates file\n' > "$P19/.claude/progress-report-rates.txt"
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P19" --out "$WORK/out19/f.html" --session-log "$WORK/logs19/s.jsonl" >/dev/null 2>&1
+has "$WORK/out19/f.html" "estimate at the rates in your rates file" "a 5-column rates file is still read and named as the source"
+has "$WORK/out19/f.html" "\*opus\* 4 in, 5 write (8 1h)" "the 5-column file's 1-hour write is 2x its input"
 
 echo "F14 autoreload keeps the view, waits for idle and can be paused"
 P14="$WORK/proj14"; mkproj "$P14"; mkdir -p "$P14/.claude/loop"

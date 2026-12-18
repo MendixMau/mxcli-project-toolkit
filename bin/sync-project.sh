@@ -127,7 +127,9 @@ copy_kind() {
 is_pure_stub() {
   local f="$1"
   grep -q "STUB GENERATED" "$f" || return 1
-  _mxtk_slots "$f" | grep -q .
+  local slots
+  slots="$(_mxtk_slots "$f")"
+  [ -n "$slots" ]
 }
 
 DIFF_COMPLETED=0
@@ -706,7 +708,7 @@ if [ -d "$AGENT_DIR" ]; then
         echo "${DRY:-}Refreshed: .claude/agents/$a (unedited stub from the toolkit of $_stub_when; differs from the current template)"
         CHANGES=$((CHANGES + 1))
       else
-        echo "Kept: .claude/agents/$a is a stub that is not provably an unedited template version (local edits, or toolkit history unavailable: zip, shallow clone, renamed project dir) — not refreshed; delete it and re-run sync to take the current template"
+        echo "Kept: .claude/agents/$a is a stub that is not provably an unedited template version (local edits, or toolkit history unavailable: a zip or shallow clone) — not refreshed; delete it and re-run sync to take the current template"
       fi
     elif grep -q "$MXTK_OWN_MARKER" "$src" && grep -q "$MXTK_OWN_MARKER" "$dst" \
          && { mxtk_own_unchanged "$AGENT_DIR" "$a" \

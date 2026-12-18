@@ -66,6 +66,9 @@ mxtk_past_stock() {
 # written from a CRLF (Windows autocrlf) checkout still matches its LF blob.
 # Issue #914: sync used to call any stub with an open slot "untouched" and overwrite it,
 # taking a hand-set model:/effort: line or a half-filled stub with it on every run.
+# A project directory renamed (or a scaffold copied) since install renders {{PROJECT}} as the
+# OLD name, so each version is also tried with the name read back from the file at the
+# version's first {{PROJECT}} line — still a full byte compare, so a wrong guess just misses.
 # Prints the commit date of the matching version; exit 0 on a match, 1 otherwise (including
 # no git, a shallow clone missing that version, or a single changed byte).
 mxtk_past_stock_rendered() {
@@ -75,6 +78,7 @@ mxtk_past_stock_rendered() {
   git -C "$_pr_tk" rev-parse --git-dir >/dev/null 2>&1 || return 1
   _pr_want="$(mktemp "${TMPDIR:-/tmp}/pastrend.XXXXXX")" || return 1
   _pr_cand="$(mktemp "${TMPDIR:-/tmp}/pastrend.XXXXXX")" || { rm -f "$_pr_want"; return 1; }
+  _pr_raw="$(mktemp "${TMPDIR:-/tmp}/pastrend.XXXXXX")" || { rm -f "$_pr_want" "$_pr_cand"; return 1; }
   tr -d '\r' < "$_pr_file" > "$_pr_want"
   _pr_hit=""
   # Every blob the path ever had (new side and old side of each --raw line), newest first,
@@ -84,13 +88,26 @@ mxtk_past_stock_rendered() {
            /^:/ { for (i = 4; i >= 3; i--) if ($i !~ /^0+$/ && !seen[$i]++) print $i, d }')"
   while read -r _pr_blob _pr_when; do
     [ -n "$_pr_blob" ] || continue
-    git -C "$_pr_tk" cat-file blob "$_pr_blob" 2>/dev/null | tr -d '\r' \
-      | sed "s/{{PROJECT}}/$_pr_name/g" > "$_pr_cand"
+    git -C "$_pr_tk" cat-file blob "$_pr_blob" 2>/dev/null | tr -d '\r' > "$_pr_raw"
+    sed "s/{{PROJECT}}/$_pr_name/g" "$_pr_raw" > "$_pr_cand"
+    if cmp -s "$_pr_cand" "$_pr_want"; then _pr_hit="$_pr_when"; break; fi
+    # The name the file was rendered with: same line, minus the text around {{PROJECT}}.
+    _pr_n="$(awk 'index($0, "{{PROJECT}}") { print NR; exit }' "$_pr_raw")"
+    [ -n "$_pr_n" ] || continue
+    _pr_tl="$(sed -n "${_pr_n}p" "$_pr_raw")"; _pr_dl="$(sed -n "${_pr_n}p" "$_pr_want")"
+    _pr_pre="${_pr_tl%%"{{PROJECT}}"*}"; _pr_rest="${_pr_tl#*"{{PROJECT}}"}"
+    _pr_seg="${_pr_rest%%"{{PROJECT}}"*}"
+    case "$_pr_dl" in "$_pr_pre"*) ;; *) continue ;; esac
+    _pr_alt="${_pr_dl#"$_pr_pre"}"
+    if [ -n "$_pr_seg" ]; then _pr_alt="${_pr_alt%%"$_pr_seg"*}"; fi
+    [ -n "$_pr_alt" ] && [ "$_pr_alt" != "$_pr_name" ] || continue
+    _pr_esc="$(printf '%s' "$_pr_alt" | sed 's/[&/\\]/\\&/g')"
+    sed "s/{{PROJECT}}/$_pr_esc/g" "$_pr_raw" > "$_pr_cand"
     if cmp -s "$_pr_cand" "$_pr_want"; then _pr_hit="$_pr_when"; break; fi
   done <<EOT
 $_pr_list
 EOT
-  rm -f "$_pr_want" "$_pr_cand"
+  rm -f "$_pr_want" "$_pr_cand" "$_pr_raw"
   [ -n "$_pr_hit" ] || return 1
   printf '%s\n' "$_pr_hit"
 }

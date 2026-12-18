@@ -255,17 +255,22 @@ _look_join() {
 # only with SHOW/DESCRIBE. Fail-open: exit 0 whatever happens, so journey-runner can call it.
 cmd_shots() {
   [ -s "$OWED" ] || { echo "look shots: no owed pages (no $OWED)"; return 0; }
-  local owed_pages owed_rows mx mpr tmp f found="" rc mods why="" q
+  local owed_pages owed_rows mx mpr tmp f rc mods why="" q
+  # An array, never a joined string: the default list is built from "$PROJECT_ROOT/...", and a root
+  # holding a space split into non-files that look-shots.js was then handed (#927).
+  local found=()
   owed_rows="$(look_status | awk -F'\t' '$1 == "OWED" { print $2 "\t" $3 }')"
   owed_pages="$(printf '%s\n' "$owed_rows" | cut -f1 | sed '/^$/d')"
   if [ -z "$owed_pages" ]; then echo "look shots: 0 page(s) owed a LOOK"; return 0; fi
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/look-shots.XXXXXX")" || return 0
-  if [ $# -gt 0 ]; then found="$*"; else
-    found="$(find "$PROJECT_ROOT/${LOOK_ARTIFACTS_DIR:-tests/e2e/artifacts}" -maxdepth 3 -name 'journey-findings*.json' ! -name '*-control*.json' 2>/dev/null | sort | tr '\n' ' ')"
+  if [ $# -gt 0 ]; then found=("$@"); else
+    while IFS= read -r f; do [ -n "$f" ] && found+=("$f"); done <<LOOK_FINDINGS
+$(find "$PROJECT_ROOT/${LOOK_ARTIFACTS_DIR:-tests/e2e/artifacts}" -maxdepth 3 -name 'journey-findings*.json' ! -name '*-control*.json' 2>/dev/null | sort)
+LOOK_FINDINGS
   fi
   mx="${MXCLI:-$(find_project_mxcli 2>/dev/null || true)}"; mpr="$(find_mpr 2>/dev/null || true)"
   : > "$tmp/widgets.tsv"; : > "$tmp/pages.tsv"; : > "$tmp/shots.tsv"
-  if [ -z "${found// /}" ]; then why="no journey-findings*.json under ${LOOK_ARTIFACTS_DIR:-tests/e2e/artifacts} (no journey run yet)"
+  if [ "${#found[@]}" -eq 0 ]; then why="no journey-findings*.json under ${LOOK_ARTIFACTS_DIR:-tests/e2e/artifacts} (no journey run yet)"
   elif [ -z "$mx" ] || [ ! -x "$mx" ] || [ -z "$mpr" ]; then why="no project mxcli or .mpr to read widget names from"
   elif ! command -v node >/dev/null 2>&1; then why="no node"
   else
@@ -295,7 +300,7 @@ cmd_shots() {
   fi
   if [ -z "$why" ]; then
     # shellcheck disable=SC2086
-    node "$(dirname "$0")/look-shots.js" --root "$PROJECT_ROOT" --widgets "$tmp/widgets.tsv" --pages "$tmp/pages.tsv" --out "$tmp/shots.tsv" --prev "$SHOTS" $found >/dev/null 2>&1 \
+    node "$(dirname "$0")/look-shots.js" --root "$PROJECT_ROOT" --widgets "$tmp/widgets.tsv" --pages "$tmp/pages.tsv" --out "$tmp/shots.tsv" --prev "$SHOTS" ${found[@]+"${found[@]}"} >/dev/null 2>&1 \
       || why="look-shots.js failed"
   fi
   if [ -z "$why" ]; then

@@ -4586,13 +4586,6 @@ if { [ "$WRITE_HTML" = "1" ] || [ "$_single_query" = "1" ]; } && [ -n "$REGISTER
     _prev="$_s"; _prev_status="$_st"
   done
   if [ -z "$_cur" ] && [ "$_prev_status" = "MANUAL" ]; then _cur="$_prev"; _cur_status="MANUAL"; fi
-  # #924: a Stage 4 file PASS is not the plan's approval — CAC-5 (checkpoint-build.md "Decision
-  # Recording") is. Until both its keys are in the register the readout holds at Stage 4. Display
-  # only: no gate verdict changes. An adopted/waived Stage 4 (joined at build) is not held.
-  if [ "$_cur" = "5" ] && tbl_get 4 "$RESULTS_TBL" && [ "$TBL_VALUE" = "PASS" ] \
-     && ! { grep -qi 'MDL generation strategy' "$REGISTER" && grep -qi 'Security setup timing' "$REGISTER"; }; then
-    _cur=4; _cur_status="CAC5"
-  fi
   if [ -z "$_cur" ]; then
     _line="**All gates passed** — through Stage 7 (Cutover)"
   else
@@ -4601,7 +4594,6 @@ if { [ "$WRITE_HTML" = "1" ] || [ "$_single_query" = "1" ]; } && [ -n "$REGISTER
     case "$_cur_status" in
       FAIL)   _how="needs attention" ;;
       MANUAL) _how="in progress (manual gate: its verdict is a Decisions row, not a file)" ;;
-      CAC5)   _how="awaiting CAC-5 (gate passed; no 'MDL generation strategy:' + 'Security setup timing:' Decisions rows yet — skills/checkpoints/checkpoint-build.md)" ;;
       *)      _how="in progress" ;;
     esac
     _line="**Stage $_cur — $_title**, $_how"

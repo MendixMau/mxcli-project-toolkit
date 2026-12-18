@@ -148,38 +148,6 @@ OB="$( . "$TK/bin/lib/obligation-check.sh" >/dev/null 2>&1; _ob_current_stage "$
 cp "$P/PROJECT.md" "$WORK/t13.first"; run_full "$P"
 cmp -s "$P/PROJECT.md" "$WORK/t13.first" && ok "idempotent with a BUILD-LOG present" || bad "second run changed PROJECT.md"
 
-echo "== T14 (#924): Stage 4 files PASS, CAC-5 unanswered → the readout holds at Stage 4; verdicts unchanged =="
-# Stage 4 project shape: test-gate-s4cov-cache.sh mkproj (synthetic project files; no tool output parsed).
-P="$(mkproj t14)"; answered_intake "$P"
-mkdir -p "$P/architecture/modules/Purchasing" "$P/analysis/src/knowledge-base/brd"
-printf '| 4 | Build plan approved | CONFIRMED | |\n' >> "$P/PROJECT.md"
-printf '# brief\n' > "$P/architecture/modules/Purchasing/module-brief.md"
-printf '%s\n' '# Plan' '' \
-  '| # | Kind | Step | Produces / Proves | Depends on | Skills | State |' '|---|---|---|---|---|---|---|' \
-  '| 1 | `BRIEF` | Check `architecture/modules/Purchasing/module-brief.md` | Brief | — | none | not built |' \
-  '| 2 | `BUILD` | 010-domain.mdl | domain | 1 | none | not built |' \
-  '| 3 | `HARNESS` | `bin/verify-module.sh Purchasing` | close | 2 | none | not built |' \
-  '| 4 | `RUN` | `gate-check.sh <project> 5` | gate | 3 | none | not built |' > "$P/architecture/build-plan.md"
-printf '{"id":"F001","modules":["Purchasing"],"useCases":[{"id":"UC1","title":"Submit"}]}\n' > "$P/analysis/src/knowledge-base/brd/F001.brd.json"
-printf '%s\n' '# Coverage ledger' '' '| pointer | type | title | slice | writeMode | acceptance | status |' '|---|---|---|---|---|---|---|' \
-  '| /id | leaf | row 2 | 1 | exec | row 2 | not built |' '| /modules/0 | leaf | row 2 | 1 | exec | row 2 | not built |' \
-  '| /useCases/0/* (2) | leaf | row 3 | 1 | exec | row 3 | not built |' > "$P/architecture/coverage-ledger.md"
-"$GATE" --adopt 4 --reason "fixture: joins at the plan" "$P" >/dev/null 2>&1
-OUT="$("$GATE" "$P" 2>&1)"; RC=$?; H="$(header "$P")"
-case "$OUT" in *"Stage 4 (Build Plan): PASS"*"Stage 5 (Build): MANUAL"*) ok "Stage 4 PASS, Stage 5 MANUAL — verdicts unchanged" ;; *) bad "verdicts changed: $(printf '%s\n' "$OUT" | grep -E '^Stage [45] ')" ;; esac
-RC_HELD="$RC"
-case "$H" in
-  "**Stage 4 — Build Plan**, awaiting CAC-5"*"gates passed: P, 0, 1, 2, 3, 4 · manual: 5 (derived"*) ok "held at Stage 4 awaiting CAC-5: $H" ;;
-  *) bad "readout advanced past an open CAC-5 (Stage 5 on master): $H" ;;
-esac
-printf '| 4 | MDL generation strategy: layer-by-layer | CONFIRMED | CAC-5 |\n| 4 | Security setup timing: layer1 | CONFIRMED | CAC-5 |\n' >> "$P/PROJECT.md"
-"$GATE" "$P" >/dev/null 2>&1; RC=$?; H="$(header "$P")"
-case "$H" in
-  "**Stage 5 — Build**, in progress (manual gate"*) ok "both CAC-5 rows recorded → Stage 5: $H" ;;
-  *) bad "did not advance to Stage 5 after CAC-5: $H" ;;
-esac
-[ "$RC_HELD" = "$RC" ] && ok "exit code unchanged by the hold ($RC)" || bad "exit code differs: held $RC_HELD, answered $RC"
-
 rm -rf "$WORK"
 echo ""
 echo "test-stage-header: $PASS ok, $FAIL failed"

@@ -1803,7 +1803,7 @@ elif [ "${SKIP_CHECK:-0}" != "1" ] && [ -n "$PMXCLI" ]; then
 fi
 
 # ── Restatement warnings (#269; WARN only, never a refusal) ──────────────────
-# A whole restatement (`create or modify|replace microflow|nanoflow|page|snippet|entity`) is valid MDL
+# A whole restatement (`create or modify|replace microflow|nanoflow|page|snippet`) is valid MDL
 # whatever it replaces, so check, mxbuild and lint stay green while it reverts newer work. Three
 # field apps had 99/579, 130/357 and 38/159 documents created by more than one mdlsource/ script;
 # re-running an older one reverts the newer. script-owners.sh check: REVERT/UNCHECKED rows print

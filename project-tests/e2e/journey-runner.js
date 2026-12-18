@@ -1559,6 +1559,21 @@ function preflight(journeys, { env = process.env, probe = runAdminProbe, admin =
       'placeholder is the real demo password. Suite ABORTED before any login');
     return { lines, rows, skip, abort: 2 };
   }
+  // 0a. a BLANK user or password (#929): a credentials() that reads the project's own variables
+  // (ROLE_<KEY>_USER / _PASS) fails closed to '' when they are not exported, and config.js used to
+  // label that 'project.config.js', so the walk submitted a blank login — a rejected attempt that
+  // counts toward the lockout when the user name is real. Refused whatever ALLOW_CONFIG_CREDENTIALS
+  // says. An app that opens already signed in (ALLOW_NO_LOGIN / allowNoLogin, #886) sends no
+  // credential at all, so it is not refused.
+  const blankUser = typeof admin.user === 'string' && !admin.user.trim();
+  if ((blankUser || admin.passSource === 'unset') && !admin.allowNoLogin) {
+    setup('credentials', `the sign-in ${blankUser ? 'user name' : 'password'} is blank — the run would ` +
+      `submit a blank login${blankUser ? '' : ` as "${admin.user}"`}, and each rejected attempt counts toward the account lockout. ` +
+      'Set TEST_USER / TEST_PASS in git-ignored .env (or the variables your project.config.js credentials() reads) ' +
+      'and load it first (`set -a; . ./.env; set +a`); an app that opens already signed in sets ALLOW_NO_LOGIN=1. ' +
+      'Suite ABORTED before any login');
+    return { lines, rows, skip, abort: 2 };
+  }
 
   // 0b. journeys that reset or reload demo data (#279). Field run 2026-10-12: one suite run
   // between a rehearsal and a recording wiped one app's seeded state, and that app never

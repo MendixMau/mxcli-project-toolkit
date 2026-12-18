@@ -71,6 +71,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
 . "$HERE/lib/discover-brds.sh"
+. "$HERE/lib/portable.sh"   # mxtk_jq: jq without a Windows jq.exe's CR (#946)
 
 PROJECT_DIR="${1:-}"
 shift 2>/dev/null || true
@@ -107,7 +108,7 @@ fi
 # Records: kind \t id \t source \t question
 RECORDS=$(printf '%s\n' "$BRD_FILES" | while IFS= read -r f; do
   [ -n "$f" ] || continue
-  jq -r --arg src "$(basename "$f")" '
+  mxtk_jq -r --arg src "$(basename "$f")" '
     def clean: (. // "") | tostring | gsub("[\t\n\r]"; " ") | gsub("  +"; " ");
     def kindof:
       ((.kind // .questionKind // "") | tostring | ascii_downcase) as $k

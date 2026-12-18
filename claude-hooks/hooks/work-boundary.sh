@@ -20,7 +20,7 @@ set -u
 command -v jq >/dev/null 2>&1 || exit 0
 
 input=$(cat)
-cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
+cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null | tr -d '\r')
 [ -n "$cmd" ] || exit 0
 
 # Never record the bookkeeping tools themselves — that would be a loop.
@@ -64,7 +64,7 @@ esac
 [ -n "$what" ] || exit 0
 
 # Resolve the project root the same way close-task.sh does.
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null | tr -d '\r')
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
 root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(pwd)
 mkdir -p "$root/.claude" 2>/dev/null || exit 0

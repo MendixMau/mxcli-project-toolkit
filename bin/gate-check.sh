@@ -1384,7 +1384,7 @@ find_artifact() {
     if [ "$first" = 1 ]; then prune+=( -name "$d" ); first=0
     else prune+=( -o -name "$d" ); fi
   done
-  find "$PROJECT_DIR" \( "${prune[@]}" \) -prune -o \( "$@" \) -print -quit 2>/dev/null
+  find -H "$PROJECT_DIR" \( "${prune[@]}" \) -prune -o \( "$@" \) -print -quit 2>/dev/null
 }
 
 # advise <key> <message> — print an advisory the FIRST time this project sees it, then never again.
@@ -3028,6 +3028,9 @@ protocol_is_relevant() {
 . "$TOOLKIT_DIR/bin/lib/discover-brds.sh"
 # The "untouched scaffold" predicate sync-project.sh uses; check_stage_0 asks it (#635).
 . "$TOOLKIT_DIR/bin/lib/triage-template.sh"
+# mxtk_jq: jq with \r stripped, so a Windows jq.exe's CRLF cannot turn a blocking count into a
+# failed `-gt` that reads as false (#946). Every captured `jq -r` below goes through it.
+. "$TOOLKIT_DIR/bin/lib/portable.sh"
 GC_CACHE_HIT=0
 [ "$CLOSEOUT" = "1" ] && gc_cache_try
 [ -n "${MXTK_GATE_CACHE_TRACE:-}" ] && [ "$CLOSEOUT" = "1" ] && echo "gate-cache: $([ "$GC_CACHE_HIT" = 1 ] && echo hit || echo miss)" >&4
@@ -3806,14 +3809,14 @@ else
   if [ -z "$OQ_JSON" ]; then
     OQ_STATUS="MANUAL"
     OQ_NOTE="open-questions collector produced no output — cannot evaluate, which is not a pass"
-  elif [ "$(printf '%s' "$OQ_JSON" | jq -r '.examined.nothingExamined')" = "true" ]; then
+  elif [ "$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.examined.nothingExamined')" = "true" ]; then
     # Zero questions because zero sources. Never render as clean.
     OQ_STATUS="MANUAL"
     OQ_NOTE="NOTHING EXAMINED — no *.brd.json and no analysis/sme-questions.md exist; zero questions found because zero sources were read"
   else
-    OQ_BLOCKING="$(printf '%s' "$OQ_JSON" | jq -r '.blocking')"
-    oq_examined="$(printf '%s' "$OQ_JSON" | jq -r '"\(.examined.brdFiles) BRD file(s), \(.examined.smeQuestionFiles) sme-questions file(s), \(.examined.duplicatesCollapsed) duplicate(s) collapsed"')"
-    oq_counts="$(printf '%s' "$OQ_JSON" | jq -r '.counts | "UNRAISED=\(.UNRAISED) RAISED=\(.RAISED) ANSWERED=\(.ANSWERED) ASSUMED=\(.ASSUMED) MOOT=\(.MOOT) UNRECOGNISED=\(.UNRECOGNISED)"')"
+    OQ_BLOCKING="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.blocking')"
+    oq_examined="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '"\(.examined.brdFiles) BRD file(s), \(.examined.smeQuestionFiles) sme-questions file(s), \(.examined.duplicatesCollapsed) duplicate(s) collapsed"')"
+    oq_counts="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.counts | "UNRAISED=\(.UNRAISED) RAISED=\(.RAISED) ANSWERED=\(.ANSWERED) ASSUMED=\(.ASSUMED) MOOT=\(.MOOT) UNRECOGNISED=\(.UNRECOGNISED)"')"
     if [ "${OQ_BLOCKING:-0}" -gt 0 ]; then
       OQ_STATUS="FAIL"
       OQ_NOTE="$OQ_BLOCKING question(s) never put to the user [$oq_counts; examined $oq_examined]"
@@ -3974,8 +3977,8 @@ else
   SUFF_OUT="$("$SUFF_SCRIPT" report "$PROJECT_DIR" --json --quiet 2>&1)"; SUFF_RC=$?
   case "$SUFF_RC" in
     0)
-      suff_band="$(printf '%s' "$SUFF_OUT" | jq -r '.band // "unknown"' 2>/dev/null || echo unknown)"
-      suff_pct="$(printf '%s' "$SUFF_OUT" | jq -r '.pct // "?"' 2>/dev/null || echo '?')"
+      suff_band="$(printf '%s' "$SUFF_OUT" | mxtk_jq -r '.band // "unknown"' 2>/dev/null || echo unknown)"
+      suff_pct="$(printf '%s' "$SUFF_OUT" | mxtk_jq -r '.pct // "?"' 2>/dev/null || echo '?')"
       SUFF_NOTE="assessed: band=$suff_band pct=$suff_pct — a thin verdict is information, not a refusal"
       ;;
     3)
@@ -4036,7 +4039,7 @@ else
   LEDGER_OUT="$("$LEDGER_SCRIPT" check "$PROJECT_DIR" ${REGISTER:+--register "$REGISTER"} --json --quiet 2>&1)"; LEDGER_RC=$?
   case "$LEDGER_RC" in
     0)
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "accounted for"' 2>/dev/null || echo 'accounted for')"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "accounted for"' 2>/dev/null || echo 'accounted for')"
       LEDGER_OWED=0
       ;;
     1)
@@ -4044,12 +4047,12 @@ else
       # Files on disk and no inventory yet = Stage 0 not started (#635): PENDING, not FAIL. It
       # still BLOCKS Stages 1 and 2 below — PENDING there is just as unfinished.
       [ -f "$PROJECT_DIR/analysis/source-sufficiency.json" ] || LEDGER_STATUS="PENDING"
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "source files owed"' 2>/dev/null || echo 'source files owed')"
-      LEDGER_OWED="$(printf '%s' "$LEDGER_OUT" | jq -r '(.counts.pending // 0) + (.counts.fault // 0) + (.counts.missing // 0) + (.counts.drift // 0)' 2>/dev/null || echo '?')"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "source files owed"' 2>/dev/null || echo 'source files owed')"
+      LEDGER_OWED="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '(.counts.pending // 0) + (.counts.fault // 0) + (.counts.missing // 0) + (.counts.drift // 0)' 2>/dev/null || echo '?')"
       ;;
     3)
       LEDGER_STATUS="MANUAL"
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "nothing to check"' 2>/dev/null || echo 'nothing to check')"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "nothing to check"' 2>/dev/null || echo 'nothing to check')"
       ;;
     *)
       LEDGER_STATUS="MANUAL"
@@ -4786,9 +4789,9 @@ if [ -n "$REQUESTED_STAGE" ]; then
       esac
     fi
     j="$("$OQ_SCRIPT" "$PROJECT_DIR" $arg --json 2>/dev/null || true)"
-    blk="$(printf '%s' "$j" | jq -r '.blocking // 0' 2>/dev/null || echo 0)"
+    blk="$(printf '%s' "$j" | mxtk_jq -r '.blocking // 0' 2>/dev/null || echo 0)"
     [ "${blk:-0}" -gt 0 ] || return 0
-    counts="$(printf '%s' "$j" | jq -r '.counts | "UNRAISED=\(.UNRAISED) UNRECOGNISED=\(.UNRECOGNISED) (of \(.total) examined)"')"
+    counts="$(printf '%s' "$j" | mxtk_jq -r '.counts | "UNRAISED=\(.UNRAISED) UNRECOGNISED=\(.UNRECOGNISED) (of \(.total) examined)"')"
     echo "" >&2
     echo "Gate BLOCKED: $blk question(s) at stage $st have never been raised with the user." >&2
     echo "  $counts" >&2

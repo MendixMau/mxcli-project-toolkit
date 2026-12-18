@@ -1278,7 +1278,13 @@ async function main() {
       verdict: controlRows.length && controlRows.every((r) => r.verdict === 'pass') ? 'pass' : 'fail',
       reason: controlRows.length ? null : 'controls produced no rows',
     }
-    : { name: 'design-audit-positive-control', verdict: 'fault', reason: 'not requested (--positive-control absent)' });
+    // NOT REQUESTED is recorded (absent is not green: the row stays `fault` in the JSON) but it
+    // is a NOTE, not an instrument fault: it does not set exit 2 (#943). verify-module.sh never
+    // passes the flag, so counting it made the informational rung FAULT on every run and pushed
+    // every module to INCOMPLETE. A control that WAS requested and did not fire still faults:
+    // its ctlRow check rows are `fault`, and those count below.
+    : { name: 'design-audit-positive-control', verdict: 'fault', notRequested: true,
+      reason: 'not requested (--positive-control absent)' });
   instruments.push(app.ran
     ? { name: 'design-audit-rendered', verdict: 'pass', reason: null }
     : { name: 'design-audit-rendered', verdict: OPT.staticOnly ? 'skipped' : 'fault', reason: app.reason });
@@ -1347,7 +1353,11 @@ function write({ startedAt, checks, instruments, pages, perPage, stats, controlR
   // "the instrument did not run" and "it ran and found problems" are different facts and must
   // not collapse into one code. See the note at the scope-fault return above.
   const faulted = checks.filter((c) => c.verdict === 'fault')
-    .concat(instruments.filter((i) => i.verdict === 'fault'));
+    .concat(instruments.filter((i) => i.verdict === 'fault' && !i.notRequested));
+  for (const i of instruments.filter((x) => x.verdict === 'fault' && x.notRequested)) {
+    console.log(`\nNOTE: ${i.name} ${i.reason} — the rungs are unproven for this run, which does not `
+      + 'gate it; run with --positive-control to prove each rung can go red.');
+  }
   if (faulted.length) {
     console.log(`\ndesign-audit: INSTRUMENT FAULT (${faulted.length}) — this run measured nothing reliable.`);
     process.exitCode = 2;

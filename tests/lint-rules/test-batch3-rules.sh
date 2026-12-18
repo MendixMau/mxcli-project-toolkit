@@ -111,7 +111,7 @@ check "b list view under a grid (via container, and in a snippet) -> 2; grid-in-
 run "$R3" ui001-c-input-width
 check "c width on text box, combo box (!important, caps), text area -> 3; max-width not" 'sorted(x["message"].split("input ")[1].split(" ")[0] for x in v)==["'"'"'cbOwner'"'"'","'"'"'taNote'"'"'","'"'"'txtCode'"'"'"]'
 run "$R3" ui001-d-unknown-types
-check "d widgets exist, no type matches -> 1 _rule vocabulary finding" 'len(v)==1 and v[0]["module"]=="_rule" and "needs probing" in v[0]["message"]'
+check "d widgets exist, no type matches -> 1 _rule finding naming both causes (#939)" 'len(v)==1 and v[0]["module"]=="_rule" and "inspected NOTHING" in v[0]["message"] and "no page with a data grid" in v[0]["message"] and "needs probing" not in v[0]["message"] and "Marketplace" in v[0]["suggestion"]'
 run "$R3" ui001-e-no-parents
 check "e grid exists, no widget has a parent -> _rule finding beside the width finding" 'len(v)==2 and len([x for x in v if x["module"]=="_rule" and "parent_widget_id" in x["message"]])==1'
 run "$R3" ui001-b-listview-in-grid "style"

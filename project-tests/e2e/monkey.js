@@ -33,7 +33,7 @@ const fs = require('fs');
 const path = require('path');
 const H = require(__dirname + '/helpers.js');
 const O = require(__dirname + '/otel.js');
-const { cfg, NAV, navIsTemplate } = require(__dirname + '/config.js');
+const { cfg, NAV, navIsTemplate, loginCredentialProblem } = require(__dirname + '/config.js');
 
 // ── args ────────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2);
@@ -346,6 +346,15 @@ if (require.main === module) (async () => {
       'captions are this app\'s. Fill NAV in tests/e2e/project.config.js from ' +
       '`mxcli -p <mpr> -c "describe navigation"` (ALLOW_TEMPLATE_NAV=1 if this app\'s menu really is the sample). ' +
       'Monkey NOT run: not measured.');
+    process.exit(2);
+  }
+
+  // Before the browser (#929): a blank or placeholder credential would be submitted up to three
+  // times, each rejected attempt counting toward the lockout, and the failed login then read as a
+  // 'crash' finding (exit 1). It is not measured (exit 2). Older config.js: no function, no check.
+  const credProblem = typeof loginCredentialProblem === 'function' ? loginCredentialProblem() : null;
+  if (credProblem) {
+    console.log(`  SETUP  credentials: ${credProblem}. Monkey NOT run: not measured. No login was attempted.`);
     process.exit(2);
   }
 

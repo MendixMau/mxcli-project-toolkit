@@ -141,5 +141,16 @@ printf '%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA3" "$PROOF" > "$S/design/ui-r
 l="$("$OBCHECK" "$S" 2>&1 | grep -E '^Obligation prototype-look ' | head -1)"
 case "$l" in *PASS*) ok "a spaced project root gives the same PASS" ;; *) bad "spaced root misread: $l" ;; esac
 
+echo "== T14: two stamps -> the headline (first) one decides, not a later quote of the LOOK it replaces (#922) =="
+# Project C's prototype hashes to SHA3; SHA is the v1 prototype, an older LOOK's stamp.
+CREP="$C/design/ui-reviews/prototype-look-2026-11-05.html"
+cline()  { "$OBCHECK" "$C" 2>&1 | grep -E '^Obligation prototype-look ' | head -1; }
+printf '%s\nPROTOTYPE-SHA: %s\n<p>The previous LOOK was of PROTOTYPE-SHA: %s</p>\n%s\n' "$HEAD8" "$SHA3" "$SHA" "$PROOF" > "$CREP"
+l="$(cline)"
+case "$l" in *PASS*) ok "current headline + quoted older stamp is PASS" ;; *) bad "headline stamp ignored, later quote decided (fails before #922): $l" ;; esac
+printf '%s\nPROTOTYPE-SHA: %s\n<p>The next LOOK will be of PROTOTYPE-SHA: %s</p>\n%s\n' "$HEAD8" "$SHA" "$SHA3" "$PROOF" > "$CREP"
+l="$("$OBCHECK" "$C" 2>&1 | grep -E '^Obligation prototype-look ')"
+case "$l" in *PENDING*STALE*) ok "old headline + quoted current stamp is STALE (no false PASS)" ;; *) bad "old headline passed on a later quote: $l" ;; esac
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

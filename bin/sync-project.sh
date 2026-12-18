@@ -1780,6 +1780,25 @@ if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
   fi
 fi
 
+# ── Loop ledgers: .claude/loop/ is machine state, keep it out of git (#941) ──────────────
+# close-task.sh, look-ledger.sh, ready.sh, ci-gates.sh and gate-check.sh all state it is ignored;
+# a project scaffolded before #941 has no line for it. Same shape as the .env block above.
+if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
+   && ! git -C "$PROJECT_DIR" check-ignore -q --no-index .claude/loop/x 2>/dev/null; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "Would add: /.claude/loop/ to .gitignore (machine-local loop ledgers)"
+    CHANGES=$((CHANGES + 1))
+  else
+    _gi_rc=0
+    mxtk_gitignore_ensure "$PROJECT_DIR/.gitignore" .claude/loop '' '# Machine-local loop ledgers (lint, dispatch, look, verify) — summaries are committed under docs/' '/.claude/loop/' || _gi_rc=$?
+    case "$_gi_rc" in
+      0) echo "Added: /.claude/loop/ to .gitignore (machine-local loop ledgers)"; CHANGES=$((CHANGES + 1)) ;;
+      1) echo "Note: /.claude/loop/ is already in .gitignore but git does not treat it as ignored — check for a later '!' line or the file's line endings." ;;
+      *) warn "could not write $PROJECT_DIR/.gitignore — add /.claude/loop/ to it yourself." ;;
+    esac
+  fi
+fi
+
 # ── Progress report session cache: machine-local, keep it out of git ─────────────────────
 # It holds absolute session-log paths (user name, session ids). Same shape as doctor.sh's
 # receipt and toolkit.env lines; a project synced from an older toolkit has no such line.

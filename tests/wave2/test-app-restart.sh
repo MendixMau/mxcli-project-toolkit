@@ -30,7 +30,8 @@
 # the CAPTURED one (fixtures/mxtest-guard, from mxcli's own test model), re-encoded with the
 # after-startup under test: a plain app + leftover injection → exit 3, app untouched; a live
 # --test-endpoint app whose stop does not restore → exit 5, nothing started; one whose stop restores
-# → restarted.
+# → restarted. #935: macOS, a spaced path and a --detach run (.mxcli/run-state.json) → `mxcli run restart`
+# (a stub logging its argv), exit 0; --dry-run calls nothing.
 # Needs node and curl; skips (exit 0, says so) without them.
 set -uo pipefail
 
@@ -400,6 +401,39 @@ has "points at --cmd" "$OUT" "--cmd"
 has "says why" "$OUT" "a path holds a space"
 alive "$CUR" && ok "the app is still running" || bad "the app was stopped"
 [ -f "$SREC" ] && bad "a start.cmd was written" || ok "no start.cmd written"
+has "the refusal names mxcli run restart" "$OUT" "mxcli run restart"
+
+echo "-- #935 (macOS branch, shimmed): the same spaced path, but a --detach run (.mxcli/run-state.json) → mxcli run restart, exit 0"
+# A stub mxcli stands in for `mxcli run restart`: it logs its argv, stops the recorded app and starts
+# a new one with the stand-in, as mxcli does from its own recorded arguments. On master this case
+# exits 3 (the spaced-path refusal), and the stub is never called.
+mv "$SP/mxcli" "$SP/mxcli.real"
+cat > "$SP/mxcli" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-} ${2:-}" = "run restart" ]; then
+  printf '%s\n' "$@" > .restartargs
+  pid="$(sed -n 's/^  "pid": *\([0-9]*\).*/\1/p' .mxcli/run-local.json 2>/dev/null)"
+  [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null
+  for i in $(seq 1 50); do [ -f .mxcli/run-local.json ] || break; sleep 0.1; done
+  ( setsid nohup ./mxcli.real run --local --watch -p Fixture.mpr >restart.log 2>&1 </dev/null & )
+  exit 0
+fi
+exec ./mxcli.real "$@"
+SH
+chmod +x "$SP/mxcli"
+mkdir -p "$SP/.mxcli"; printf '{}\n' > "$SP/.mxcli/run-state.json"
+rm -rf "$SP/.claude/loop/app-restart"; CUR="$(hs_pid "$SP")"
+OUT="$(macos_restart "$SP" --dry-run)"; RC=$?
+[ "$RC" -eq 0 ] && ok "--dry-run: exit 0" || bad "--dry-run: exit $RC: $(printf '%s' "$OUT" | tail -3)"
+[ -f "$SP/.restartargs" ] && bad "--dry-run called mxcli run restart" || ok "--dry-run: mxcli run restart not called"
+alive "$CUR" && ok "--dry-run: the app is still running" || bad "--dry-run stopped the app"
+OUT="$(macos_restart "$SP" --timeout 30)"; RC=$?
+KILL_LIST="$KILL_LIST $(hs_pid "$SP") $(cat "$SP/.fakechild" 2>/dev/null)"
+[ "$RC" -eq 0 ] && ok "exit 0" || bad "exit $RC: $(printf '%s' "$OUT" | tail -3)"
+has "says it used mxcli run restart" "$OUT" "mxcli run restart -p Fixture.mpr"
+[ "$(cat "$SP/.restartargs" 2>/dev/null)" = "$(printf '%s\n' run restart -p "$SP/Fixture.mpr")" ] && ok "the stub got run restart -p <the spaced .mpr path> as one argument" || bad "restart argv: $(cat "$SP/.restartargs" 2>/dev/null)"
+[ -f "$SREC" ] && bad "a start.cmd was written" || ok "no start.cmd written"
+rm -f "$SP/.mxcli/run-state.json" "$SP/.restartargs"; mv "$SP/mxcli.real" "$SP/mxcli"
 
 echo "-- #737 (macOS branch, shimmed): live app, nothing remembered, no whitespace anywhere → ps is used, never written to start.cmd"
 NS="$WORK/nsp"; mkapp "$NS" $(( PORT + 301 )); start_app "$NS" && ok "[setup] app started" || bad "[setup] app never ready"

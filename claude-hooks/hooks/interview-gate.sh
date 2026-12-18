@@ -75,13 +75,13 @@ rc=$?
 [ "$rc" -eq 3 ] && exit 0
 [ -n "$JSON" ] || exit 0
 
-BLOCKING=$(printf '%s' "$JSON" | jq -r '.blocking // 0' 2>/dev/null)
+BLOCKING=$(printf '%s' "$JSON" | jq -r '.blocking // 0' 2>/dev/null | tr -d '\r')
 [ "${BLOCKING:-0}" -gt 0 ] || exit 0
 
 # Do not block the same set twice. The fingerprint is the sorted list of blocking question ids,
 # so answering some and leaving others does re-fire (the set changed), but a session that was
 # just blocked and is now trying to end the turn again is let through.
-FP=$(printf '%s' "$JSON" | jq -r '[.questions[] | select(.state=="UNRAISED" or .state=="UNRECOGNISED") | .id] | sort | join(",")' 2>/dev/null)
+FP=$(printf '%s' "$JSON" | jq -r '[.questions[] | select(.state=="UNRAISED" or .state=="UNRECOGNISED") | .id] | sort | join(",")' 2>/dev/null | tr -d '\r')
 STATE_DIR="$PROJECT_DIR/.claude"
 STATE="$STATE_DIR/.interview-gate-last"
 if [ -f "$STATE" ] && [ "$(cat "$STATE" 2>/dev/null)" = "$FP" ]; then

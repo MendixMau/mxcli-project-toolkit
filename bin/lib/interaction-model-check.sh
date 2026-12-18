@@ -64,6 +64,7 @@ set -uo pipefail
 
 _IM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$_IM_LIB_DIR/discover-brds.sh"
+. "$_IM_LIB_DIR/portable.sh"   # mxtk_jq: jq without a Windows jq.exe's CR (#946)
 # Reuse the artifact check's register readers (_art_field, _art_adopted_stage, _art_rank) rather
 # than a fourth copy of the "Label: value" parser. Its direct-run guard keeps it inert here.
 type _art_field >/dev/null 2>&1 || . "$_IM_LIB_DIR/artifact-check.sh"
@@ -243,19 +244,19 @@ mxtk_interaction_model_check() {
       while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done <<IM_EOF
 $brds
 IM_EOF
-      if ! roles="$(jq -r '(.actors // []) | (if type == "array" then .[] else . end)
+      if ! roles="$(mxtk_jq -r '(.actors // []) | (if type == "array" then .[] else . end)
                  | if type == "string" then . elif type == "object" then (.name // empty) else empty end' \
                  "${files[@]}" 2>/dev/null | awk 'NF && !seen[tolower($0)]++')"; then
         manual="a BRD did not parse as JSON — roles could not be read; cannot evaluate, which is not a pass"
       fi
-      n_ucs="$(jq -s '[.[] | (.useCases // [])[]] | length' "${files[@]}" 2>/dev/null || echo 0)"
+      n_ucs="$(mxtk_jq -s '[.[] | (.useCases // [])[]] | length' "${files[@]}" 2>/dev/null || echo 0)"
       # Workflow user tasks first (#949 item 2): a BRD whose top-level `workflows[]` names
       # "UserTask <Name> (...)" steps (or step objects of type UserTask) owes an inbox entry per
       # task NAME — that is what an interaction model lists (field: HAM X1, whose Step-2 rows are
       # ManagerApproval / DirectorApproval / CfoApproval, not use-case ids). Only a BRD with no
       # workflow user task falls back to the approval-verb title match. brd-generation.md does
       # not define `workflows`; it is read when present and never required.
-      if ! tasks="$(jq -r '. as $b
+      if ! tasks="$(mxtk_jq -r '. as $b
                  | ($b.id // (input_filename | split("/") | last | sub("\\.brd\\.json$"; ""))) as $id
                  | ([ ($b.workflows // [] | if type == "array" then .[] else empty end
                       | objects | (.steps // []) | if type == "array" then .[] else empty end

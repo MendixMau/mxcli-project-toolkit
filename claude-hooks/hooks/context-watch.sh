@@ -44,8 +44,8 @@ PY="$(resolve_py 2>/dev/null)" || {
 }
 
 input=$(cat)
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null)
-session=$(printf '%s'  "$input" | jq -r '.session_id      // empty' 2>/dev/null)
+transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null | tr -d '\r')
+session=$(printf '%s'  "$input" | jq -r '.session_id      // empty' 2>/dev/null | tr -d '\r')
 [ -n "$transcript" ] && [ -f "$transcript" ] || exit 0
 [ -n "$session" ] || session="unknown"
 

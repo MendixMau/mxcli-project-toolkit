@@ -4131,7 +4131,7 @@ if [ ! -x "$DISP_SCRIPT" ]; then
 else
   DISP_OUT="$("$DISP_SCRIPT" "$PROJECT_DIR" 2>&1)"; DISP_RC=$?
   case "$DISP_RC" in
-    0) DISP_NOTE="$(printf '%s' "$DISP_OUT" | grep -E '^  (CLEAN|newest report)' | tr '\n' ' ' | sed 's/  */ /g')" ;;
+    0) DISP_NOTE="$(printf '%s' "$DISP_OUT" | grep -E '^  (WARN|CLEAN|newest report)' | tr '\n' ' ' | sed 's/  */ /g')" ;;
     1) DISP_STATUS="FAIL"
        DISP_NOTE="a report shows findings/gaps with no matching $PROJECT_DIR/docs/improvement-register.md row — $(printf '%s' "$DISP_OUT" | grep -E '^  FINDING' | tr '\n' ' ' | sed 's/  */ /g')" ;;
     2) DISP_STATUS="MANUAL"

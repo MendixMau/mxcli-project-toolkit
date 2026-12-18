@@ -293,11 +293,13 @@ security: secgw01
 apiURLs: urlbox1
 DBHOSTs: hostsbox2
 backendURIs: uribox3
-SERVERs: srvbox4'
+SERVERs: srvbox4
+security: ldapprod
+securityProvider: keycloakprod'
 G="$(P2BRD="$BRD916" P2CONF="$CONF916" bodyof 'Open the page. The page opens. Each user sees it. The page stays shut. TheBox and Theme stay.')"
 chk "#916 prose under a security key: ordinary words (The, the, Each) survive, also inside identifiers" 'echo "$G" | grep -qF "Open the page. The page opens. Each user sees it. The page stays shut. TheBox and Theme stay." && ! echo "$G" | grep -q "<host> page"'
-G="$(P2BRD="$BRD916" P2CONF="$CONF916" bodyof 'hosts build-srv-01, dbprodbox, smtpbox and api.zonkco.sg are down; zk01prod, mysqlprod4, db01x, internal-gw1, backendbox, altbox, secgw01, urlbox1, hostsbox2, uribox3 and srvbox4 too')"
-chk "#916 real server names from config keys (segment, camelCase, compound, first of a host list, a value with a trailing note, a non-word value under security, plural acronyms apiURLs/DBHOSTs) are still redacted" '! echo "$G" | grep -qi "build-srv\|dbprodbox\|smtpbox\|zonkco\|zk01prod\|mysqlprod4\|db01x\|internal-gw1\|backendbox\|altbox\|secgw01\|urlbox1\|hostsbox2\|uribox3\|srvbox4"'
+G="$(P2BRD="$BRD916" P2CONF="$CONF916" bodyof 'hosts build-srv-01, dbprodbox, smtpbox and api.zonkco.sg are down; zk01prod, mysqlprod4, db01x, internal-gw1, backendbox, altbox, secgw01, urlbox1, hostsbox2, uribox3, srvbox4, ldapprod and keycloakprod too')"
+chk "#916 real server names from config keys (segment, camelCase, compound, first of a host list, a value with a trailing note, a non-word value under security, plural acronyms apiURLs/DBHOSTs, a plain word under security) are still redacted" '! echo "$G" | grep -qi "build-srv\|dbprodbox\|smtpbox\|zonkco\|zk01prod\|mysqlprod4\|db01x\|internal-gw1\|backendbox\|altbox\|secgw01\|urlbox1\|hostsbox2\|uribox3\|srvbox4\|ldapprod\|keycloakprod"'
 # #932: a lowercase slash path is words, not an opaque secret; base64-like tokens with / are still refused.
 G="$(bodyof 'see tests/wave2/test-journey-preflight.sh and pipelines/outsystems/pipeline/extractors/x2/y.js')"
 chk "#932 a long lowercase slash path with a digit is not refused as opaque, and is kept" 'echo "$G" | grep -qF "tests/wave2/test-journey-preflight.sh"'

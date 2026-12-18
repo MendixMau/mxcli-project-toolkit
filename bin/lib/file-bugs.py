@@ -113,15 +113,19 @@ HOST_WORD_WORDS = ("insecurity", "securities", "security", "insecure", "curiosit
                    "obscurity", "maturity", "impurity", "purity", "furious", "luxurious", "injurious")
 
 
+# Words that start prose and are never a server name: the only values the exemption below lets through.
+PROSE_STARTERS = set("the a an each every this that these those all any some no our your its their".split())
+
+
 def not_host_key(k, v):
     """The one exemption from master's config-key match: every host word in the key sits inside one of
-    HOST_WORD_WORDS AND the value is a plain alphabetic word. "security": "The admin role ..." made 'The'
-    a host everywhere (#916). Any other key or value is matched exactly as before, so 'security: secgw01'
-    and 'security.ldap.url: ...' are still hosts."""
+    HOST_WORD_WORDS AND the value is one of PROSE_STARTERS. "security": "The admin role ..." made 'The'
+    a host everywhere (#916). Any other key or value is matched exactly as before, so 'security: secgw01',
+    'security: ldapprod' and 'security.ldap.url: ...' are still hosts."""
     masked = k.lower()
     for w in HOST_WORD_WORDS:
         masked = masked.replace(w, "#" * len(w))
-    return re.search(HOST_WORD, masked) is None and re.fullmatch(r"[A-Za-z]+", v) is not None
+    return re.search(HOST_WORD, masked) is None and v.lower() in PROSE_STARTERS
 
 
 def path_shaped(s):

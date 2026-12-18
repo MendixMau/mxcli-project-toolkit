@@ -276,5 +276,20 @@ V="$("$GATE" --no-html "$P" 3 2>&1)"
 hasnt "no model: no process map FAIL" "$V" "design/process-model.json exists but"
 hasnt "no model: no staleness FAIL" "$V" "process-map.html is older"
 
+echo "== T-942: RESOLVED / CLOSED / DONE / CONFIRMED read as settled, as brd-report.sh counts them =="
+# skills/brd-generation.md's example writes "status": "Resolved"; process-map.js read only ANSWERED
+# and pinned such questions as open while brd-report.sh said 0 open. Fails before #942: 4 open.
+P="$(fresh settledwords)"
+jedit "$P/brd/F001-orders.brd.json" 'const q=j.openQuestions;
+  q[0].status="resolved"; q[1].status="Closed: owner said no"; q[2].status="DONE"; q[3].status="Confirmed"'
+run build --project "$P" >/dev/null
+SJ="$(node -e 'const h=require("fs").readFileSync(process.argv[1],"utf8");const m=h.match(/\nvar D = (.*);\n/);const d=JSON.parse(m[1]);console.log(["Q01","Q02","Q03","Q04"].map(n=>{const i=d.items.find(x=>x.id==="F001:"+n);return i?i.state:"missing"}).join("|"))' "$P/design/process-map.html")"
+check "resolved, closed, done and confirmed BRD questions are not pinned as open" "$SJ" "answered|answered|answered|answered"
+P="$(fresh unresolvedword)"
+jedit "$P/brd/F001-orders.brd.json" 'j.openQuestions[0].status="UNRESOLVED"; j.openQuestions[1].status="NOT CONFIRMED"'
+run build --project "$P" >/dev/null
+UJ="$(node -e 'const h=require("fs").readFileSync(process.argv[1],"utf8");const m=h.match(/\nvar D = (.*);\n/);const d=JSON.parse(m[1]);console.log(["Q01","Q02"].map(n=>d.items.find(x=>x.id==="F001:"+n).state).join("|"))' "$P/design/process-map.html")"
+check "UNRESOLVED and NOT CONFIRMED stay open" "$UJ" "open|open"
+
 printf '\n%s: %d ok, %d FAIL\n' "$(basename "$0")" "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

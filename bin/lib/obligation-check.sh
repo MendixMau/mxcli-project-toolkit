@@ -699,9 +699,9 @@ _ob_proto_sha() {
   fi
   printf '%s' "$_OB_PROTO_SHA"
 }
-# _ob_proto_stamp <report> → the report's "PROTOTYPE-SHA: <hex>" stamp (last one wins), or nothing.
+# _ob_proto_stamp <report> → the report's "PROTOTYPE-SHA: <hex>" stamp (the FIRST one — the headline, right after the first line per design-artifacts.md Step 3 — wins; a later sentence quoting the LOOK it replaces never decides, #922), or nothing.
 _ob_proto_stamp() {
-  tr -d '\r' < "$1" 2>/dev/null | grep -oiE 'PROTOTYPE-SHA:?[[:space:]]*[0-9a-f]{8,64}' | tail -1 | grep -oiE '[0-9a-f]{8,64}$' | tr 'A-F' 'a-f'
+  tr -d '\r' < "$1" 2>/dev/null | grep -oiE 'PROTOTYPE-SHA:?[[:space:]]*[0-9a-f]{8,64}' | head -1 | grep -oiE '[0-9a-f]{8,64}$' | tr 'A-F' 'a-f'
 }
 # _ob_proto_stale <project-root> <report> → prints the stamp and returns 0 when the prototype the
 # report looked at is not the one on disk now; returns 1 when it matches or cannot be measured.

@@ -129,6 +129,8 @@ case "$STAGE" in
   *) echo "Error: stage must be 0-7 (got '$STAGE')." >&2; exit 2 ;;
 esac
 command -v jq >/dev/null 2>&1 || { echo "Error: jq is required." >&2; exit 2; }
+# mxtk_jq strips a Windows jq.exe's CR from every row read below (#946).
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/portable.sh"
 
 # ---------------------------------------------------------------------------
 # Locate the artifacts. Same convention as gate-check.sh: analysis/<name>/knowledge-base/,
@@ -164,7 +166,7 @@ RECORDS=""
 if [ -n "$BRD_FILES" ]; then
   brd_recs=$(printf '%s' "$BRD_FILES" | while IFS= read -r f; do
     [ -n "$f" ] || continue
-    jq -r --arg src "$(basename "$f")" '
+    mxtk_jq -r --arg src "$(basename "$f")" '
       def clean: (. // "") | tostring | gsub("[\t\n\r]"; " ") | gsub("  +"; " ");
       (.openQuestions // [])[] |
       [ (.status | clean),
@@ -464,7 +466,7 @@ RECHECK_SOURCES=""
 RUBRIC_PATH=""
 for cand in "$PROJECT_DIR/analysis/source-sufficiency.json"; do [ -f "$cand" ] && RUBRIC_PATH="$cand"; done
 if [ -n "$RUBRIC_PATH" ] && command -v jq >/dev/null 2>&1; then
-  RECHECK_SOURCES="$(jq -r '
+  RECHECK_SOURCES="$(mxtk_jq -r '
     (.dispositions // []) as $d
     | [ (.inventory // [])[]
         | select(.addedAt != null)

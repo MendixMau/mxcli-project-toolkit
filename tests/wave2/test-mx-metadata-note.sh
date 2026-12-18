@@ -213,5 +213,25 @@ git notes --ref=mx_metadata show HEAD~4 2>/dev/null | grep -q '"From":"them"' &&
 git notes --ref=mx_metadata show HEAD~3 2>/dev/null | grep -q '"From":"us"' && ok "a note changed on both sides, theirs empty: ours wins" || bad "ours lost the conflict" "$(git notes --ref=mx_metadata show HEAD~3)"
 git notes --ref=mx_metadata show HEAD~2 2>/dev/null | grep -q '"From":"them-sp"' && ok "a note changed on both sides, theirs lists changes: theirs kept, never pushed over" || bad "colleague's non-empty note overwritten" "$(git notes --ref=mx_metadata show HEAD~2)"
 
+echo "T10 Studio Pro has the project open (<App>.mpr.lock): the note is left to Studio Pro (#980)"
+# Studio Pro 11.13 on Windows warned "Commit succeeded but failed to attach metadata notes" because the
+# post-commit had already written the note its own `git notes add` then refused to overwrite.
+L="$WORK/spopen"; newrepo "$L"; PROJECT_ROOT="$L" ./bin/install-project-hooks.sh >/dev/null 2>&1
+: > App.mpr.lock; printf 'App.mpr.lock\n' >> .git/info/exclude
+mkmodel "$L" $MOD $MF; git add -A >/dev/null
+err="$(git commit -qm "model commit, Studio Pro open" 2>&1 >/dev/null)"
+note >/dev/null && bad "post-commit wrote a note while Studio Pro had the project open" "$(note)" || ok "no note while <App>.mpr.lock exists"
+printf '%s\n' "$err" | grep -q 'revision note left to Studio Pro' && ok "says the note was left to Studio Pro" || bad "no message" "$err"
+echo more >> README.md; err="$(git commit -qam docs 2>&1 >/dev/null)"
+printf '%s\n' "$err" | grep -q 'Studio Pro' && bad "a docs commit printed the Studio Pro line" "$err" || ok "a docs commit stays quiet"
+git commit -q --amend -m "docs, amended" 2>/dev/null; note >/dev/null && bad "post-rewrite wrote a note while Studio Pro was open" || ok "post-rewrite leaves it to Studio Pro too"
+rm -f App.mpr.lock; nmd backfill >/dev/null 2>&1
+note HEAD~1 >/dev/null && ok "backfill adds the skipped model commit's note after Studio Pro closes" || bad "backfill" "$(git log --oneline)"
+echo "T10b a v1 hook is refreshed in place by --check + install, never chained as a foreign hook"
+sed -i.bak '2s/hook v2/hook v1/' .git/hooks/post-commit && rm -f .git/hooks/post-commit.bak
+PROJECT_ROOT="$L" ./bin/install-project-hooks.sh --check >/dev/null 2>&1 && bad "--check passed with a v1 post-commit" || ok "--check fails on a v1 hook (sync-project.sh refreshes it)"
+PROJECT_ROOT="$L" ./bin/install-project-hooks.sh >/dev/null 2>&1
+[ ! -e .git/hooks/post-commit.pre-mxtk ] && grep -q '^# mxtk-mx-metadata hook v2' .git/hooks/post-commit && ok "v1 replaced in place" || bad "v1 chained or not replaced" "$(ls .git/hooks)"
+
 echo; echo "mx-metadata-note: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

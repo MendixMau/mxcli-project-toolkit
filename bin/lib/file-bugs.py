@@ -108,28 +108,35 @@ RE_IP6 = re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|[0-9
 RE_OPAQUE = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])")
 RE_HEXTOK = re.compile(r"(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])")
 HOST_WORD = r"(?:host|server|endpoint|address|domain|url|uri)"
+# English words that spell a host word without naming a server ('security' holds 'uri').
+HOST_WORD_WORDS = set("""security securities insecurity curiosity curious during obscurity maturity purity impurity
+furious luxurious injurious penury usury""".split())
 
 
-def host_key(k, prose):
-    """Is this config key's value a server name? Yes when a key segment (split on . _ - and camelCase) starts
-    or ends with a host word: db_host, DatabaseHost, serverName, baseurl, mailserver, apiEndpoints. A host
-    word only inside a segment (dbhostname, but also 'security', which holds 'uri') counts only when the value
-    is not the first word of prose: "security": "The admin role ..." made 'The' a host everywhere (#916)."""
-    for seg in re.split(r"[._-]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", k)):
-        seg = seg.lower()
-        if re.match(HOST_WORD, seg) or re.search(HOST_WORD + r"s?$", seg):
-            return True
-    return not prose and re.search(HOST_WORD, k, re.I) is not None
+def host_key(k, v):
+    """Is this config key's value a server name? A key segment (split on . _ - and camelCase) that holds a
+    host word counts -- db_host, DatabaseHost, serverName, baseurl, dbhostname, zookeeperhostlist -- as it
+    did before #916, with one exception: every such segment is an English word that merely spells a host
+    word (secu-uri-ty) AND the value is a plain alphabetic word. "security": "The admin role ..." made 'The'
+    a host everywhere (#916); a value with a digit, '.', '-' or '_' under such a key stays a host."""
+    segs = [x.lower() for x in re.split(r"[._-]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", k))]
+    hits = [x for x in segs if re.search(HOST_WORD, x)]
+    if not hits:
+        return False
+    if any(x not in HOST_WORD_WORDS for x in hits):
+        return True
+    return not re.fullmatch(r"[A-Za-z]+", v)
 
 
 def path_shaped(s):
     """A slash path made only of lowercase segments (tests/wave2/test-journey-preflight.sh) is words, not an
     opaque secret (#932). Random base64 is mixed-case and may carry + or =, so it stays refused; a segment of
-    32+ characters, or an unbroken run of 20+ letters and digits holding both, is never exempt."""
+    32+ characters, or an unbroken letter/digit run of 9+ that holds a digit (abc123def456ghi7/jkl890...,
+    0123456789abcdef/...), is never exempt: words like wave2 or x2 are short."""
     segs = s.split("/")
     return (len(segs) > 1 and "+" not in s and "=" not in s and
             all(len(x) < 32 and re.fullmatch(r"[a-z0-9._-]*", x) and
-                not any(re.search(r"\d", r) and re.search(r"[a-z]", r) for r in re.findall(r"[a-z0-9]{20,}", x))
+                not any(re.search(r"\d", r) for r in re.findall(r"[a-z0-9]{9,}", x))
                 for x in segs))
 RE_VERCTX = re.compile(r"(?i)\b(?:mendix|studio\s*pro|mxbuild|mxcli|toolkit|runtime|version|v)\W{0,3}$")
 RE_COMMITCTX = re.compile(r"(?i)\b(?:commit|sha)\W{0,3}$")
@@ -419,9 +426,8 @@ class Redactor:
         out, seen = set(), 0
         p = self.project
         dirs = [p] + [os.path.join(p, d) for d in ("config", "configs", "deployment", "settings", "docker", "env", "conf")]
-        # A lookahead, so a key that is not a server key never swallows the next line's key (yaml "database:");
-        # group 3 is set when the value runs on into another word (prose, not a server name).
-        kv = re.compile(r"\b(?=([\w.-]{1,128})[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+)([ \t]+[A-Za-z])?)")
+        # A lookahead, so a key that is not a server key never swallows the next line's key (yaml "database:").
+        kv = re.compile(r"\b(?=([\w.-]{1,128})[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+))")
         for d in dirs:
             if not os.path.isdir(d):
                 continue
@@ -435,7 +441,7 @@ class Redactor:
                     txt = norm(open(fp, errors="replace").read(200000))
                 except OSError:
                     continue
-                vals = [v for k, v, prose in kv.findall(txt) if host_key(k, prose)] + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
+                vals = [v for k, v in kv.findall(txt) if host_key(k, v)] + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
                 for v in vals:
                     v = re.sub(r"^(?:[a-z][a-z0-9+.-]*:)+//", "", v, flags=re.I)
                     v = re.sub(r"^[^/@]*@", "", v).split("/")[0].split(":")[0].strip("[]")

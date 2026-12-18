@@ -282,15 +282,22 @@ CONF916='database:
 security: the level that applies
 dbhostname: dbprodbox
 smtp_host: smtpbox
-serverUrl: https://api.zonkco.sg/x'
+serverUrl: https://api.zonkco.sg/x
+zookeeperhostlist: zk01prod zk02prod
+mysqlhostname: mysqlprod4 primary
+dbhost: db01x replica
+api_url: internal-gw1.corp
+backendhostname: backendbox primary
+dbhostalt: altbox spare
+security: secgw01'
 G="$(P2BRD="$BRD916" P2CONF="$CONF916" bodyof 'Open the page. The page opens. Each user sees it. The page stays shut. TheBox and Theme stay.')"
 chk "#916 prose under a security key: ordinary words (The, the, Each) survive, also inside identifiers" 'echo "$G" | grep -qF "Open the page. The page opens. Each user sees it. The page stays shut. TheBox and Theme stay." && ! echo "$G" | grep -q "<host> page"'
-G="$(P2BRD="$BRD916" P2CONF="$CONF916" bodyof 'hosts build-srv-01, dbprodbox, smtpbox and api.zonkco.sg are down')"
-chk "#916 real server names from config keys (segment, camelCase, compound dbhostname) are still redacted" '! echo "$G" | grep -qi "build-srv\|dbprodbox\|smtpbox\|zonkco"'
+G="$(P2BRD="$BRD916" P2CONF="$CONF916" bodyof 'hosts build-srv-01, dbprodbox, smtpbox and api.zonkco.sg are down; zk01prod, mysqlprod4, db01x, internal-gw1, backendbox, altbox and secgw01 too')"
+chk "#916 real server names from config keys (segment, camelCase, compound, first of a host list, a value with a trailing note, a non-word value under security) are still redacted" '! echo "$G" | grep -qi "build-srv\|dbprodbox\|smtpbox\|zonkco\|zk01prod\|mysqlprod4\|db01x\|internal-gw1\|backendbox\|altbox\|secgw01"'
 # #932: a lowercase slash path is words, not an opaque secret; base64-like tokens with / are still refused.
 G="$(bodyof 'see tests/wave2/test-journey-preflight.sh and pipelines/outsystems/pipeline/extractors/x2/y.js')"
 chk "#932 a long lowercase slash path with a digit is not refused as opaque, and is kept" 'echo "$G" | grep -qF "tests/wave2/test-journey-preflight.sh"'
-chk "#932 base64-like tokens are still refused: mixed case with /, + or =, and a long lowercase letter-digit run" '[ -n "$(scanof "A8f3K2m9Qz7Lp4Xw1Vb6Nc5Rd0Ty8Ue3Ig/Kq9")" ] && [ -n "$(scanof "abcd/EFGH1234ijkl5678MNOP9012qrst3456")" ] && [ -n "$(scanof "dGhpcyBpcyBhIHNlY3JldA+/dGhpcyBpcyBhIHNlY3JldA==")" ] && [ -n "$(scanof "a8f3k2m9qz7lp4xw1vb6nc5rd0ty8ue3ig/kq9")" ] && [ -n "$(scanof "x/ab8f3k2m9qz7lp4xw1vb6/abcdefghij")" ] && [ -z "$(scanof "tests/wave2/test-journey-preflight.sh")" ]'
+chk "#932 base64-like tokens are still refused: mixed case with /, + or =, and a long lowercase letter-digit run" '[ -n "$(scanof "A8f3K2m9Qz7Lp4Xw1Vb6Nc5Rd0Ty8Ue3Ig/Kq9")" ] && [ -n "$(scanof "abcd/EFGH1234ijkl5678MNOP9012qrst3456")" ] && [ -n "$(scanof "dGhpcyBpcyBhIHNlY3JldA+/dGhpcyBpcyBhIHNlY3JldA==")" ] && [ -n "$(scanof "a8f3k2m9qz7lp4xw1vb6nc5rd0ty8ue3ig/kq9")" ] && [ -n "$(scanof "x/ab8f3k2m9qz7lp4xw1vb6/abcdefghij")" ] && [ -n "$(scanof "abc123def456ghi7/jkl890mno123pqr4")" ] && [ -n "$(scanof "0123456789abcdef/0123456789abcdef01")" ] && [ -z "$(scanof "tests/wave2/test-journey-preflight.sh")" ]'
 
 echo "I. deny list"
 G="$(P2DENY= LEAKGUARD_DENY='Frumbo|Zipple' bodyof 'Frumbo and Zipple and Glorpley')"

@@ -12,8 +12,8 @@
 #   bin/script-owners.sh last-writer "<KIND Module.Name>"   that script's key, or nothing
 #   bin/script-owners.sh live <KIND> <Module.Name>          one DESCRIBE: present | absent (exit 3: failed)
 #
-# A document is a microflow, nanoflow, page or snippet named by `create`, `create or modify` or
-# `create or replace`. `alter` is not ownership. `check` looks only at what the script RESTATES
+# A document is a microflow, nanoflow, page, snippet or entity (`[non-]persistent entity`, #938)
+# named by `create`, `create or modify` or `create or replace`. `alter` is not ownership. `check` looks only at what the script RESTATES
 # (or modify / or replace): a plain `create` on an existing name is refused by mxcli.
 #
 # WHY (#269, field 2026-10-05..09, mxcli v0.25.0). Three toolkit-built apps had 99/579, 130/357 and
@@ -102,7 +102,11 @@ _SO_AWK='
         sub(/^[A-Za-z]+[ \t]+/, "", rest)
       }
       kind = tolower(rest); sub(/[ \t(].*$/, "", kind)
-      if (kind != "microflow" && kind != "nanoflow" && kind != "page" && kind != "snippet") next
+      if (kind == "persistent" || kind == "non-persistent") {   # #938: [non-]persistent entity
+        sub(/^[A-Za-z-]+[ \t]+/, "", rest); kind = tolower(rest); sub(/[ \t(].*$/, "", kind)
+        if (kind != "entity") next
+      }
+      if (kind != "microflow" && kind != "nanoflow" && kind != "page" && kind != "snippet" && kind != "entity") next
       sub(/^[A-Za-z]+[ \t]+/, "", rest)
       if (!match(rest, /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\.[ \t]*[A-Za-z_][A-Za-z0-9_]*/)) next
       name = substr(rest, 1, RLENGTH); gsub(/[ \t]/, "", name)
@@ -184,6 +188,8 @@ so_rel() {  # $1 = script, $2 = root → root-relative path, or "" outside the r
 # One DESCRIBE through the project's ./mxcli. Not found (captured, mxcli v0.26.0, all four kinds,
 # tests/wave2/fixtures/restatement-guard/): exit 1, empty stdout, "Error: <kind> not found: <Doc>"
 # on stderr. A parse error or "no describable document" (v0.24.0) is a failed call, never absent.
+# ENTITY (#938) has no captured not-found output yet: a reply without "not found: <Doc>" is a failed
+# call, which `check` reports as REVERT — a WARN, never a refusal.
 so_live() {  # $1 = root, $2 = KIND, $3 = Doc
   local out err rc=0 all
   [ -n "$HERE" ] || HERE="$(cd "$_so_self" && pwd)"

@@ -8,7 +8,8 @@
 #
 # Covers
 #   parser:  `docs` over REAL MDL (mxcli v0.23.0 and v0.26.0 DESCRIBE captures, StyleGallery,
-#            skills/agents-examples) matches a grep of statement heads (36); StyleGallery 0 of 20.
+#            skills/agents-examples) matches a grep of statement heads (43, entities included
+#            since #938); StyleGallery 0 of 24.
 #   order:   2-core/ runs before 11-fixes/, 9-a before 10-b, done- ignored (a byte sort had them
 #            backwards and called a forward exec a replay).
 #   check:   NOTE for a new owner (first run only), REVERT for a replay over a newer owner's live
@@ -45,15 +46,16 @@ fix() { sed "s/A comment is required to reject./$1/" "$REJ"; }
 echo "-- parser"
 GREP_N=0; DOCS_N=0
 for f in "$CAP"/*.out "$CAP26"/*.out "$TOOLKIT"/examples/stylegallery/mdlsource/gallery/*.mdl "$TOOLKIT"/skills/agents-examples/*.mdl; do
-  g="$(grep -ciE '^[[:space:]]*create[[:space:]]+(or[[:space:]]+(modify|replace)[[:space:]]+)?(microflow|nanoflow|page|snippet)[[:space:]]' "$f" || true)"
+  g="$(grep -ciE '^[[:space:]]*create[[:space:]]+(or[[:space:]]+(modify|replace)[[:space:]]+)?((non-)?persistent[[:space:]]+)?(microflow|nanoflow|page|snippet|entity)[[:space:]]' "$f" || true)"
   d="$(bash "$OWNERS" docs "$f" 2>/dev/null | grep -c . || true)"
   GREP_N=$((GREP_N + g)); DOCS_N=$((DOCS_N + d))
 done
-[ "$GREP_N" -eq 36 ] && ok "[setup] 36 statement heads in the golden files" || bad "[setup] golden grep found $GREP_N, expected 36"
+[ "$GREP_N" -eq 43 ] && ok "[setup] 43 statement heads in the golden files (7 entities)" || bad "[setup] golden grep found $GREP_N, expected 43"
 [ "$DOCS_N" -eq "$GREP_N" ] && ok "docs lists every head ($DOCS_N)" || bad "docs listed $DOCS_N, grep $GREP_N"
 has "a v0.26.0 page capture ('page X folder ...') parses" "$(bash "$OWNERS" docs "$CAP26/PAGE__Administration.ChangePasswordForm.out" 2>&1)" "PAGE	Administration.ChangePasswordForm	2	modify"
 OUT="$(bash "$OWNERS" count "$TOOLKIT/examples/stylegallery" 2>&1)"
-[ "$OUT" = "0 20" ] && ok "StyleGallery tree: 0 of 20 co-owned" || bad "StyleGallery count '$OUT'"
+[ "$OUT" = "0 24" ] && ok "StyleGallery tree: 0 of 24 co-owned (4 non-persistent entities)" || bad "StyleGallery count '$OUT'"
+has "#938: a v0.23.0 entity capture ('create or modify persistent entity') parses" "$(bash "$OWNERS" docs "$CAP/ENTITY__Sales.Product.out" 2>&1)" "ENTITY	Sales.Product	5	modify"
 
 # ── run order ────────────────────────────────────────────────────────────────
 echo "-- run order: digit runs compare as numbers"
@@ -115,6 +117,20 @@ OUT="$( ( cd "$O" && PROJECT_ROOT="$O" bash "$OWNERS" last-writer "MICROFLOW Sal
 T="$WORK/twotree"; mkdir -p "$T/app/mdlsource"; cp "$REJ" "$T/app/mdlsource/05-reject.mdl"; cp "$REJ" "$T/app/mdlsource/09-reject-fix.mdl"
 OUT="$(bash "$OWNERS" count "$T" 2>&1)"
 [ "$OUT" = "1 1" ] && ok "two-tree: app/mdlsource/ found (1 of 1 co-owned)" || bad "two-tree count '$OUT'"
+
+echo "-- #938: entities — a supersedes line on an entity is honoured, a replay WARNs like a flow"
+E="$WORK/entity"; mkdir -p "$E/mdlsource"
+cp "$CAP/ENTITY__Sales.Product.out" "$E/mdlsource/01-a.mdl"
+{ echo "-- supersedes: 01-a.mdl"; sed 's/^  Active: Boolean default true$/  Active: Boolean default true, Weight: Decimal/' "$CAP/ENTITY__Sales.Product.out"; } > "$E/mdlsource/02-b.mdl"
+echk() { ( cd "$E" && PROJECT_ROOT="$E" bash "$OWNERS" check "$1" "$E" ) 2>&1; }
+erec() { ( cd "$E" && PROJECT_ROOT="$E" bash "$OWNERS" record "$1" ) 2>&1; }
+OUT="$(bash "$OWNERS" count "$E" 2>&1)"
+[ "$OUT" = "1 1" ] && ok "count: the entity is co-owned (1 of 1; gate-check reads it as info only)" || bad "entity count '$OUT'"
+erec mdlsource/01-a.mdl; erec mdlsource/02-b.mdl
+OUT="$(echk mdlsource/02-b.mdl)"; RC=$?
+[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "02-b supersedes 01-a on the entity: quiet" || bad "entity supersedes rc $RC: $OUT"
+OUT="$(echk mdlsource/01-a.mdl)"; RC=$?
+[ "$RC" -eq 1 ] && has "replay 01-a over 02-b's live entity write: REVERT (exec.sh WARNs, no refusal)" "$OUT" "REVERT	ENTITY Sales.Product	mdlsource/02-b.mdl	superseded: mdlsource/02-b.mdl supersedes this script" || bad "entity replay rc $RC: $OUT"
 
 echo "-- fresh clone (empty ledger): committed evidence that the newer owner ran"
 F="$WORK/clone"; mkdir -p "$F/mdlsource" "$F/docs"

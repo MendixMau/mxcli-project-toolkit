@@ -108,10 +108,10 @@ function effectivePass({ env = process.env, creds = CREDS } = {}) {
 }
 function passwordSource({ env = process.env, creds = CREDS } = {}) {
   if (!effectivePass({ env, creds })) return 'unset';
-  if (creds.source && typeof creds.source === 'string') return creds.source;
   if (env.TEST_PASS || env.APP_PASS) return 'env';
   if (env.DEMO_PASSWORD && effectivePass({ env, creds }) === env.DEMO_PASSWORD) return 'env';
   if (TEMPLATE_PASSWORDS.includes(creds.pass)) return 'template placeholder';
+  if (creds.source && typeof creds.source === 'string') return creds.source;   // after the placeholder: a label never hides it
   return 'project.config.js';
 }
 

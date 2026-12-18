@@ -87,7 +87,7 @@ check "a two-deep nesting, grid columns ignored -> 0 findings" 'len(v)==0'
 run "$R2" perf002-b-nested
 check "b third data container -> exactly 1 finding naming page and widget" 'len(v)==1 and v[0]["document_name"]=="Sales.P1" and "wc" in v[0]["message"] and "Sales.P1" in v[0]["message"] and v[0]["document_type"]=="Page"'
 run "$R2" perf002-c-unknown-types
-check "c widgets exist, no type matches -> 1 _rule vocabulary finding" 'len(v)==1 and v[0]["module"]=="_rule" and "needs probing" in v[0]["message"]'
+check "c widgets exist, no type matches -> 1 _rule finding naming both causes (#939)" 'len(v)==1 and v[0]["module"]=="_rule" and "inspected NOTHING" in v[0]["message"] and "no page with a data view" in v[0]["message"] and "needs probing" not in v[0]["message"] and "Marketplace" in v[0]["suggestion"]'
 run "$R2" perf002-d-listview-template
 check "d ListViewTemplate row template is not a container -> 0 findings" 'len(v)==0'
 run "$R2" perf002-b-nested "parent_widget_id"

@@ -5,6 +5,8 @@
 #
 # Run against the pre-change sync-project.sh and T2/T7 must fail (it reported every older copy
 # as drift and refreshed none of them — field run 2026-10-07, existing project).
+# T9/T10 cover agent stubs (#914, #926): against the pre-change sync-project.sh the edited
+# mdl-agent and gate-agent are overwritten (T9) and the multi-line-slot stub is called completed (T10).
 #
 # The history the refresh relies on is built here, not borrowed: the toolkit tree under test is
 # copied into a throwaway git repo with two commits (v1 = the tree as-is, v2 = one bin/ and one
@@ -67,9 +69,12 @@ PRESPLIT="$(cat "$TK/bin/$BINF")"
 G rm -q "bin/$BINF" && G commit -qm "v1: tree under test" || { echo "FIXTURE ERROR: v1 commit"; exit 2; }
 V1_BIN="$WORK/v1-$BINF";  cp "$TK/project-bin/$BINF" "$V1_BIN"
 V1_E2E="$WORK/v1-$E2EF";  cp "$TK/project-tests/e2e/$E2EF" "$V1_E2E"
+# Agent stubs (#914): keep the v1 templates, then change three in v2.
+V1_AG="$WORK/v1-agents"; mkdir -p "$V1_AG"; cp "$TK"/agents/*-agent.md "$V1_AG/"
+for _a in ba-agent.md gate-agent.md mdl-agent.md; do printf '\n<!-- fixture v2 -->\n' >> "$TK/agents/$_a"; done
 printf '# fixture v2\n' >> "$TK/project-bin/$BINF"
 printf '// fixture v2\n' >> "$TK/project-tests/e2e/$E2EF"
-G commit -qam "v2: newer exec.sh and $E2EF" || { echo "FIXTURE ERROR: v2 commit"; exit 2; }
+G commit -qam "v2: newer exec.sh, $E2EF and three agent templates" || { echo "FIXTURE ERROR: v2 commit"; exit 2; }
 
 mkproj() {
   d="$WORK/$1"; mkdir -p "$d"; : > "$d/Fixture.mpr"
@@ -143,6 +148,42 @@ OUT="$("$SYNC" "$P" 2>&1)"
 mv "$WORK/tk.git" "$TK/.git"
 cmp -s "$P/bin/$BINF" "$V1_BIN" && ok "no history -> bin/$BINF not touched" || bad "bin/$BINF refreshed with no history to prove it"
 printf '%s' "$OUT" | grep -q "bin/$BINF is LOCALLY MODIFIED" && ok "no history -> reported as before" || bad "no history -> not reported" "$OUT"
+
+echo "== T9: agent stubs — an unedited older stub is refreshed, an edited one is kept (#914) =="
+P="$(mkproj t9)"; AD="$P/.claude/agents"; PN="$(basename "$P")"
+v1stub() { sed "s/{{PROJECT}}/$PN/g" "$V1_AG/$1"; }
+v1stub ba-agent.md > "$AD/ba-agent.md"                                   # pristine v1 stub
+v1stub mdl-agent.md | awk '/^model:/ && !d { print "model: claude-opus-5-5"; print "effort: high"; d=1; next } { print }' \
+  > "$AD/mdl-agent.md"                                                    # v1 stub, frontmatter tuned
+v1stub gate-agent.md | awk '!d && sub(/\{\{LINT_COMMAND[^}]*\}\}/, "mxcli lint") { d=1 } { print }' \
+  > "$AD/gate-agent.md"                                                   # v1 stub, one slot filled
+grep -q '{{LINT_COMMAND' "$V1_AG/gate-agent.md" && ! cmp -s "$AD/gate-agent.md" <(v1stub gate-agent.md) \
+  || { echo "FIXTURE ERROR: gate-agent has no LINT_COMMAND slot to fill"; exit 2; }
+cp "$AD/mdl-agent.md" "$WORK/t9-mdl"; cp "$AD/gate-agent.md" "$WORK/t9-gate"
+OUT="$("$SYNC" "$P" 2>&1)"
+sed "s/{{PROJECT}}/$PN/g" "$TK/agents/ba-agent.md" | cmp -s - "$AD/ba-agent.md" \
+  && ok "pristine older stub refreshed to the current template" || bad "pristine older ba-agent NOT refreshed" "$OUT"
+printf '%s' "$OUT" | grep -q "Refreshed: .claude/agents/ba-agent.md (unedited stub from the toolkit of 20" \
+  && ok "refresh names the version it replaced" || bad "no dated Refreshed line for ba-agent" "$OUT"
+cmp -s "$AD/mdl-agent.md" "$WORK/t9-mdl" && grep -q '^effort: high' "$AD/mdl-agent.md" \
+  && ok "edited model:/effort: lines survive sync" || bad "mdl-agent with a tuned model:/effort: was OVERWRITTEN" "$(diff "$WORK/t9-mdl" "$AD/mdl-agent.md")"
+cmp -s "$AD/gate-agent.md" "$WORK/t9-gate" && ok "a partly filled stub survives sync" || bad "partly filled gate-agent was OVERWRITTEN"
+printf '%s' "$OUT" | grep -q "Kept: .claude/agents/mdl-agent.md is a stub with local edits" \
+  && ok "kept stub is reported in one line" || bad "edited mdl-agent not reported" "$OUT"
+OUT="$("$SYNC" "$P" 2>&1)"
+cmp -s "$AD/mdl-agent.md" "$WORK/t9-mdl" && cmp -s "$AD/gate-agent.md" "$WORK/t9-gate" \
+  && ok "rerun still keeps both" || bad "rerun overwrote an edited stub"
+
+echo "== T10: a stub whose only open slot spans lines is still a stub (#926) =="
+P="$(mkproj t10)"; AD="$P/.claude/agents"
+# Fill every single-line slot of the CURRENT stub, keep line 11's DOUBLE_BRACE prose; only the
+# four-line PROJECT_LOCAL_SOURCES_OF_TRUTH slot stays open. A per-line scan called this completed.
+sed -E '/DOUBLE_BRACE/!s/\{\{[^}]*\}\}/filled/g' "$AD/mdl-agent.md" > "$WORK/t10" && cp "$WORK/t10" "$AD/mdl-agent.md"
+grep -q '{{PROJECT_LOCAL_SOURCES_OF_TRUTH' "$AD/mdl-agent.md" || { echo "FIXTURE ERROR: multi-line slot gone"; exit 2; }
+OUT="$("$SYNC" "$P" 2>&1)"
+printf '%s' "$OUT" | grep -q "Kept: .claude/agents/mdl-agent.md is a stub with local edits" \
+  && ok "multi-line slot detected: kept as an edited stub, not called completed" || bad "multi-line-slot stub misclassified" "$(printf '%s' "$OUT" | grep mdl-agent)"
+cmp -s "$AD/mdl-agent.md" "$WORK/t10" && ok "and not overwritten" || bad "multi-line-slot stub OVERWRITTEN"
 
 echo
 echo "past-stock: $PASS passed, $FAIL failed"

@@ -57,3 +57,40 @@ mxtk_past_stock() {
   done
   return 1
 }
+
+# mxtk_past_stock_rendered <toolkit-root> <toolkit-relative-path> <file> <project-name>
+# Same question for a file that was RENDERED at install time: agent stubs are copied with
+# {{PROJECT}} replaced by the project's directory name (init-agents.sh, sync-project.sh), so
+# their hash never equals a toolkit blob. Each shipped version is rendered the same way and
+# compared byte for byte instead. Carriage returns are ignored on both sides, so a stub
+# written from a CRLF (Windows autocrlf) checkout still matches its LF blob.
+# Issue #914: sync used to call any stub with an open slot "untouched" and overwrite it,
+# taking a hand-set model:/effort: line or a half-filled stub with it on every run.
+# Prints the commit date of the matching version; exit 0 on a match, 1 otherwise (including
+# no git, a shallow clone missing that version, or a single changed byte).
+mxtk_past_stock_rendered() {
+  _pr_tk="$1"; _pr_rel="$2"; _pr_file="$3"; _pr_name="$4"
+  [ -f "$_pr_file" ] || return 1
+  command -v git >/dev/null 2>&1 || return 1
+  git -C "$_pr_tk" rev-parse --git-dir >/dev/null 2>&1 || return 1
+  _pr_want="$(mktemp "${TMPDIR:-/tmp}/pastrend.XXXXXX")" || return 1
+  _pr_cand="$(mktemp "${TMPDIR:-/tmp}/pastrend.XXXXXX")" || { rm -f "$_pr_want"; return 1; }
+  tr -d '\r' < "$_pr_file" > "$_pr_want"
+  _pr_hit=""
+  # Every blob the path ever had (new side and old side of each --raw line), newest first,
+  # each once. All-zero ids are the "no file" side of an add or delete.
+  _pr_list="$(git -C "$_pr_tk" log --no-abbrev --raw --format='@%cs' -- "$_pr_rel" 2>/dev/null \
+    | awk '/^@/ { d = substr($0, 2); next }
+           /^:/ { for (i = 4; i >= 3; i--) if ($i !~ /^0+$/ && !seen[$i]++) print $i, d }')"
+  while read -r _pr_blob _pr_when; do
+    [ -n "$_pr_blob" ] || continue
+    git -C "$_pr_tk" cat-file blob "$_pr_blob" 2>/dev/null | tr -d '\r' \
+      | sed "s/{{PROJECT}}/$_pr_name/g" > "$_pr_cand"
+    if cmp -s "$_pr_cand" "$_pr_want"; then _pr_hit="$_pr_when"; break; fi
+  done <<EOT
+$_pr_list
+EOT
+  rm -f "$_pr_want" "$_pr_cand"
+  [ -n "$_pr_hit" ] || return 1
+  printf '%s\n' "$_pr_hit"
+}

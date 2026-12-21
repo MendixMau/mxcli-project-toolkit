@@ -1093,7 +1093,7 @@ if [ "$PATCH_MODE" != "1" ] && [ -x "$PROJECT_ROOT/bin/row-groups.sh" ]; then
       result_line refused no skipped 1
       echo "✗ Row-group gate: refusing exec. NOTHING was locked, snapshotted or written."
       echo "  See the groups: bin/row-groups.sh. Override with a reason: MXTK_ROWS_OVERRIDE=\"<why>\" ./bin/exec.sh $SCRIPT"
-      echo "  A module close owed only for want of a LOOK (no browser): record it with bin/gate-check.sh . --waive look/<Module> --reason \"...\" (stays WAIVED on the dashboard)."
+      echo "  No browser for the LOOK? bin/gate-check.sh . --waive look/<Module> --reason \"...\" waives the LOOK only (stays WAIVED on the dashboard); lint and the close report remain owed."
       log_build "🚫 blocked" "row-group gate: $(printf '%s' "$_rg_out" | head -1 | tr '|' '/' | cut -c1-200) — nothing written" row-group-gate
       exit 1
     fi

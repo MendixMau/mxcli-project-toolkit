@@ -131,28 +131,36 @@ printf '# Module close: Orders\n\n<!-- mxtk-module-close: lint=2 vm=1 -->\n\n## 
 chk "$P5" "b.mdl" "-- rows: 3,4"
 [ "$rc" = 0 ] && ok "M1: findings but a filled LOOK row → passes (the lead recorded the pass)" || bad "M1 filled: rc=$rc" "$out"
 rm -f "$R"
-# W (#995): a recorded look waiver discharges a module's close; the gate never reads a self-written stamp.
-printf 'Waived obligation look/Orders: no browser in this unattended run\n' > "$P5/PROJECT.md"
-chk "$P5" "b.mdl" "-- rows: 3,4"
-[ "$rc" = 0 ] && ok "W1: 'Waived obligation look/Orders' discharges the owed close" || bad "W1 waived: rc=$rc" "$out"
-printf 'Waived obligation look/Billing: wrong module\n' > "$P5/PROJECT.md"
-chk "$P5" "b.mdl" "-- rows: 3,4"
-[ "$rc" = 1 ] && ok "W2: a waiver for another module does not discharge Orders" || bad "W2 other module: rc=$rc" "$out"
-printf 'Waived obligation look/Orders:\n' > "$P5/PROJECT.md"
-chk "$P5" "b.mdl" "-- rows: 3,4"
-[ "$rc" = 1 ] && ok "W3: a waiver with no reason is not a waiver" || bad "W3 no reason: rc=$rc" "$out"
-printf '<!--\nWaived obligation look/Orders: commented out\n-->\n' > "$P5/PROJECT.md"
-chk "$P5" "b.mdl" "-- rows: 3,4"
-[ "$rc" = 1 ] && ok "W4: a waiver inside an HTML comment is not read" || bad "W4 commented: rc=$rc" "$out"
-printf -- '- **Waived obligation look**: client tests it\n' > "$P5/PROJECT.md"
-chk "$P5" "b.mdl" "-- rows: 3,4"
-[ "$rc" = 0 ] && ok "W5: bare 'look' waiver (bulleted, bold) covers every module" || bad "W5 bare: rc=$rc" "$out"
-printf 'Look: done, trust me\nLOOK-STAMP: Orders\n' > "$P5/PROJECT.md"
-chk "$P5" "b.mdl" "-- rows: 3,4"
-[ "$rc" = 1 ] && ok "W6: a self-written look line is not a waiver" || bad "W6 self stamp: rc=$rc" "$out"
-printf 'x\n' > "$P5/PROJECT.md"
-chk "$P5" "b.mdl" "-- rows: 3,4"
-case "$out" in *"--waive look/Orders --reason"*) ok "W7: the refusal names the waiver command" ;; *) bad "W7 refusal text" "$out" ;; esac
+# W (#995): a look waiver discharges the LOOK part of a close only; lint and the close report stay owed.
+printf '# Module close: Orders\n\n<!-- mxtk-module-close: lint=2 vm=0 -->\n\n## 6. Lead\n\n%s\n' "$table" > "$R"
+wchk() { printf '%s\n' "$1" > "$P5/PROJECT.md"; chk "$P5" "b.mdl" "-- rows: 3,4"; }
+wchk 'Waived obligation look/Orders: no browser in this unattended run'
+{ [ "$rc" = 1 ] && printf '%s' "$out" | grep -q 'LOOK waived, still open: lint=2 finding(s)'; } && ok "W1: lint=2 + look waiver -> still refused, names lint=2" || bad "W1 lint+waiver: rc=$rc" "$out"
+wchk '- **Waived obligation look**: client tests it'
+{ [ "$rc" = 1 ] && printf '%s' "$out" | grep -q 'LOOK waived, still open: lint=2'; } && ok "W2: bare 'look' waiver (bulleted, bold) follows the same rule" || bad "W2 bare: rc=$rc" "$out"
+wchk 'Waived obligation look/Billing: wrong module'
+{ [ "$rc" = 1 ] && ! printf '%s' "$out" | grep -q 'LOOK waived'; } && ok "W3: another module's waiver is not applied to Orders" || bad "W3 other module: rc=$rc" "$out"
+wchk 'Waived obligation look/Orders:'
+{ [ "$rc" = 1 ] && ! printf '%s' "$out" | grep -q 'LOOK waived'; } && ok "W4: a waiver with no reason is not a waiver" || bad "W4 no reason: rc=$rc" "$out"
+wchk '<!--
+Waived obligation look/Orders: commented out
+-->'
+{ [ "$rc" = 1 ] && ! printf '%s' "$out" | grep -q 'LOOK waived'; } && ok "W5: a waiver inside an HTML comment is not read" || bad "W5 commented: rc=$rc" "$out"
+wchk 'LOOK-STAMP: Orders'
+{ [ "$rc" = 1 ] && ! printf '%s' "$out" | grep -q 'LOOK waived'; } && ok "W6: a self-written look line is not a waiver" || bad "W6 self stamp: rc=$rc" "$out"
+rm -f "$R"
+wchk 'Waived obligation look/Orders: no browser'
+{ [ "$rc" = 1 ] && printf '%s' "$out" | grep -q 'LOOK waived, still open: bin/module-close.sh has not been run'; } && ok "W7: no close report + look waiver -> still refused, names the missing report" || bad "W7 missing report: rc=$rc" "$out"
+printf '# Module close: Orders\n\n## 6. Lead\n\n%s\n' "$table" > "$R"
+wchk 'Waived obligation look/Orders: no browser'
+{ [ "$rc" = 1 ] && printf '%s' "$out" | grep -q 'still open: the report has no summary line'; } && ok "W8: report with no summary line + waiver -> still refused" || bad "W8 no summary: rc=$rc" "$out"
+printf '# Module close: Orders\n\n<!-- mxtk-module-close: lint=0 vm=0 -->\n\n## 6. Lead\n\n%s\n' "$table" > "$R"
+wchk 'Waived obligation look/Orders: no browser'
+[ "$rc" = 0 ] && ok "W9: lint=0 report + look waiver -> passes (the waiver covers the LOOK)" || bad "W9 lint0: rc=$rc" "$out"
+wchk 'x'; rm -f "$R"; chk "$P5" "b.mdl" "-- rows: 3,4"
+case "$out" in *"LOOK only"*"--waive look/Orders --reason"*) ok "W10: the refusal names the waiver command and that it waives the LOOK only" ;; *) bad "W10 refusal text" "$out" ;; esac
+EXEC="$TK/project-bin/exec.sh"
+{ grep -q -- '--waive look/<Module> --reason' "$EXEC" && grep -q 'MXTK_ROWS_OVERRIDE=' "$EXEC"; } && ok "W11: exec.sh's row-group refusal names the waiver command beside MXTK_ROWS_OVERRIDE" || bad "W11 exec.sh refusal text"
 rm -f "$P5/PROJECT.md"
 chk "$P5" "03-billing.mdl" "create entity ..."
 [ "$rc" = 3 ] && ok "M1: no rows header, no opt-in → the module-close part does not run either" || bad "M1 no opt-in: rc=$rc" "$out"

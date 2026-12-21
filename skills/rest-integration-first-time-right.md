@@ -317,6 +317,8 @@ the three states apart, where an empty result cannot (2026-09-16, an app-replace
 
 - `rest-between-mendix-apps.md` — when both ends are your own Mendix apps: the contract, consumer
   honesty (stale, "as of", one owner per fact) and the cross-app test ladder
+- `learned-constants-and-secrets.md` Step 1 — the call needs Basic or OAuth 2.0 auth: from Studio Pro
+  11.18 the Authentication document (beta) defines it once, and its secrets stay out of committed files
 - `learned-mdl-preflight.md` — write-mode choice and the STOP table
 - `learned-page-patterns.md` — DataGrid-2 filter placement for database-backed grids
 - `tool-output-is-not-ground-truth.md` — why the runtime test, not `DESCRIBE`, is the oracle

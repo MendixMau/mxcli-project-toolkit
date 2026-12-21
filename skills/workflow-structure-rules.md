@@ -197,6 +197,13 @@ Naming: `ESP_<Purpose>`.
 cancellation as an interrupting event sub-process (§3). Before flagging a missing split, read
 `DESCRIBE WORKFLOW` — `learned-workflow-patterns.md` §18.
 
+**Ad-hoc sub-process (public beta, from Studio Pro 11.18).** Its activities run independently, in
+any order, as often as needed, or not at all, so the order of the flow no longer enforces a business
+rule. Before you use one, write the invariants down (who may act, four-eyes, which outcomes are
+allowed in which state) and enforce each one in the task logic or its access rules, not in the shape
+(#891). Sources: [release notes](https://docs.mendix.com/releasenotes/studio-pro/11.18/),
+[Ad-Hoc Sub-Processes](https://docs.mendix.com/refguide/workflow-ad-hoc-sub-processes/).
+
 ## 5. Outcomes
 
 - A single- or multi-user task always has **≥ 1** outcome; a parallel split **≥ 2**. A request

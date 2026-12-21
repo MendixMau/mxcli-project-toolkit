@@ -33,6 +33,7 @@ Each block names the skill it comes from; the skill is the authority if they eve
 | M5 | Handle errors on a call inside a loop | Loop calls a wrapper microflow that holds the `on error` | `CE0644 Error handling type must be 'Rollback' inside a looped activity.` | microflow |
 | M6 | XPath `[Assoc = 'literal']` | Compare to an object: `[M.Assoc = $Obj]` | `CE0161 Error(s) in XPath constraint.` | microflow |
 | M7 | Use an enumeration as a String | `getCaption(…)` — exec writes it although `check` flags it | `CE0117 Error(s) in expression.` | microflow |
+| M8 | Retrieve one record to use as an object (`change $Y (Assoc = $X)`) | `retrieve $X from … where [..] first;` — never `limit 1`, which binds a list. Field report (#994, mxcli newer than v0.33.1): `check` passes, mxbuild CE0117. v0.33.1 rewrites `limit 1` to `first` itself; not reproduced there | `CE0117 Error(s) in expression.` (as reported, unverified) | microflow |
 | E2 | `rename module` | Rewrite each XPath naming the old module | `CE1613 The selected association 'RenMe.Thing_Other' no longer exists.` | any |
 
 
@@ -884,4 +885,4 @@ check is not optional: the show-message incident had the correct knowledge in
 **at the same time**, in the same repo, for three weeks. Two files, two answers, no one reading
 both.
 
-Rules for kinds any, microflow: STOP rows 17/17 listed
+Rules for kinds any, microflow: STOP rows 18/18 listed

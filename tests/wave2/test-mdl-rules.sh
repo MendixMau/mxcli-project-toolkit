@@ -27,6 +27,8 @@
 #       preflight; every other kind still prints the preflight's header, Step 0, full rows 21–23, every-script
 #       gotchas and Final self-check (kind `script`); n/n counts each STOP number once; the pre-rewording
 #       rows 21/23 are archived; the core stays under 800 words
+#   T16 card row M8 (#994): `limit 1` binds a list, use `first`; prints for microflow, not page; the
+#       row says it is a field report not reproduced on v0.33.1 (no capture exists, none faked)
 #   T15 text above a file's first `##` that no `top` row selects and no "(top)" exclude names fails
 #       --check (the header the first #833 draft dropped unseen)
 set -uo pipefail
@@ -315,6 +317,13 @@ C15b="$WORK/tk15b"; mkcopy "$C15b"
 printf -- '-\tskills/learned-mdl-preflight.md\texclude\t(top)::stale\n' >> "$C15b/bin/lib/mdl-rule-kinds.tsv"
 O="$(bash "$C15b/bin/mdl-rules.sh" --check 2>&1)"; RC=$?
 [ "$RC" -eq 1 ] && has "$O" "stale exclude row" && ok "a (top) exclude beside a top row is stale" || bad "stale (top) exclude passed: rc=$RC"
+
+echo "== T16: card row M8 — retrieve-one must use first, not limit 1 (#994) =="
+O="$(bash "$SUT" microflow 2>&1)"
+has "$O" "| M8 |" && has "$O" '`first`' && has "$O" "CE0117" && ok "microflow: row M8 names first and CE0117" || bad "microflow: M8 missing or lacks first/CE0117"
+has "$O" "not reproduced" && ok "M8 states it was not reproduced on v0.33.1 (unverified, no invented capture)" || bad "M8 lost its not-reproduced caveat"
+! has "$(bash "$SUT" page 2>&1)" "| M8 |" && ok "page: M8 not printed" || bad "page: M8 printed"
+cmp -s <(bash "$SUT" microflow) "$TK/skills/generated/rules-microflow.md" && ok "generated rules-microflow.md carries M8 byte for byte" || bad "rules-microflow.md out of sync"
 
 echo ""
 echo "test-mdl-rules: $PASS passed, $FAIL failed"

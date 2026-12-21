@@ -19,7 +19,7 @@ score=91.9 categories=7 violations=35 builds=true
 ## 2b. mxcli reports (0 s, report only; skills/mxcli-reports.md)
 
 mxcli-reports module Catalogue: 4 of 5 ran in 0 s -> docs/reports/Catalogue/2026-12-21/ | quality: score 91.9, builds=true, mx check 0 error(s) 17 warning(s) (not a ship signal); architecture: 0 domain cycle(s), 3 unused document(s), 8 god node(s); security: 2 finding(s), 2 high; tests: 1 of 1 microflows reached by no test or journey
-  NOTE: traceability has no requirements to read: convert the BRDs, then a person promotes them: mxcli brain init; <toolkit>/bin/brd-to-brain.sh <project> > docs/brain-import.json; mxcli brain capture --from-json docs/brain-import.json -p /home/user/field-loanbox/LoanBox.mpr; mxcli brain promote <ids>
+  NOTE: traceability has no requirements to read: convert the BRDs, then a person promotes them: mxcli brain init; <toolkit>/bin/brd-to-brain.sh <project> > docs/brain-import.json; mxcli brain capture --from-json docs/brain-import.json -p <project>/LoanBox.mpr; mxcli brain promote <ids>
 
 ## 3. mx check
 

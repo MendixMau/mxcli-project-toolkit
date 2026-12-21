@@ -1,12 +1,12 @@
--- E4 comparison: same MtaProbe flows under mxcli test @cleanup rollback; last test (@cleanup none) observes what survived.
+-- E4 comparison: same EffectProbe flows under mxcli test @cleanup rollback; last test (@cleanup none) observes what survived.
 
 /**
  * @test A1 control flow (rollback)
  * @cleanup rollback
  * @expect $R/Label = 'control'
  */
-call microflow MtaProbe.PRB_Control();
-retrieve $R from MtaProbe.ProbeRow where [Label = 'control'] limit 1;
+call microflow EffectProbe.EFP_Control();
+retrieve $R from EffectProbe.ProbeRow where [Label = 'control'] limit 1;
 /
 
 /**
@@ -14,8 +14,8 @@ retrieve $R from MtaProbe.ProbeRow where [Label = 'control'] limit 1;
  * @cleanup rollback
  * @expect $R/Label = 'autonumber'
  */
-call microflow MtaProbe.PRB_Autonumber();
-retrieve $R from MtaProbe.ProbeRow where [Label = 'autonumber'] limit 1;
+call microflow EffectProbe.EFP_Autonumber();
+retrieve $R from EffectProbe.ProbeRow where [Label = 'autonumber'] limit 1;
 /
 
 /**
@@ -23,7 +23,7 @@ retrieve $R from MtaProbe.ProbeRow where [Label = 'autonumber'] limit 1;
  * @cleanup rollback
  * @expect 1 = 1
  */
-call microflow MtaProbe.PRB_Rest();
+call microflow EffectProbe.EFP_Rest();
 /
 
 /**
@@ -31,8 +31,8 @@ call microflow MtaProbe.PRB_Rest();
  * @cleanup rollback
  * @expect $D/Name = 'e4-mta.txt'
  */
-call microflow MtaProbe.PRB_File();
-retrieve $D from MtaProbe.ProbeDoc limit 1;
+call microflow EffectProbe.EFP_File();
+retrieve $D from EffectProbe.ProbeDoc limit 1;
 /
 
 /**
@@ -40,7 +40,7 @@ retrieve $D from MtaProbe.ProbeDoc limit 1;
  * @cleanup rollback
  * @expect 1 = 1
  */
-call microflow MtaProbe.PRB_SeparateCommit();
+call microflow EffectProbe.EFP_SeparateCommit();
 /
 
 /**
@@ -48,7 +48,7 @@ call microflow MtaProbe.PRB_SeparateCommit();
  * @cleanup rollback
  * @expect 1 = 1
  */
-call microflow MtaProbe.PRB_Queue();
+call microflow EffectProbe.EFP_Queue();
 /
 
 /**
@@ -56,7 +56,7 @@ call microflow MtaProbe.PRB_Queue();
  * @cleanup rollback
  * @expect 1 = 1
  */
-call microflow MtaProbe.PRB_Log();
+call microflow EffectProbe.EFP_Log();
 /
 
 /**
@@ -77,10 +77,10 @@ declare $X Integer = 0;
  * @expect count($Queue) = 1
  * @expect $N/Seq = -1
  */
-retrieve $Control from MtaProbe.ProbeRow where [Label = 'control'];
-retrieve $Auto from MtaProbe.ProbeRow where [Label = 'autonumber'];
-retrieve $Docs from MtaProbe.ProbeDoc;
-retrieve $Sep from MtaProbe.ProbeRow where [Label = 'separate-commit'];
-retrieve $Queue from MtaProbe.ProbeRow where [Label = 'queue-target'];
-$N = create MtaProbe.ProbeRow (Label = 'observer', Run = 'z') commit;
+retrieve $Control from EffectProbe.ProbeRow where [Label = 'control'];
+retrieve $Auto from EffectProbe.ProbeRow where [Label = 'autonumber'];
+retrieve $Docs from EffectProbe.ProbeDoc;
+retrieve $Sep from EffectProbe.ProbeRow where [Label = 'separate-commit'];
+retrieve $Queue from EffectProbe.ProbeRow where [Label = 'queue-target'];
+$N = create EffectProbe.ProbeRow (Label = 'observer', Run = 'z') commit;
 /

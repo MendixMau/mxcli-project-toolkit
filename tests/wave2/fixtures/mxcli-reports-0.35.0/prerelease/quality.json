@@ -1,0 +1,415 @@
+{
+  "projectName": "ExampleApp",
+  "date": "2026-12-10 08:05:26",
+  "overallScore": 94.1,
+  "builds": true,
+  "consistency": {
+    "ran": true,
+    "source": "mx check",
+    "errors": 0,
+    "warnings": 16,
+    "deprecations": 1,
+    "findings": [
+      {
+        "severity": "warning",
+        "code": "CW0055",
+        "message": "No 'On click' action specified.",
+        "module": "Atlas_Core",
+        "document": "Menu 'Tablet_Menu'",
+        "element": "Menu item"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0055",
+        "message": "No 'On click' action specified.",
+        "module": "Atlas_Core",
+        "document": "Menu 'Tablet_Menu'",
+        "element": "Menu item"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0055",
+        "message": "No 'On click' action specified.",
+        "module": "Atlas_Core",
+        "document": "Menu 'Tablet_Menu'",
+        "element": "Menu item"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0055",
+        "message": "No 'On click' action specified.",
+        "module": "Atlas_Core",
+        "document": "Menu 'Tablet_Menu'",
+        "element": "Menu item"
+      },
+      {
+        "severity": "warning",
+        "code": "CE0635",
+        "message": "Widgets used in a page template should not contain references to other documents",
+        "module": "Atlas_Web_Content",
+        "document": "Page template 'Tablet_Login'",
+        "element": "Nanoflow of action button 'actionButton3'"
+      },
+      {
+        "severity": "warning",
+        "code": "CE0635",
+        "message": "Widgets used in a page template should not contain references to other documents",
+        "module": "Atlas_Web_Content",
+        "document": "Page template 'Tablet_Login'",
+        "element": "Attribute of text 'text2'"
+      },
+      {
+        "severity": "warning",
+        "code": "CE0635",
+        "message": "Widgets used in a page template should not contain references to other documents",
+        "module": "Atlas_Web_Content",
+        "document": "Page template 'Tablet_Login'",
+        "element": "Expression of text 'text2'"
+      },
+      {
+        "severity": "warning",
+        "code": "CE0635",
+        "message": "Widgets used in a page template should not contain references to other documents",
+        "module": "Atlas_Web_Content",
+        "document": "Page template 'Tablet_Login'",
+        "element": "Nanoflow of data view 'dataView1'"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0263",
+        "message": "Empty template. [English, United States]",
+        "module": "Atlas_Web_Content",
+        "document": "Nanoflow 'ACT_Login'",
+        "element": "Validation feedback activity 'Show validation message on member Username of LoginContext'"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0263",
+        "message": "Empty template. [English, United States]",
+        "module": "Atlas_Web_Content",
+        "document": "Nanoflow 'ACT_Login'",
+        "element": "Validation feedback activity 'Show validation message on member Password of LoginContext'"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0055",
+        "message": "No 'On click' action specified.",
+        "module": "Atlas_Core",
+        "document": "Menu 'Phone_Menu'",
+        "element": "Menu item"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0055",
+        "message": "No 'On click' action specified.",
+        "module": "Atlas_Core",
+        "document": "Menu 'Phone_Menu'",
+        "element": "Menu item"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0055",
+        "message": "No 'On click' action specified.",
+        "module": "Atlas_Core",
+        "document": "Menu 'Phone_Menu'",
+        "element": "Menu item"
+      },
+      {
+        "severity": "warning",
+        "code": "CW0055",
+        "message": "No 'On click' action specified.",
+        "module": "Atlas_Core",
+        "document": "Menu 'Phone_Menu'",
+        "element": "Menu item"
+      },
+      {
+        "severity": "warning",
+        "code": "CE0582",
+        "message": "Widget static image is not supported in React client. Right-click this error to convert it to an alternative widget type.",
+        "module": "Atlas_Web_Content",
+        "document": "Page template 'Detail_Timeline'",
+        "element": "Static image 'image6'"
+      },
+      {
+        "severity": "warning",
+        "code": "CE4271",
+        "message": "Version '6.0.0' of the module 'NanoflowCommons' is not compatible with this Mendix version. Visit the Marketplace to check for updates of 'Nanoflow Commons'."
+      },
+      {
+        "severity": "deprecation",
+        "code": "CW0700",
+        "message": "The old string behavior is deprecated and will be removed in Mendix 12. Enable 'Use new string behavior' in the runtime settings to use the recommended null handling.",
+        "module": "-",
+        "document": "Settings",
+        "element": "Runtime settings"
+      }
+    ]
+  },
+  "summary": {
+    "total": 20,
+    "errors": 0,
+    "warnings": 5,
+    "infos": 15
+  },
+  "categories": [
+    {
+      "name": "Security",
+      "score": 90,
+      "total": 4,
+      "errors": 0,
+      "warnings": 3,
+      "infos": 1,
+      "topActions": [
+        "GRANT \u003cRole\u003e ON ExampleMod.Customer (READ *)",
+        "ALTER APP SECURITY ( SecurityLevel: PRODUCTION ) — Production is the only level that applies entity access",
+        "Review the user role assignments for 'MyFirstModule.User' and ensure a 1:1 mapping",
+        "Add access rules with appropriate XPath constraints before this entity contains real data."
+      ]
+    },
+    {
+      "name": "Quality",
+      "score": 88,
+      "total": 12,
+      "errors": 0,
+      "warnings": 0,
+      "infos": 12,
+      "topActions": [
+        "Add a description explaining the entity's purpose and what data it represents.",
+        "Give the page a URL — `Url: 'home_web'` on CREATE PAGE, or the URL property in Studio Pro — so it is reachable at /p/home_web. Disable CONV019 in .claude/lint-config.yaml if this app deliberately has no deep links.",
+        "Remove if unused, rename with ACT_/SCH_ prefix if it's an entry point, or add its prefix to rules.QUAL004.options.entry_point_prefixes in lint-config.yaml."
+      ]
+    },
+    {
+      "name": "Architecture",
+      "score": 94,
+      "total": 2,
+      "errors": 0,
+      "warnings": 2,
+      "infos": 0,
+      "topActions": [
+        "Create microflows (e.g., ACT_SaveCustomer, VAL_Customer) to handle create/update operations with proper validation.",
+        "Add an attribute like 'CustomerCode or ExternalID' with UNIQUE and NOT NULL constraints. Example: Code: String(50) NOT NULL UNIQUE"
+      ]
+    },
+    {
+      "name": "Performance",
+      "score": 100,
+      "total": 0,
+      "errors": 0,
+      "warnings": 0,
+      "infos": 0,
+      "topActions": null
+    },
+    {
+      "name": "Naming",
+      "score": 99,
+      "total": 1,
+      "errors": 0,
+      "warnings": 0,
+      "infos": 1,
+      "topActions": [
+        "Rename the page to include a suffix indicating its purpose, e.g., 'Home_Web_Overview'"
+      ]
+    },
+    {
+      "name": "Design",
+      "score": 100,
+      "total": 0,
+      "errors": 0,
+      "warnings": 0,
+      "infos": 0,
+      "topActions": null
+    },
+    {
+      "name": "Other",
+      "score": 99,
+      "total": 1,
+      "errors": 0,
+      "warnings": 0,
+      "infos": 1,
+      "topActions": null
+    }
+  ],
+  "violations": [
+    {
+      "ruleId": "SEC001",
+      "severity": "warning",
+      "message": "Persistent entity 'ExampleMod.Customer' has no access rules",
+      "module": "ExampleMod",
+      "document": "Customer",
+      "documentType": "entity",
+      "documentId": "b3637e95-5438-4844-b218-2d8196f10c7b",
+      "suggestion": "GRANT \u003cRole\u003e ON ExampleMod.Customer (READ *)"
+    },
+    {
+      "ruleId": "SEC013",
+      "severity": "warning",
+      "message": "Security level is Off, so the runtime ignores the project's 1 page granted to roles, 2 demo users: every user can open every page and read every row, and no demo user is created",
+      "module": "",
+      "document": "ProjectSecurity",
+      "documentType": "security",
+      "suggestion": "ALTER APP SECURITY ( SecurityLevel: PRODUCTION ) — Production is the only level that applies entity access"
+    },
+    {
+      "ruleId": "CONV003",
+      "severity": "info",
+      "message": "Page 'Home_Web' does not end with a recognized suffix (_NewEdit, _View, _Overview, _Select, _Details, _Dashboard)",
+      "module": "MyFirstModule",
+      "document": "MyFirstModule.Home_Web",
+      "documentType": "Page",
+      "suggestion": "Rename the page to include a suffix indicating its purpose, e.g., 'Home_Web_Overview'"
+    },
+    {
+      "ruleId": "CONV008",
+      "severity": "info",
+      "message": "Module role 'MyFirstModule.User' is mapped to 2 user roles: Administrator, User. Each module role should map to exactly one user role.",
+      "module": "",
+      "document": "ProjectSecurity",
+      "documentType": "security",
+      "suggestion": "Review the user role assignments for 'MyFirstModule.User' and ensure a 1:1 mapping"
+    },
+    {
+      "ruleId": "CONV019",
+      "severity": "info",
+      "message": "Page 'MyFirstModule.Home_Web' is reachable from navigation (the home page of the 'Responsive' profile, the 'Home' menu item in the 'Responsive' profile) but has no URL, so it cannot be linked to or bookmarked.",
+      "module": "MyFirstModule",
+      "document": "MyFirstModule.Home_Web",
+      "documentType": "Page",
+      "suggestion": "Give the page a URL — `Url: 'home_web'` on CREATE PAGE, or the URL property in Studio Pro — so it is reachable at /p/home_web. Disable CONV019 in .claude/lint-config.yaml if this app deliberately has no deep links."
+    },
+    {
+      "ruleId": "ARCH002",
+      "severity": "warning",
+      "message": "Entity 'Customer' has no microflows handling data changes. Data may be saved directly from pages without validation.",
+      "module": "ExampleMod",
+      "document": "ExampleMod.Customer",
+      "documentType": "Entity",
+      "suggestion": "Create microflows (e.g., ACT_SaveCustomer, VAL_Customer) to handle create/update operations with proper validation."
+    },
+    {
+      "ruleId": "ARCH003",
+      "severity": "warning",
+      "message": "Entity 'Customer' has no business key. Add a UNIQUE NOT NULL attribute for cross-system identification.",
+      "module": "ExampleMod",
+      "document": "ExampleMod.Customer",
+      "documentType": "Entity",
+      "suggestion": "Add an attribute like 'CustomerCode or ExternalID' with UNIQUE and NOT NULL constraints. Example: Code: String(50) NOT NULL UNIQUE"
+    },
+    {
+      "ruleId": "CUSTOM002",
+      "severity": "info",
+      "message": "Microflow 'MyFirstLogic' should start with a standard prefix (ACT_, SUB_, DS_, VAL_, SCH_, IVK_, OCH_)",
+      "module": "MyFirstModule",
+      "document": "MyFirstModule.MyFirstLogic",
+      "documentType": "Microflow"
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Entity 'Customer' has no documentation.",
+      "module": "ExampleMod",
+      "document": "ExampleMod.Customer",
+      "documentType": "Entity",
+      "suggestion": "Add a description explaining the entity's purpose and what data it represents."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Page 'Home_Web' has no documentation.",
+      "module": "MyFirstModule",
+      "document": "MyFirstModule.Home_Web",
+      "documentType": "Page",
+      "suggestion": "Describe what the page shows and who reaches it."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Layout 'App_Default' has no documentation.",
+      "module": "MyFirstModule",
+      "document": "MyFirstModule.App_Default",
+      "documentType": "Layout",
+      "suggestion": "Describe the layout's intended use and its placeholders."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Image collection 'Images' has no documentation.",
+      "module": "MyFirstModule",
+      "document": "MyFirstModule.Images",
+      "documentType": "ImageCollection",
+      "suggestion": "Describe what the collection is for and where its images are used."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Constant 'ApiBaseUrl' has no documentation.",
+      "module": "ExampleMod",
+      "document": "ExampleMod.ApiBaseUrl",
+      "documentType": "Constant",
+      "suggestion": "Describe what the constant configures and what a valid value looks like — it is set per environment by someone who cannot see the code."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Constant 'ApiKey' has no documentation.",
+      "module": "ExampleMod",
+      "document": "ExampleMod.ApiKey",
+      "documentType": "Constant",
+      "suggestion": "Describe what the constant configures and what a valid value looks like — it is set per environment by someone who cannot see the code."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Constant 'NoDefault' has no documentation.",
+      "module": "ExampleMod",
+      "document": "ExampleMod.NoDefault",
+      "documentType": "Constant",
+      "suggestion": "Describe what the constant configures and what a valid value looks like — it is set per environment by someone who cannot see the code."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Module 'FailMod' has no documentation.",
+      "module": "FailMod",
+      "document": "FailMod",
+      "documentType": "Module",
+      "suggestion": "Say in one sentence what the module is for: alter module FailMod set documentation '...', or a /** ... */ comment before create or modify module."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Module 'MyFirstModule' has no documentation.",
+      "module": "MyFirstModule",
+      "document": "MyFirstModule",
+      "documentType": "Module",
+      "suggestion": "Say in one sentence what the module is for: alter module MyFirstModule set documentation '...', or a /** ... */ comment before create or modify module."
+    },
+    {
+      "ruleId": "QUAL002",
+      "severity": "info",
+      "message": "Module 'ExampleMod' has no documentation.",
+      "module": "ExampleMod",
+      "document": "ExampleMod",
+      "documentType": "Module",
+      "suggestion": "Say in one sentence what the module is for: alter module ExampleMod set documentation '...', or a /** ... */ comment before create or modify module."
+    },
+    {
+      "ruleId": "QUAL004",
+      "severity": "info",
+      "message": "Microflow 'MyFirstLogic' is not called from anywhere.",
+      "module": "MyFirstModule",
+      "document": "MyFirstModule.MyFirstLogic",
+      "documentType": "Microflow",
+      "suggestion": "Remove if unused, rename with ACT_/SCH_ prefix if it's an entry point, or add its prefix to rules.QUAL004.options.entry_point_prefixes in lint-config.yaml."
+    },
+    {
+      "ruleId": "SEC006",
+      "severity": "warning",
+      "message": "Entity 'ExampleMod.Customer' has PII-sounding attributes (Email) but no access rules.",
+      "module": "ExampleMod",
+      "document": "ExampleMod.Customer",
+      "documentType": "Entity",
+      "suggestion": "Add access rules with appropriate XPath constraints before this entity contains real data."
+    }
+  ]
+}

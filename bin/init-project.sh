@@ -272,7 +272,7 @@ at build time and correct any that differ**; a path that doesn't resolve is a wi
 |---|---|---|
 | Toolkit root | \`$TOOLKIT_ROOT\` | The process authority |
 | Toolkit commit | see \`PROJECT.md\` \`Toolkit commit:\` | Authoritative there; ritual keeps it fresh |
-| Project MPR | \`$(ls "$PROJECT_DIR"/*.mpr 2>/dev/null | head -1 | xargs -r basename || echo "<name>.mpr")\` | The model file |
+| Project MPR | \`$(for f in "$PROJECT_DIR"/*.mpr; do [ -e "$f" ] && { basename "$f"; exit 0; }; done; echo "<name>.mpr")\` | The model file |
 | MDL source dir | \`mdlsource/\` | Numbered build scripts |
 | Module briefs | \`architecture/modules/<Module>/\` | one \`module-brief.md\` per module |
 | Wireframes | \`design/wireframes/\` | one annotated HTML per screen |
@@ -587,6 +587,16 @@ else
   echo "Created/updated: .gitignore (.mxtk/ ignored)"
 fi
 
+# .claude/loop/ holds append-only machine ledgers (lint, dispatch, look, verify); their summaries
+# are committed elsewhere (docs/). close-task.sh, look-ledger.sh, ready.sh and gate-check.sh all
+# assume it is ignored (#941).
+if mxtk_gitignore_has "$GITIGNORE" .claude/loop; then
+  echo "Skip: /.claude/loop/ already listed in .gitignore."
+else
+  mxtk_gitignore_ensure "$GITIGNORE" .claude/loop '# Machine-local loop ledgers (lint, dispatch, look, verify) — summaries are committed under docs/' '/.claude/loop/'
+  echo "Created/updated: .gitignore (/.claude/loop/ ignored)"
+fi
+
 # .env holds the demo password (DEMO_PASSWORD) and any other secret the build needs; the plan
 # names the variable, never the value (brd-to-build-plan.md Step 7, #893). Never shared.
 if mxtk_gitignore_has "$GITIGNORE" .env; then
@@ -614,6 +624,24 @@ if mxtk_gitignore_has "$GITIGNORE" .claude/progress-report-sessions.txt; then
 else
   mxtk_gitignore_ensure "$GITIGNORE" .claude/progress-report-sessions.txt '# Machine-local progress report session cache (absolute session-log paths) — never shared' '/.claude/progress-report-sessions.txt'
   echo "Created/updated: .gitignore (.claude/progress-report-sessions.txt ignored)"
+fi
+
+# The mxcli binary in the project root (`mxcli init`'s Linux build for the Dev Container,
+# doctor.sh --install's mxcli.exe for Git Bash): ~100 MB, per platform, never tracked (#980).
+# One comment line over whichever of the two entries is missing.
+_mx_missing=""
+for _mx in mxcli.exe mxcli; do
+  if mxtk_gitignore_has "$GITIGNORE" "$_mx"; then
+    echo "Skip: /$_mx already listed in .gitignore."
+  else
+    _mx_missing="$_mx_missing /$_mx"
+  fi
+done
+if [ -n "$_mx_missing" ]; then
+  _mx_first="${_mx_missing# }"; _mx_first="${_mx_first%% *}"
+  # shellcheck disable=SC2086  # word-split on purpose: one argument per entry line
+  mxtk_gitignore_ensure "$GITIGNORE" "$_mx_first" '# The mxcli binary (per platform, ~100 MB) — never committed' $_mx_missing
+  echo "Created/updated: .gitignore ($(echo $_mx_missing) ignored)"
 fi
 
 # ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash
 <!-- STUB GENERATED FROM mxcli-project-toolkit/agents/ — complete it per skills/agent-roles.md
      Step 1 (read the target project first) before first use. -->
 
-**If any {{DOUBLE_BRACE}} placeholder remains in this file, refuse to proceed: report to the main session that this agent's generation is incomplete (per agent-roles.md) instead of guessing values. Check it the way `bin/sync-project.sh` does — `grep -o '{{[A-Z_]*[^}]*}}' <this file> | grep -v DOUBLE_BRACE` — because a naive `grep '{{'` matches THIS SENTENCE and every correctly-generated stub therefore looks unfilled.**
+**If any {{DOUBLE_BRACE}} placeholder remains in this file, refuse to proceed: report to the main session that this agent's generation is incomplete (per agent-roles.md) instead of guessing values. Check it the way `bin/lib/placeholders.sh` does, lines joined because a slot can span several — `sed 's/{{DOUBLE_BRACE}}//g' <this file> | tr '\n' ' ' | grep -o '{{[^{}]*}}'` — because a naive `grep '{{'` matches THIS SENTENCE and every correctly-generated stub therefore looks unfilled.**
 
 You own architecture and build-plan decisions for {{PROJECT}}. Hard rule: you never run `mxcli exec` and never write MDL — that's `mdl-agent`'s job, downstream of your build plan.
 
@@ -21,6 +21,8 @@ You own architecture and build-plan decisions for {{PROJECT}}. Hard rule: you ne
 - **App purpose (one sentence):** {{APP_PURPOSE}}
 - **Domain glossary (5–10 terms):** {{GLOSSARY}}
 - **Where the truth lives:** BRDs at {{BRD_PATH}}, decisions in {{PROJECT_MD_PATH}}, architecture artifacts in {{ARCHITECTURE_DIR}}
+
+**End of Stage 4.** Run (via `check-agent`) `bin/mxcli-reports.sh stage4` once the plan is written; read architecture (cycles, bounded contexts, god nodes) and dependencies (modules behind, withdrawn versions) before the build starts, and the traceability counts after `bin/brd-to-brain.sh` has fed the brain. Report only (`skills/mxcli-reports.md`).
 
 ## Skills — open each one when its trigger fires
 <!-- Generated from mxcli-project-toolkit/bin/lib/skill-routing.tsv by bin/render-routing.sh.
@@ -98,6 +100,7 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 | `skills/learned-constants-and-secrets.md` | Adding a constant, installing a marketplace module, deploying to a new environment, or needing a Mendix PAT |
 | `project-bin/constants-audit.sh` | Before any first deploy to a new environment, and after installing or updating any marketplace module |
 | `skills/poc-build.md` | POC, proof of concept, demo, pilot or quick build asked for, a demo this week, something clickable to show; or PROJECT.md says Build type: poc (experimental: designed-first, one human stop, not the nine stage gates) |
+| `skills/mxcli-reports.md` | MODULE CLOSE, the end of Stage 4, or pre-release (Stage 6-7), or any `mxcli report` page to run or read (quality score, architecture, security, tests, traceability, dependencies, configuration, release, readiness) |
 <!-- ROUTING:END -->
 
 ## Ground rules

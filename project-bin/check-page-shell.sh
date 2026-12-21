@@ -63,10 +63,14 @@
 
 set -uo pipefail
 
+# An array, never a joined string: a path holding a space split into non-files and was skipped (#927).
+TARGETS=()
 if [ "$#" -gt 0 ]; then
-  TARGETS="$*"
+  TARGETS=("$@")
 else
-  TARGETS="$(find mdlsource -name '*.mdl' 2>/dev/null | sort | tr '\n' ' ')"
+  while IFS= read -r _t; do [ -n "$_t" ] && TARGETS+=("$_t"); done <<PAGE_SHELL_TARGETS
+$(find mdlsource -name '*.mdl' 2>/dev/null | sort)
+PAGE_SHELL_TARGETS
 fi
 
 WF_DIR="${WF_DIR:-design/wireframes}"
@@ -238,7 +242,7 @@ if [ -f "$WF_MAP" ]; then
   printf 'check-page-shell: PAGE-MAP.tsv in use - %s row(s)\n\n' "$MAP_ROWS"
 fi
 
-for f in $TARGETS; do
+for f in ${TARGETS[@]+"${TARGETS[@]}"}; do
   [ -f "$f" ] || continue
   SCANNED=$((SCANNED + 1))
   # The file, read once: its lines (FL, for the placeholder look-up) and its page declarations as

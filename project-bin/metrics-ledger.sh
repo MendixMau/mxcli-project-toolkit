@@ -21,7 +21,11 @@
 #
 #   ts  script  gate  result  elapsed_s  mxbuild_errors  lint_rc  lint_total  restored
 #   score  security  quality  architecture  performance  naming  design  other  violations  model_commit
-#   platform  step_s
+#   platform  step_s  builds  mx_errors  mx_warnings
+#
+# `builds` / `mx_errors` / `mx_warnings` (appended at the END, same rule as platform/step_s): from the same
+# `mxcli report --format json` the score comes from (`builds` true|false, mx check error/warning counts), empty
+# when the report predates mxcli 0.35 or mx check did not run. A 19- or 21-column ledger gets the header rewrite once.
 #
 # `platform` and `step_s` (#841, appended at the END so a reader of the first 19 columns is unchanged):
 # platform is one of macos | linux | windows-gitbash | cygwin | wsl — never a hostname, user or path — and
@@ -149,7 +153,7 @@ if "overallScore" not in d or "categories" not in d:
     sys.exit(1)
 d.pop("violations", None)            # per-finding rows live in lint-last.json; keep this small
 json.dump(d, open(sys.argv[2], "w"), indent=2); open(sys.argv[2], "a").write("\n")
-print("score=%s categories=%d violations=%d" % (d["overallScore"], len(d["categories"]), d.get("summary", {}).get("total", 0)))
+print("score=%s categories=%d violations=%d builds=%s" % (d["overallScore"], len(d["categories"]), d.get("summary", {}).get("total", 0), {True: "true", False: "false"}.get(d.get("builds"), "unknown")))
 PYEOF
   then
     rm -f "$_tmp"; echo "metrics-ledger: report output was not the expected JSON — score not taken" >&2; exit 3
@@ -231,7 +235,7 @@ if lint_rc in ("0", "1", "3") and os.path.exists(lint_last):   # 3 = ran, a rule
         lint_total = ""
 
 CATS = ["Security", "Quality", "Architecture", "Performance", "Naming", "Design", "Other"]
-score = ""; cats = {c: "" for c in CATS}; violations = ""
+score = ""; cats = {c: "" for c in CATS}; violations = ""; builds = mx_err = mx_warn = ""
 if scored == "1" and os.path.exists(report_last):
     try:
         d = json.load(open(report_last))
@@ -240,16 +244,22 @@ if scored == "1" and os.path.exists(report_last):
             if c.get("name") in cats:
                 cats[c["name"]] = str(c.get("score", ""))
         violations = str(d.get("summary", {}).get("total", ""))
+        # `builds` and the mx check counts (mxcli >= 0.35): empty when the report did not carry them or
+        # mx check did not run, never false/0 by default ("not run" is not "builds")
+        cons = d.get("consistency") or {}
+        if isinstance(d.get("builds"), bool): builds = "true" if d["builds"] else "false"
+        if cons.get("ran"): mx_err, mx_warn = str(cons.get("errors", "")), str(cons.get("warnings", ""))
     except (OSError, ValueError):
         pass
 
 ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 header = ("ts\tscript\tgate\tresult\telapsed_s\tmxbuild_errors\tlint_rc\tlint_total\trestored\t"
           "score\tsecurity\tquality\tarchitecture\tperformance\tnaming\tdesign\tother\tviolations\tmodel_commit\t"
-          "platform\tstep_s\n")
-OLD_HEADER = header.replace("\tplatform\tstep_s", "")
+          "platform\tstep_s\tbuilds\tmx_errors\tmx_warnings\n")
+OLD_HEADERS = (header.replace("\tplatform\tstep_s\tbuilds\tmx_errors\tmx_warnings", ""),
+               header.replace("\tbuilds\tmx_errors\tmx_warnings", ""))
 row = [ts, script.replace("\t", " "), gate, classify(result), elapsed, mxb_err, lint_rc, lint_total, restored,
-       score] + [cats[c] for c in CATS] + [violations, commit, platform, steps]
+       score] + [cats[c] for c in CATS] + [violations, commit, platform, steps, builds, mx_err, mx_warn]
 # Every append takes a lock directory, so the one-time header rewrite below can never run between
 # another writer's append and the replace (12 parallel writers on an old ledger lost 2 rows in 1 of 5
 # trials without it, #842 review). No lock within ~5 s (or none creatable): append only, no rewrite.
@@ -275,7 +285,7 @@ try:
         try:
             with open(ledger, newline="") as f: first = f.readline()
             eol = "\r\n" if first.endswith("\r\n") else "\n"
-            if first == OLD_HEADER[:-1] + eol:
+            if first in [h[:-1] + eol for h in OLD_HEADERS]:
                 with open(ledger, newline="") as f: body = f.read()[len(first):]
                 with open(tmp, "w", newline="") as f: f.write(header[:-1] + eol + body)
                 shutil.copymode(ledger, tmp)

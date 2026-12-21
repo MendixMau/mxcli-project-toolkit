@@ -23,7 +23,7 @@
 #            positive control row FINDING). Counted in the roll-up; never changes an exit code.
 #   WAIVED   the register says this one is out of scope, with a reason
 #   ADOPTED  the project joined the pipeline above this obligation's stage
-#   NOT YET DUE  final-look only: gate-check's derived Current stage has not reached its from-stage
+#   NOT YET DUE  final-look and demo-data only: gate-check's derived Current stage has not reached its from-stage
 #   N/A      this project is not running the pipeline at all (a-la-carte; existing-app-assurance.md)
 #   ADVISORY must-haves only: the register says `Must-haves: advisory` (written once by
 #            sync-project.sh for a project already past Stage 5); shown, never counted
@@ -50,6 +50,7 @@ OBLIGATIONS_TSV="${OBLIGATIONS_TSV:-$_OB_LIB_DIR/obligations.tsv}"
 # about forty of them is a check nobody reads. Adding a new verify-group skill should cost one
 # line here or one row in obligations.tsv; that is the whole point.
 MXTK_OBLIGATIONS_NOROUTE="
+mxcli-reports        report-only pages; the one blocking use is read by gate-check Stage 6 and the artifact check, not a per-module obligation
 verify-module          the instrument; the journeys obligation measures its output
 testing-shape          vocabulary for the brief's test plan, not a pass
 harness-architecture   architecture rules for the instruments, not a pass over the app
@@ -384,7 +385,7 @@ _ob_built_pages() {
   # 2. page statements in *.mdl scripts. Pruned: VCS, dependencies, Mendix build output and the
   # toolkit's own loop state — none of them is a build script, and deployment/ can be huge.
   local scripts
-  scripts="$(find "$root" -maxdepth 7 \( -name .git -o -name node_modules -o -name deployment \
+  scripts="$(find -H "$root" -maxdepth 7 \( -name .git -o -name node_modules -o -name deployment \
       -o -name .claude -o -name javasource -o -name vendorlib -o -name widgets -o -name themesource \
       -o -name theme -o -name resources \) -prune -o -type f -name '*.mdl' ! -name '*.test.mdl' -print 2>/dev/null \
       | LC_ALL=C sort)"
@@ -485,7 +486,9 @@ _ob_find() {
   # Found 2026-09-01 on a dashboard-publishing migration: three review reports, the newest with
   # five citations and five committed captures, the oldest with none. The oldest won.
   local sorted f d mt
-  sorted="$(for f in $root/$pattern; do
+  # "$root" quoted, $pattern left bare so it still globs: a root holding a space ("My Project")
+  # split into two words that are not files, and every report read as missing (#919).
+  sorted="$(for f in "$root"/$pattern; do
               [ -s "$f" ] || continue
               d="$(basename "$f" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1)"
               [ -n "$d" ] || d="0000-00-00"
@@ -498,9 +501,12 @@ _ob_find() {
                     || stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)"
               printf '%s\t%s\t%s\n' "$d" "${mt:-0}" "$f"
             done | LC_ALL=C sort -k1,1r -k2,2nr -k3,3r | cut -f3)"
-  for f in $sorted; do
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     if [ "$unit" = "-" ] || grep -qF -- "$unit" "$f" 2>/dev/null; then printf '%s\n' "$f"; fi
-  done
+  done <<OB_SORTED
+$sorted
+OB_SORTED
   return 0
 }
 
@@ -557,6 +563,22 @@ _ob_negative_verdict() {
         printf 'INCOMPLETE:%s of %s rows' "$n" "$m"; return 0
       fi
       return 1 ;;
+    demo-data)  # skills/fixture-seeding.md "Demo data per role": one `NOT DONE: <Role> — <why>` line per unproven role
+      local nd_roles="" nd_n=0 nd_line nd_role
+      while IFS= read -r nd_line; do
+        nd_role="$(printf '%s\n' "$nd_line" | sed -E 's/^[[:space:]]*[Nn][Oo][Tt][[:space:]]+[Dd][Oo][Nn][Ee][[:space:]]*:?[[:space:]]*//; s/[[:space:]]+(—|-|:).*$//; s/[[:space:]]+$//')"
+        [ -n "$nd_role" ] || continue
+        # a role the register waives is accounted for; any other is owed
+        _ob_waiver "${reg:-}" demo-data "$nd_role" >/dev/null 2>&1 && continue
+        nd_n=$((nd_n+1)); nd_roles="$nd_roles${nd_roles:+, }$nd_role"
+      done <<< "$(tr -d '\r' < "$2" 2>/dev/null | grep -iE '^[[:space:]]*NOT[[:space:]]+DONE')"
+      if [ "$nd_n" -eq 0 ]; then
+        # "N of N roles" over a file that names no role proves nothing: PASS needs a `role:` line per proven role
+        # (or a waived NOT DONE line standing in for one).
+        grep -qiE '^[[:space:]]*(role[[:space:]]*:|NOT[[:space:]]+DONE)' "$2" 2>/dev/null && return 1
+        printf 'INCOMPLETE:no `role:` lines — a stated denominator with no role named'; return 0
+      fi
+      printf 'INCOMPLETE:%s role(s) with no seeded records and no waiver: %s' "$nd_n" "$nd_roles"; return 0 ;;
     journeys)
       [ "$(_ob_control_row "$2")" = FINDING ] || return 1
       printf 'FAIL:positive control FINDING — the runner could not prove every rung able to go red (21-journeys-control.log)'
@@ -682,9 +704,9 @@ _ob_proto_sha() {
   fi
   printf '%s' "$_OB_PROTO_SHA"
 }
-# _ob_proto_stamp <report> → the report's "PROTOTYPE-SHA: <hex>" stamp (last one wins), or nothing.
+# _ob_proto_stamp <report> → the report's "PROTOTYPE-SHA: <hex>" stamp (the FIRST one — the headline, right after the first line per design-artifacts.md Step 3 — wins; a later sentence quoting the LOOK it replaces never decides, #922), or nothing.
 _ob_proto_stamp() {
-  tr -d '\r' < "$1" 2>/dev/null | grep -oiE 'PROTOTYPE-SHA:?[[:space:]]*[0-9a-f]{8,64}' | tail -1 | grep -oiE '[0-9a-f]{8,64}$' | tr 'A-F' 'a-f'
+  tr -d '\r' < "$1" 2>/dev/null | grep -oiE 'PROTOTYPE-SHA:?[[:space:]]*[0-9a-f]{8,64}' | head -1 | grep -oiE '[0-9a-f]{8,64}$' | tr 'A-F' 'a-f'
 }
 # _ob_proto_stale <project-root> <report> → prints the stamp and returns 0 when the prototype the
 # report looked at is not the one on disk now; returns 1 when it matches or cannot be measured.
@@ -922,7 +944,8 @@ mxtk_obligations_report() {
     # keeps its verdict whatever the readout says — an early stale FAIL holds the derived
     # readout back while the build goes on, and a general rule would hide owed passes behind it
     # (review of #321).
-    if [ "$ob" = "final-look" ] && [ "$from_rank" -gt "$current_rank" ]; then
+    # demo-data is the second such row: it is proven against the running demo start, Stage 6.
+    if { [ "$ob" = "final-look" ] || [ "$ob" = "demo-data" ]; } && [ "$from_rank" -gt "$current_rank" ]; then
       printf 'Obligation %-10s NOT YET DUE — owed from stage %s; the register'"'"'s Current stage is %s (%s)\n' \
         "$ob" "$from_stage" "$current" "$skill"
       continue

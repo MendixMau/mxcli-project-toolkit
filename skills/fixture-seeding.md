@@ -275,11 +275,31 @@ that returns zero rows, and a malformed seed query — plus a fault arm (admin A
 must exit 2 rather than 1. A section with no mutant reports **fault**, not pass. Run the controls
 before trusting a green manifest.
 
+## Demo data per role (Stage 6, obligation `demo-data`)
+
+Green journeys prove the paths for the persona each journey signs in as. A role no journey signs in as,
+or a journey whose seed lacks the state *that role* acts on, still opens to empty lists at the demo
+("Approver" inbox empty because every seeded request is in `Draft`). So after the seed and before the
+final LOOK, prove it per role. Run by test-agent against the demo start, never from inside the harness:
+
+1. List the roles: `SHOW SECURITY MATRIX IN <Module>` per module, user roles only. That is M.
+2. For each role, list the journeys it owns (journey `persona` / `personaRole`) and the entity state each
+   acts on. Count the seeded rows in that state with OQL (`verify-with-oql.md`).
+3. Write `docs/progress/demo-data.md`. First line `Demo data per role: N of M roles proven`; then one
+   `role: <Role> — <journey>=<n> rows in <state>` line per proven role and one
+   `NOT DONE: <Role> — <journey>: 0 rows in <state>` line per role with a gap.
+4. Fix a gap by seeding (§ State fixtures, approved channel), not by editing the artifact. A role that
+   truly has nothing to show is waived with a reason, per role:
+   `bin/gate-check.sh <dir> --waive demo-data/<Role> --reason "..."`.
+
+Bad: `3 of 3 roles` over a file with no `role:` lines, or a NOT DONE line deleted to turn the gate green.
+`gate-check.sh` reports `PENDING` (no file), `INCOMPLETE` (a NOT DONE role with no waiver) or `PASS`.
+
 ## Done when (denominators)
 
 - [ ] 3-sentence use case written; one table row per persistent entity a page reads (N of N).
 - [ ] Every enum value a page filters on has >= 1 row (V of V values).
-- [ ] Every role's landing page opened once and non-empty (R of R roles).
+- [ ] Every role's landing page opened once and non-empty (R of R roles): `DEMO_PASSWORD=… node tests/e2e/demo-coverage.js --users <the build plan's demo users>` on a fresh demo start, its `docs/progress/demo-coverage.txt` naming 0 `empty:` lines (or a reasoned `tests/demo-coverage-skip.tsv` line each).
 - [ ] Destructive actions listed (D found, D run last or on a copy; "none found" is a legal count).
 - [ ] `bin/fixture-manifest.sh` exits 0; a second run of the seed changes no row count.
 

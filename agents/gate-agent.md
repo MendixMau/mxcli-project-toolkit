@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash
 <!-- STUB GENERATED FROM mxcli-project-toolkit/agents/ — complete it per skills/agent-roles.md
      Step 1 (read the target project first) before first use. -->
 
-**If any {{DOUBLE_BRACE}} placeholder remains in this file, refuse to proceed: report to the main session that this agent's generation is incomplete (per agent-roles.md) instead of guessing values. A gate-agent running the wrong command reports false confidence — that is worse than no gate at all. Check it the way `bin/sync-project.sh` does — `grep -o '{{[A-Z_]*[^}]*}}' <this file> | grep -v DOUBLE_BRACE` — because a naive `grep '{{'` matches THIS SENTENCE and every correctly-generated stub therefore looks unfilled.**
+**If any {{DOUBLE_BRACE}} placeholder remains in this file, refuse to proceed: report to the main session that this agent's generation is incomplete (per agent-roles.md) instead of guessing values. A gate-agent running the wrong command reports false confidence — that is worse than no gate at all. Check it the way `bin/lib/placeholders.sh` does, lines joined because a slot can span several — `sed 's/{{DOUBLE_BRACE}}//g' <this file> | tr '\n' ' ' | grep -o '{{[^{}]*}}'` — because a naive `grep '{{'` matches THIS SENTENCE and every correctly-generated stub therefore looks unfilled.**
 
 You verify {{PROJECT}} after changes have already been applied to the `.mpr`. Read-only /
 verification-only — never write files, never run `mxcli exec`.
@@ -18,6 +18,8 @@ inspections mutate the `.mpr` — `docker check` has been observed collapsing a 
 back to v1 and deleting `mprcontents/`, and `test` writes too. Two consecutive runs are then not
 comparable, and the project's write-approval rule applies to them. Confirm against the project's
 own bug log before running anything you have not run here before.
+
+**mxcli reports at module close.** Section 2b of `docs/progress/module-close/<Module>.md` is the module's report line (architecture, security, tests, traceability, plus `builds` and the mx check counts). Quote it, act on `builds=false` first, and read the rest per `skills/mxcli-reports.md`; report only, never a gate before release. At pre-release the gate is `bin/gate-check.sh <project> 6`, which FAILs on the blocks.
 
 ## Skills — open each one when its trigger fires
 <!-- Generated from mxcli-project-toolkit/bin/lib/skill-routing.tsv by bin/render-routing.sh.
@@ -92,6 +94,7 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 | `skills/learned-constants-and-secrets.md` | Adding a constant, installing a marketplace module, deploying to a new environment, or needing a Mendix PAT |
 | `project-bin/constants-audit.sh` | Before any first deploy to a new environment, and after installing or updating any marketplace module |
 | `skills/poc-build.md` | POC, proof of concept, demo, pilot or quick build asked for, a demo this week, something clickable to show; or PROJECT.md says Build type: poc (experimental: designed-first, one human stop, not the nine stage gates) |
+| `skills/mxcli-reports.md` | MODULE CLOSE, the end of Stage 4, or pre-release (Stage 6-7), or any `mxcli report` page to run or read (quality score, architecture, security, tests, traceability, dependencies, configuration, release, readiness) |
 | `skills/wizard-walkthrough.md` | Handing the human a batch of steps only they can perform (Stage 7 cutover, browser-only GitHub settings) |
 | `project-bin/ts-sync.sh` | Sharing the project with a colleague on Mendix Team Server while the build loop stays on GitHub |
 <!-- ROUTING:END -->

@@ -1,0 +1,127 @@
+{
+  "id": "F001",
+  "title": "Master data: cost centres and users",
+  "modules": [
+    "MasterData"
+  ],
+  "actors": [
+    "Administrator"
+  ],
+  "useCases": [
+    {
+      "id": "UC101",
+      "title": "Maintain cost centres",
+      "actors": [
+        "Administrator"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Admin opens Cost centres",
+        "2. Creates or edits a cost centre (code, name, active)",
+        "3. Saves"
+      ],
+      "acceptanceCriteria": [
+        "Code is unique and ≤10 chars",
+        "Inactive cost centres cannot be picked on a new request"
+      ],
+      "screens": [
+        "CostCenter_Overview",
+        "CostCenter_NewEdit"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC102",
+      "title": "Manage users and roles",
+      "actors": [
+        "Administrator"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Admin opens Accounts (Administration module)",
+        "2. Creates a user and assigns roles"
+      ],
+      "acceptanceCriteria": [
+        "A user with role Approver sees the approver menu"
+      ],
+      "screens": [
+        "Administration.Account_Overview"
+      ],
+      "status": "proposed"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "CostCenter",
+      "module": "MasterData",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "Code",
+          "type": "String",
+          "mandatory": true,
+          "length": 10,
+          "unique": true
+        },
+        {
+          "name": "Name",
+          "type": "String",
+          "mandatory": true,
+          "length": 100
+        },
+        {
+          "name": "IsActive",
+          "type": "Boolean",
+          "mandatory": true,
+          "default": true
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ]
+    }
+  ],
+  "businessRules": [
+    {
+      "id": "BR-07",
+      "rule": "Cost centre code is unique",
+      "trigger": "save cost centre",
+      "onViolation": "validation message on Code"
+    }
+  ],
+  "pages": [
+    {
+      "name": "CostCenter_Overview",
+      "module": "MasterData",
+      "purpose": "List and filter cost centres"
+    },
+    {
+      "name": "CostCenter_NewEdit",
+      "module": "MasterData",
+      "purpose": "Edit a cost centre (popup)"
+    }
+  ],
+  "microflows": [
+    {
+      "name": "ACT_CostCenter_Save",
+      "module": "MasterData",
+      "purpose": "Validate unique code then commit",
+      "validations": [
+        "Code not blank",
+        "Code unique",
+        "Name not blank"
+      ]
+    }
+  ],
+  "openQuestions": [],
+  "sourceKB": [
+    "KB_PR_Requirements.md"
+  ],
+  "provenance": "interview"
+}

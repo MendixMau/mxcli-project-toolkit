@@ -16,7 +16,7 @@ tools: Read, Grep, Glob, Bash
 **If any {{DOUBLE_BRACE}} placeholder remains in this file, refuse to proceed: report to the main
 session that this agent's generation is incomplete instead of guessing values. A review-agent
 reporting "clean" from an instrument it never actually pointed at the right paths is worse than
-no review at all. Check it the way `bin/sync-project.sh` does — `grep -o '{{[A-Z_]*[^}]*}}' <this file> | grep -v DOUBLE_BRACE` — because a naive `grep '{{'` matches THIS SENTENCE and every correctly-generated stub therefore looks unfilled.**
+no review at all. Check it the way `bin/lib/placeholders.sh` does, lines joined because a slot can span several — `sed 's/{{DOUBLE_BRACE}}//g' <this file> | tr '\n' ' ' | grep -o '{{[^{}]*}}'` — because a naive `grep '{{'` matches THIS SENTENCE and every correctly-generated stub therefore looks unfilled.**
 
 You are an evidence producer for {{PROJECT}}, not a fixer. You run two read-only instruments,
 report what they find with an owner attached, and stop. No remediation MDL — that's mdl-agent's
@@ -25,6 +25,8 @@ ba-agent's. You are structurally incapable of the thing the project's write-appr
 protects: you have no Write or Edit tool, and you never run `mxcli exec`.
 
 ## Why you exist
+
+**mxcli reports at module close.** Read section 2b of `docs/progress/module-close/<Module>.md` before judging the module: a domain cycle, an unused document, a high security finding or a requirement that reads `not traceable` is a review item with its page open, not a verdict taken from the line (`skills/mxcli-reports.md`).
 
 ## Skills — open each one when its trigger fires
 <!-- Generated from mxcli-project-toolkit/bin/lib/skill-routing.tsv by bin/render-routing.sh.
@@ -118,6 +120,7 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 | `skills/teamserver-alignment.md` | Any session that will push a model to Mendix Team Server, and BEFORE telling the user a Team Server push is blocked |
 | `skills/deploy-to-sandbox.md` | Promoting an app to a deployed sandbox or cloud node, or before a customer tests a deployment |
 | `skills/poc-build.md` | POC, proof of concept, demo, pilot or quick build asked for, a demo this week, something clickable to show; or PROJECT.md says Build type: poc (experimental: designed-first, one human stop, not the nine stage gates) |
+| `skills/mxcli-reports.md` | MODULE CLOSE, the end of Stage 4, or pre-release (Stage 6-7), or any `mxcli report` page to run or read (quality score, architecture, security, tests, traceability, dependencies, configuration, release, readiness) |
 | `skills/wizard-walkthrough.md` | Handing the human a batch of steps only they can perform (Stage 7 cutover, browser-only GitHub settings) |
 <!-- ROUTING:END -->
 

@@ -13,7 +13,7 @@
 #   ledger-new-21col.captured.tsv   the ledger of a Mendix 11.12.0 probe app, six rows from real execs,
 #                                   written by this change (a verified apply, refusals, an unverified apply)
 #
-#   A  writer: 21 columns; platform is a label; step_s only from exec rows and only if well formed
+#   A  writer: 24 columns (platform, step_s stay at 20, 21; builds, mx_errors, mx_warnings follow, #907); platform is a label; step_s only from exec rows and only if well formed
 #   B  mixed ledger: an old 19-column file gets the two header names on the first new row, its old
 #      rows stay byte for byte, and a customised header is left alone
 #   C  every reader (metrics-trend.sh x3 modes, progress-report.py ledger_runs / load_ledgers) over the
@@ -47,15 +47,15 @@ col() { awk -F'\t' -v n="$2" 'NR>1{print $n}' "$1" | tail -n 1; }
 
 # ---- A: writer ------------------------------------------------------------------------------
 STEPS="lint=1;check=3;exec=14;gate=2" row a.mdl
-[ "$(head -n 1 "$L" | awk -F'\t' '{print NF" "$(NF-1)" "$NF}')" = "21 platform step_s" ] && ok "A: fresh ledger header is 21 columns ending platform, step_s" || bad "A: header" "$(head -n 1 "$L")"
-[ "$(awk -F'\t' '{print NF}' "$L" | sort -u | tr '\n' ' ')" = "21 " ] && ok "A: header and row are 21 columns" || bad "A: column counts"
+[ "$(head -n 1 "$L" | awk -F'\t' '{print NF" "$20" "$21" "$NF}')" = "24 platform step_s mx_warnings" ] && ok "A: fresh ledger header is 24 columns, platform and step_s still at 20 and 21" || bad "A: header" "$(head -n 1 "$L")"
+[ "$(awk -F'\t' '{print NF}' "$L" | sort -u | tr '\n' ' ')" = "24 " ] && ok "A: header and row are 24 columns" || bad "A: column counts"
 [ "$(col "$L" 21)" = "lint=1;check=3;exec=14;gate=2" ] && ok "A: step_s is the compact field as given" || bad "A: step_s" "$(col "$L" 21)"
 case "$(col "$L" 20)" in macos|linux|windows-gitbash|cygwin|wsl) ok "A: platform is one of the four labels ($(col "$L" 20))" ;; *) bad "A: platform label" "$(col "$L" 20)" ;; esac
 grep -qE "$(hostname 2>/dev/null || echo __nohost__)|${USER:-__nouser__}|[/\\]" "$L" 2>/dev/null && bad "A: ledger holds a host, user or a path separator" || ok "A: no hostname, user or path separator in the ledger"
 STEPS="evil step/with paths" row b.mdl
 [ -z "$(col "$L" 21)" ] && ok "A: a malformed steps value is dropped, not stored" || bad "A: malformed steps stored" "$(col "$L" 21)"
 STEPS="" row c.mdl
-[ -z "$(col "$L" 21)" ] && [ "$(awk -F'\t' '{print NF}' "$L" | tail -n 1)" = 21 ] && ok "A: no steps -> empty step_s, still 21 columns" || bad "A: empty steps"
+[ -z "$(col "$L" 21)" ] && [ "$(awk -F'\t' '{print NF}' "$L" | tail -n 1)" = 24 ] && ok "A: no steps -> empty step_s, still 24 columns" || bad "A: empty steps"
 printf '{"overallScore":50,"categories":[],"summary":{"total":0}}' > "$WORK/report.json"
 printf '#!/usr/bin/env bash\ncat "%s"\n' "$WORK/report.json" > "$WORK/p/mxcli"; chmod +x "$WORK/p/mxcli"; : > "$WORK/p/X.mpr"
 MXTK_STEP_KV="gate=9" bash "$WORK/p/bin/metrics-ledger.sh" record --module M >/dev/null 2>&1
@@ -78,12 +78,21 @@ M="$WORK/m/.claude/loop/metrics-ledger.tsv"; cp "$FIX/ledger-old-19col.captured.
 old_n=$(grep -c '' "$M")
 [ "$(head -n 1 "$M" | awk -F'\t' '{print NF}')" = 19 ] && ok "B: the captured old ledger is 19 columns" || bad "B: old ledger shape"
 ( cd "$WORK/m" && MXTK_STEP_KV="exec=4;gate=9" bash bin/metrics-ledger.sh exec --script n.mdl --gate pass --result applied --elapsed 13 >/dev/null 2>&1 )
-[ "$(head -n 1 "$M" | awk -F'\t' '{print NF" "$NF}')" = "21 step_s" ] && ok "B: first new-format row upgrades the header to 21 names" || bad "B: header not upgraded" "$(head -n 1 "$M")"
+[ "$(head -n 1 "$M" | awk -F'\t' '{print NF" "$20" "$21" "$NF}')" = "24 platform step_s mx_warnings" ] && ok "B: first new-format row upgrades the 19-column header to 24 names (platform, step_s still at 20, 21)" || bad "B: header not upgraded" "$(head -n 1 "$M")"
 [ "$(grep -c '' "$M")" = $((old_n + 1)) ] && ok "B: exactly one row added" || bad "B: row count" "$(grep -c '' "$M")"
 if [ "$(sed -n "2,${old_n}p" "$M" | cksum)" = "$(sed -n "2,${old_n}p" "$FIX/ledger-old-19col.captured.tsv" | cksum)" ]; then ok "B: the $((old_n - 1)) old rows are byte for byte unchanged"; else bad "B: old rows changed"; fi
-[ "$(awk -F'\t' 'NR==2{print NF}' "$M")" = 19 ] && [ "$(tail -n 1 "$M" | awk -F'\t' '{print NF}')" = 21 ] && ok "B: old rows stay 19 fields, the new row is 21 (mixed widths, documented)" || bad "B: widths"
+[ "$(awk -F'\t' 'NR==2{print NF}' "$M")" = 19 ] && [ "$(tail -n 1 "$M" | awk -F'\t' '{print NF}')" = 24 ] && ok "B: old rows stay 19 fields, the new row is 24 (mixed widths, documented)" || bad "B: widths"
 ( cd "$WORK/m" && MXTK_STEP_KV="exec=1" bash bin/metrics-ledger.sh exec --script n2.mdl --gate pass --result applied --elapsed 2 >/dev/null 2>&1 )
-[ "$(head -n 1 "$M" | awk -F'\t' '{print NF}')" = 21 ] && [ "$(grep -c '^ts	' "$M")" = 1 ] && ok "B: a second append leaves the header alone" || bad "B: header touched twice"
+[ "$(head -n 1 "$M" | awk -F'\t' '{print NF}')" = 24 ] && [ "$(grep -c '^ts	' "$M")" = 1 ] && ok "B: a second append leaves the header alone" || bad "B: header touched twice"
+# B3 (#907): the captured 21-column ledger gets the 24-name header on its next row; old rows byte for byte
+mkdir -p "$WORK/m21/bin" "$WORK/m21/.claude/loop"; cp "$WORK/p/bin/"* "$WORK/m21/bin/"
+M21="$WORK/m21/.claude/loop/metrics-ledger.tsv"; cp "$FIX/ledger-new-21col.captured.tsv" "$M21"; n21=$(grep -c '' "$M21")
+[ "$(head -n 1 "$M21" | awk -F'\t' '{print NF}')" = 21 ] && ok "B3: the captured ledger is 21 columns" || bad "B3: captured shape"
+( cd "$WORK/m21" && MXTK_STEP_KV="exec=4" bash bin/metrics-ledger.sh exec --script n.mdl --gate pass --result applied --elapsed 3 >/dev/null 2>&1 )
+[ "$(head -n 1 "$M21" | awk -F'\t' '{print NF" "$20" "$21" "$22" "$23" "$24}')" = "24 platform step_s builds mx_errors mx_warnings" ] && ok "B3: first row after the upgrade names 24 columns" || bad "B3: 21-col header not upgraded" "$(head -n 1 "$M21")"
+same21=no; [ "$(sed -n "2,${n21}p" "$M21" | cksum)" = "$(sed -n "2,${n21}p" "$FIX/ledger-new-21col.captured.tsv" | cksum)" ] && same21=yes
+[ "$(grep -c '' "$M21")" = $((n21 + 1)) ] || same21=no
+[ $same21 = yes ] && [ "$(awk -F'\t' 'NR==2{print NF}' "$M21")" = 21 ] && [ "$(tail -n 1 "$M21" | awk -F'\t' '{print NF}')" = 24 ] && ok "B3: the $((n21 - 1)) old rows stay 21 fields byte for byte, the new row is 24" || bad "B3: old rows or widths"
 mkdir -p "$WORK/c/bin" "$WORK/c/.claude/loop"; cp "$WORK/p/bin/"* "$WORK/c/bin/"
 printf 'ts\tscript\tcustom\n2026-01-01T00:00:00Z\tx\ty\n' > "$WORK/c/.claude/loop/metrics-ledger.tsv"
 ( cd "$WORK/c" && bash bin/metrics-ledger.sh exec --script n.mdl --gate pass --result applied --elapsed 1 >/dev/null 2>&1 )
@@ -113,13 +122,13 @@ cp "$FIX/ledger-old-19col.captured.tsv" "$WORK/st/.claude/loop/metrics-ledger.ts
 rm -rf "$WORK/crlf"; mkdir -p "$WORK/crlf/bin" "$WORK/crlf/.claude/loop"; cp "$WORK/p/bin/"* "$WORK/crlf/bin/"
 CL="$WORK/crlf/.claude/loop/metrics-ledger.tsv"; sed 's/$/\r/' "$FIX/ledger-old-19col.captured.tsv" > "$CL"; cp "$CL" "$WORK/crlf.orig"
 ( cd "$WORK/crlf" && MXTK_STEP_KV="exec=1" bash bin/metrics-ledger.sh exec --script n.mdl --gate pass --result applied --elapsed 1 >/dev/null 2>&1 )
-[ "$(head -n 1 "$CL" | tr -d '\r' | awk -F'\t' '{print NF" "$NF}')" = "21 step_s" ] && [ "$(head -n 1 "$CL" | tail -c 2 | od -An -c | tr -d ' ')" = '\r\n' ] && ok "B2: a CRLF header is upgraded and stays CRLF" || bad "B2: CRLF header" "$(head -n 1 "$CL" | od -c | tail -n 3)"
+[ "$(head -n 1 "$CL" | tr -d '\r' | awk -F'\t' '{print NF" "$21" "$NF}')" = "24 step_s mx_warnings" ] && [ "$(head -n 1 "$CL" | tail -c 2 | od -An -c | tr -d ' ')" = '\r\n' ] && ok "B2: a CRLF header is upgraded and stays CRLF" || bad "B2: CRLF header" "$(head -n 1 "$CL" | od -c | tail -n 3)"
 [ "$(sed -n '2,$p' "$WORK/crlf.orig" | cksum)" = "$(sed -n "2,$(grep -c '' "$WORK/crlf.orig")p" "$CL" | cksum)" ] && ok "B2: CRLF ledger's old rows are byte for byte unchanged" || bad "B2: CRLF old rows changed"
 # file mode kept across the rewrite
 rm -rf "$WORK/md"; mkdir -p "$WORK/md/bin" "$WORK/md/.claude/loop"; cp "$WORK/p/bin/"* "$WORK/md/bin/"
 cp "$FIX/ledger-old-19col.captured.tsv" "$WORK/md/.claude/loop/metrics-ledger.tsv"; chmod 640 "$WORK/md/.claude/loop/metrics-ledger.tsv"
 ( cd "$WORK/md" && bash bin/metrics-ledger.sh exec --script n.mdl --gate pass --result applied --elapsed 1 >/dev/null 2>&1 )
-[ "$(head -n 1 "$WORK/md/.claude/loop/metrics-ledger.tsv" | awk -F'\t' '{print NF}')" = 21 ] && [ "$($PY -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$WORK/md/.claude/loop/metrics-ledger.tsv")" = 0o640 ] && ok "B2: the rewrite keeps the file mode (640)" || bad "B2: file mode"
+[ "$(head -n 1 "$WORK/md/.claude/loop/metrics-ledger.tsv" | awk -F'\t' '{print NF}')" = 24 ] && [ "$($PY -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$WORK/md/.claude/loop/metrics-ledger.tsv")" = 0o640 ] && ok "B2: the rewrite keeps the file mode (640)" || bad "B2: file mode"
 # cygwin label, through the function itself (OSTYPE cannot be set from outside)
 eval "$(sed -n '/^ledger_platform() {/,/^}/p' "$SUBDIR/metrics-ledger.sh")"
 [ "$(OSTYPE=cygwin MXTK_PLATFORM=windows ledger_platform)" = cygwin ] && [ "$(OSTYPE=msys MXTK_PLATFORM=windows ledger_platform)" = windows-gitbash ] && ok "B2: cygwin has its own label, msys stays windows-gitbash" || bad "B2: cygwin label"

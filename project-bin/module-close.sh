@@ -8,6 +8,8 @@
 #   2. model score (bin/metrics-ledger.sh record --module <M> → mxcli report), once, and one
 #      .claude/loop/metrics-ledger.tsv row (result module-close) carrying it. Since 2026-11-05
 #      this is where the score is taken; exec.sh scores per exec only under `Score: every exec`.
+#   2b. bin/mxcli-reports.sh module <M>: architecture, security, tests, traceability JSON in docs/reports/<M>/<date>/
+#      (quality is the score step 2 took); one summary line, report only (skills/mxcli-reports.md)
 #   3. mxcli docker check (= mx check) and bin/theme-check.sh (the SCSS compile mx check lacks; a
 #      theme that does not compile exits 1), plus a full mxbuild (bin/verify-model.sh) under `Gate mode: check`
 #      when the model has not had one since its last change
@@ -48,6 +50,15 @@ nmine=$(printf '%s' "$mine" | grep -c '⚠' || true)
 score=$(bash bin/metrics-ledger.sh record --module "$mod" 2>&1 | tail -1)
 # A metrics-ledger.sh older than `record` (locally patched, not synced): take the score unrecorded.
 case "$score" in *"unknown mode"*) score=$(bash bin/metrics-ledger.sh score 2>&1 | tail -1) ;; esac
+# mxcli's own report pages (architecture, security, tests, traceability) into docs/reports/<Module>/<date>/,
+# one summary line here. Report only: never changes this script's exit. Reuses the score just taken (no second
+# `mxcli report`); an mxcli without `report <kind>` is a NOTE (skills/mxcli-reports.md). Seconds: `rt`.
+rep_line=""; rt=0
+if [ -f bin/mxcli-reports.sh ]; then
+  _q=""; case "$score" in score=*) _q="--quality-from .claude/loop/report-last.json" ;; esac
+  _rt0=$(date +%s)
+  rep_line=$(bash bin/mxcli-reports.sh module "$mod" $_q 2>&1 | head -8); rt=$(( $(date +%s) - _rt0 ))
+fi
 # mxcli v0.29.0 changed what this checks (ako/mxcli#568, #646): `docker check` now checks the
 # project as stored, so a stale widget definition (CE0463) that passed here on v0.28 is reported
 # now. That is a real finding about the model, not a toolkit regression: `mxcli fix widgets`.
@@ -113,6 +124,8 @@ pt=${pt:-85}; pr=${pr:-3}; pmode=$(mxtk_pipeline_mode "$PROJECT_ROOT" 2>/dev/nul
   echo; [ -n "$mine" ] && printf '%s\n' "$mine" | sed 's/^ */- /' || echo "none"
   echo; echo "Whole model: $(printf '%s\n' "$lint" | grep -c '⚠') ⚠, $(printf '%s\n' "$lint" | grep -c 'ℹ') ℹ."
   echo; echo "## 2. Score"; echo; echo "$score"
+  echo; echo "## 2b. mxcli reports (${rt} s, report only; skills/mxcli-reports.md)"; echo
+  [ -n "$rep_line" ] && printf '%s\n' "$rep_line" || echo "not run (no bin/mxcli-reports.sh: run bin/sync-project.sh)"
   echo; echo "## 3. mx check"; echo; echo '```'; echo "$chk"; echo '```'
   echo; echo "## 4. verify-module --quick (exit $vm_rc)"; echo
   [ -n "$marked" ] && { echo "Ledger: ${marked#conformance }"; echo; }

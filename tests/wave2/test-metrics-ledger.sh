@@ -9,7 +9,7 @@
 # scores, float overall, JSON from byte 0.
 #
 # Covers: score mode (writes report-last.json, strips violations, exit 3 without mxcli);
-# exec mode (header once, 21 columns, result classification, lint_total only when lint ran,
+# exec mode (header once, 24 columns, result classification, lint_total only when lint ran,
 # score columns only when --scored 1); the reader's summary, --runs, --score, --since; and
 # that exec.sh is actually wired (every log_build row records, score taken in log_applied).
 # Score cadence (2026-11-05): take_score, extracted from exec.sh, does NOT score by default; the
@@ -74,7 +74,7 @@ bash "$P/bin/metrics-ledger.sh" exec --script 030-pages.mdl --gate not-run --res
 
 [ "$(grep -c '^ts	script	gate' "$L")" = 1 ] && ok "exactly one header" || bad "header count $(grep -c '^ts' "$L")"
 [ "$(wc -l < "$L" | tr -d ' ')" = 5 ] && ok "4 rows + header" || bad "line count $(wc -l < "$L")"
-[ "$(awk -F'\t' '{print NF}' "$L" | sort -u | tr '\n' ' ')" = "21 " ] && ok "every line has 21 columns" || bad "column counts: $(awk -F'\t' '{print NF}' "$L" | sort -u | tr '\n' ' ')"
+[ "$(awk -F'\t' '{print NF}' "$L" | sort -u | tr '\n' ' ')" = "24 " ] && ok "every line has 24 columns" || bad "column counts: $(awk -F'\t' '{print NF}' "$L" | sort -u | tr '\n' ' ')"
 r1=$(sed -n 2p "$L"); r2=$(sed -n 3p "$L"); r3=$(sed -n 4p "$L"); r4=$(sed -n 5p "$L")
 f() { printf '%s' "$1" | cut -f"$2"; }
 [ "$(f "$r1" 4)" = applied ]           && ok "✅ applied → applied" || bad "row1 result $(f "$r1" 4)"
@@ -113,7 +113,7 @@ r5=$(tail -1 "$L")
 [ "$(f "$r5" 2)" = "module-close: Billing" ] && [ "$(f "$r5" 4)" = module-close ] && [ "$(f "$r5" 10)" = 41.3 ] \
   && ok "record row: script 'module-close: Billing', result module-close, score 41.3" || bad "record row: $r5"
 [ -z "$(f "$r5" 5)" ] && [ -z "$(f "$r5" 8)" ] && ok "record row: elapsed and lint_total empty (not an exec)" || bad "record row elapsed/lint: $r5"
-[ "$(awk -F'\t' '{print NF}' "$L" | sort -u | tr '\n' ' ')" = "21 " ] && ok "record row keeps 21 columns" || bad "record columns"
+[ "$(awk -F'\t' '{print NF}' "$L" | sort -u | tr '\n' ' ')" = "24 " ] && ok "record row keeps 24 columns" || bad "record columns"
 mv "$P/mxcli" "$P/mxcli.off"
 out=$(bash "$P/bin/metrics-ledger.sh" record 2>&1); rc=$?
 r6=$(tail -1 "$L")
@@ -158,6 +158,31 @@ o=$(ts_run MXTK_SCORE= MXTK_NO_SCORE=)
 [ "$o" = SCORED=1 ] && ok "PROJECT.md 'Score: \`Every-Exec\`' (CRLF) restores per-exec scoring" || bad "code-span opt-in: $o"
 rm -f "$SP/PROJECT.md"; o=$(ts_run MXTK_SCORE=exec MXTK_NO_SCORE=)
 [ "$o" = SCORED=1 ] && ok "MXTK_SCORE=exec restores per-exec scoring" || bad "env exec: $o"
+
+# --- builds + mx check counts (mxcli 0.35 captured report), and the old-header migration ------------
+G35="$TOOLKIT/tests/wave2/fixtures/mxcli-reports-0.35.0/module/quality.json"
+W2="$WORK/p35"; mkdir -p "$W2/bin" "$W2/.claude/loop"; cp "$SUBJECT" "$W2/bin/metrics-ledger.sh"; : > "$W2/Example.mpr"
+printf '#!/bin/bash\n[ "$1" = report ] || exit 1\ncat "%s"\n' "$G35" > "$W2/mxcli"; chmod +x "$W2/mxcli"
+bash "$W2/bin/metrics-ledger.sh" record --module Billing >/dev/null 2>&1
+L2="$W2/.claude/loop/metrics-ledger.tsv"; h=$(head -1 "$L2"); r=$(tail -1 "$L2")
+[ "$(printf '%s' "$h" | cut -f22-24)" = "$(printf 'builds\tmx_errors\tmx_warnings')" ] && ok "header ends builds/mx_errors/mx_warnings" || bad "header: $h"
+[ "$(printf '%s' "$r" | cut -f22-24)" = "$(printf 'true\t0\t16')" ] && ok "0.35 report: builds=true, mx check 0 errors 16 warnings recorded" || bad "row: $(printf '%s' "$r" | cut -f22-24)"
+sed 's/"builds": true/"builds": false/; s/"errors": 0,\(.*\)"warnings": 16/"errors": 3,\1"warnings": 16/' "$G35" > "$WORK/q-false.json"
+printf '#!/bin/bash\n[ "$1" = report ] || exit 1\ncat "%s"\n' "$WORK/q-false.json" > "$W2/mxcli"
+bash "$W2/bin/metrics-ledger.sh" record --module Billing >/dev/null 2>&1
+[ "$(tail -1 "$L2" | cut -f22)" = false ] && ok "builds=false is recorded as false (mutation: not defaulted to true)" || bad "builds false row: $(tail -1 "$L2" | cut -f22-24)"
+# a 0.26 report has no builds/consistency: the columns stay empty, never 0/false
+printf '#!/bin/bash\n[ "$1" = report ] || exit 1\ncat "%s"\n' "$GOLD" > "$W2/mxcli"
+bash "$W2/bin/metrics-ledger.sh" record --module Billing >/dev/null 2>&1
+[ "$(tail -1 "$L2" | cut -f22-24 | tr -d '\t')" = "" ] && ok "old report: builds and mx counts stay empty" || bad "old report row: $(tail -1 "$L2" | cut -f22-24)"
+# a 19-column and a 21-column ledger are each upgraded in the header only
+for n in 19 21; do
+  W3="$WORK/old$n"; mkdir -p "$W3/bin" "$W3/.claude/loop"; cp "$SUBJECT" "$W3/bin/metrics-ledger.sh"; : > "$W3/Example.mpr"; cp "$W2/mxcli" "$W3/mxcli"
+  cut -f1-$n "$L2" | head -1 > "$W3/.claude/loop/metrics-ledger.tsv"; printf 'old\trow\n' >> "$W3/.claude/loop/metrics-ledger.tsv"
+  bash "$W3/bin/metrics-ledger.sh" record --module B >/dev/null 2>&1
+  [ "$(head -1 "$W3/.claude/loop/metrics-ledger.tsv" | awk -F'\t' '{print NF}')" = 24 ] && [ "$(sed -n 2p "$W3/.claude/loop/metrics-ledger.tsv")" = "$(printf 'old\trow')" ] \
+    && ok "$n-column ledger: header upgraded to 24, old row untouched" || bad "$n-column migration: $(head -1 "$W3/.claude/loop/metrics-ledger.tsv" | awk -F'\t' '{print NF}')"
+done
 
 # --- exec.sh wiring ---------------------------------------------------------------------------
 grep -q 'record_metrics "\$1"' "$EXEC" && ok "exec.sh log_build records a ledger row" || bad "exec.sh log_build does not call record_metrics"

@@ -69,6 +69,15 @@ if (!fs.existsSync(wfDir)) fail('no wireframe directory at ' + wfDir + ' (design
 const files = fs.readdirSync(wfDir).filter(f => /\.html$/i.test(f)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 if (!files.length) fail('no *.html wireframes in ' + wfDir + ' - nothing to assemble');
 
+// HTML comments are not markup, so they leave the wireframe before any regex reads it (#918): a
+// head comment saying "the <style> below is layout" started the <style> match INSIDE the comment,
+// its words became the first rule's selector, and the browser dropped that rule - a sign-in card
+// rendered pinned top-left in the prototype while its wireframe was centred, every instrument
+// green. Leftmost match wins, so a comment that mentions <style>/<script> is removed whole, while
+// a real <script>/<style> block is kept verbatim (a "<!--" inside JS or CSS is not an HTML comment).
+// page-fidelity.js strips comments before reading a wireframe for the same reason.
+const noComments = h => h.replace(/(<(script|style)\b[^>]*>[\s\S]*?<\/\2\s*>)|<!--[\s\S]*?-->/gi,
+  (all, block) => block || '');
 const kebab = name => name.replace(/\.html$/i, '')
   .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
   .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
@@ -80,7 +89,7 @@ const text = s => s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s
 
 const screens = [];
 for (const f of files) {
-  const html = fs.readFileSync(path.join(wfDir, f), 'utf8');
+  const html = noComments(fs.readFileSync(path.join(wfDir, f), 'utf8'));
   const bodyTag = (html.match(/<body\b[^>]*>/i) || [''])[0];
   const htmlTag = (html.match(/<html\b[^>]*>/i) || [''])[0];
   let body;
@@ -135,7 +144,8 @@ function rewriteLinks(body) {
 // screen's element in the document - the button opened screen 1's hidden modal on every other
 // screen, with no console error. Ids are unique per HTML *file*, never per assembled *document*,
 // so id="X" here becomes id="<route>--X", along with every same-screen reference: href="#X",
-// for=, aria-controls/aria-labelledby/aria-describedby=, data-bind= naming a row id, "#X" inside this screen's own <style>,
+// for=, aria-controls/aria-labelledby/aria-describedby=, data-bind= naming a row id, url(#X) in attributes
+// and style= (#915), "#X" inside this screen's own <style>,
 // and getElementById('X') / querySelector[All]('#X') string literals inside its <script>.
 // href="#/route" navigation (a different namespace: routes, not element ids) is left alone.
 const reEsc = v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -152,6 +162,12 @@ function namespaceIds(body, ids, ns) {
   // resolves it against the <tr id=>); a data-bind that names a row by label is not an id and
   // is left alone, so the checker's label match keeps working.
   body = body.replace(/\bdata-bind\s*=\s*(["'])([^"']+)\1/gi, (all, q, v) => ids.has(v) ? 'data-bind=' + q + ns(v) + q : all);
+  // url(#X) in presentation attributes and inline style= (marker-end, fill, stroke, clip-path, mask,
+  // filter): an SVG arrowhead or gradient pointed at an id that no longer existed and vanished from
+  // the prototype, exit 0 (#915). <style> blocks are skipped here: scopeCssIds rewrites every #X in
+  // them, url(#X) included, and a second pass would namespace twice. <script> is left to the pass below.
+  body = body.replace(/(<(style|script)\b[\s\S]*?<\/\2\s*>)|url\(\s*(["']?)#([^"')\s]+)\3\s*\)/gi,
+    (all, block, tag, q, v) => block ? block : ids.has(v) ? 'url(' + q + '#' + ns(v) + q + ')' : all);
   return body.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (all, attrs, code) => {
     code = code.replace(/\bgetElementById\s*\(\s*(["'])([^"']+)\1\s*\)/g,
       (m2, q, v) => ids.has(v) ? 'getElementById(' + q + ns(v) + q + ')' : m2);

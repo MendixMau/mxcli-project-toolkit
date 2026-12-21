@@ -107,6 +107,37 @@ RE_IP4 = re.compile(r"(?<![\w.])(?<!v)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25
 RE_IP6 = re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|[0-9A-Fa-f:]*::[0-9A-Fa-f:]*)(?:%\w+)?(?![\w:])")
 RE_OPAQUE = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])")
 RE_HEXTOK = re.compile(r"(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])")
+HOST_WORD = r"(?:host|server|endpoint|address|domain|url|uri)"
+# Ordinary English words that spell a host word without naming a server: secu-URI-ty (#916, #937).
+HOST_WORD_WORDS = ("insecurity", "securities", "security", "insecure", "curiosity", "curious", "during",
+                   "obscurity", "maturity", "impurity", "purity", "furious", "luxurious", "injurious")
+
+
+# Words that start prose and are never a server name: the only values the exemption below lets through.
+PROSE_STARTERS = set("the a an each every this that these those all any some no our your its their".split())
+
+
+def not_host_key(k, v):
+    """The one exemption from master's config-key match: every host word in the key sits inside one of
+    HOST_WORD_WORDS AND the value is one of PROSE_STARTERS. "security": "The admin role ..." made 'The'
+    a host everywhere (#916). Any other key or value is matched exactly as before, so 'security: secgw01',
+    'security: ldapprod' and 'security.ldap.url: ...' are still hosts."""
+    masked = k.lower()
+    for w in HOST_WORD_WORDS:
+        masked = masked.replace(w, "#" * len(w))
+    return re.search(HOST_WORD, masked) is None and v.lower() in PROSE_STARTERS
+
+
+def path_shaped(s):
+    """A slash path made only of lowercase segments (tests/wave2/test-journey-preflight.sh) is words, not an
+    opaque secret (#932). Random base64 is mixed-case and may carry + or =, so it stays refused; a segment of
+    32+ characters, or an unbroken letter/digit run of 9+ that holds a digit (abc123def456ghi7/jkl890...,
+    0123456789abcdef/...), is never exempt: words like wave2 or x2 are short."""
+    segs = s.split("/")
+    return (len(segs) > 1 and "+" not in s and "=" not in s and
+            all(len(x) < 32 and re.fullmatch(r"[a-z0-9._-]*", x) and
+                not any(re.search(r"\d", r) for r in re.findall(r"[a-z0-9]{9,}", x))
+                for x in segs))
 RE_VERCTX = re.compile(r"(?i)\b(?:mendix|studio\s*pro|mxbuild|mxcli|toolkit|runtime|version|v)\W{0,3}$")
 RE_COMMITCTX = re.compile(r"(?i)\b(?:commit|sha)\W{0,3}$")
 RE_VER = re.compile(r"\bv?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.]+)?")
@@ -395,7 +426,7 @@ class Redactor:
         out, seen = set(), 0
         p = self.project
         dirs = [p] + [os.path.join(p, d) for d in ("config", "configs", "deployment", "settings", "docker", "env", "conf")]
-        kv = re.compile(r"(?i)\b[\w.-]*(?:host|server|endpoint|address|domain|url|uri)[\w.-]*[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+)")
+        kv = re.compile(r"(?i)\b([\w.-]*(?:host|server|endpoint|address|domain|url|uri)[\w.-]*)[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+)")
         for d in dirs:
             if not os.path.isdir(d):
                 continue
@@ -409,7 +440,7 @@ class Redactor:
                     txt = norm(open(fp, errors="replace").read(200000))
                 except OSError:
                     continue
-                vals = kv.findall(txt) + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
+                vals = [v for k, v in kv.findall(txt) if not not_host_key(k, v)] + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
                 for v in vals:
                     v = re.sub(r"^(?:[a-z][a-z0-9+.-]*:)+//", "", v, flags=re.I)
                     v = re.sub(r"^[^/@]*@", "", v).split("/")[0].split(":")[0].strip("[]")
@@ -566,6 +597,8 @@ class Redactor:
                 bad.append("secret flag " + m.group(1))
         for m in RE_OPAQUE.finditer(t):
             s = m.group(0)
+            if path_shaped(s):
+                continue
             if RE_HEXTOK.fullmatch(s):
                 if not hex_ok(t, m):
                     bad.append("opaque string " + s[:12] + "...")

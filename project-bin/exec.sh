@@ -1285,8 +1285,9 @@ commit_model_first() {
     printf '%s\n' "$_cout" | sed 's/^/    /'
     result_line refused no skipped 1
     echo "✗ --commit-first: git commit was refused — nothing was executed. The model paths are left staged."
-    echo "  If the model-stamp hook refused it: ./bin/verify-model.sh (one mxbuild, stamps a clean model),"
-    echo "  then re-run with --commit-first."
+    echo "  If the model-stamp hook refused it (no verification stamp), the order is:"
+    echo "    1. ./bin/verify-model.sh              (one mxbuild; stamps a clean model)"
+    echo "    2. ./bin/exec.sh --commit-first $SCRIPT   (commits the model paths, then runs the script)"
     log_build "🚫 blocked" "--commit-first: git commit refused" commit-first
     return 1
   fi
@@ -1307,6 +1308,9 @@ if [ -n "$MPR_DIRTY" ]; then
   echo ""
   echo "  → git add $MPR $MODEL_DIR/mprcontents && git commit -m 'Commit model changes before exec'"
   echo "  → or let exec.sh make exactly that commit, model files only: ./bin/exec.sh --commit-first $SCRIPT"
+  echo "  First run on a model nobody has verified (the commit hook refuses it without a verification stamp), the order is:"
+  echo "    1. ./bin/verify-model.sh              (one mxbuild; stamps a clean model)"
+  echo "    2. ./bin/exec.sh --commit-first $SCRIPT   (commits the model paths, then runs the script)"
   echo "  Override (accepts silent-loss risk): FORCE_EXEC=1 ./bin/exec.sh $SCRIPT"
   if [ "$FORCE" != "1" ]; then
     # A refusal here is otherwise invisible in docs/BUILD-LOG.md — nothing runs

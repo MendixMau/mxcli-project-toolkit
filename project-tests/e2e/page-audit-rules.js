@@ -848,7 +848,8 @@ const HUMAN_JUDGEMENT = [
 // fixture (tests/wave2/test-error-id-capture.sh) uses the release-notes form; replace it with a
 // captured dialog + log line on the first field run. Pure: no fs at require time.
 function extractErrorId(text) {
-  const m = /\berror[\s_-]*id\b\s*[:#=]?\s*([A-Za-z0-9]{6,16})\b/i.exec(String(text || ''));
+  // At least one digit: "Error ID: unknown" / "Error ID: please contact ..." are prose, not an ID.
+  const m = /\berror[\s_-]*id\b\s*[:#=]?\s*((?=[A-Za-z]*\d)[A-Za-z0-9]{6,16})\b/i.exec(String(text || ''));
   return m ? m[1] : null;
 }
 
@@ -872,7 +873,10 @@ function runtimeLogCandidates(root, mprPath, env = process.env) {
 function findErrorLogLines(errorId, files, { max = 5, tailBytes = 4 * 1024 * 1024 } = {}) {
   if (!errorId) return [];
   const fs = require('fs');
-  const needle = String(errorId).toLowerCase();
+  // The exact ID token, not a substring: "hash 00abcdef99" is not the line of ID abcdef.
+  const esc = String(errorId).replace(/[^A-Za-z0-9]/g, '');
+  if (!esc) return [];
+  const token = new RegExp('(^|[^A-Za-z0-9])' + esc + '($|[^A-Za-z0-9])', 'i');
   const hits = [];
   for (const f of files || []) {
     let txt;
@@ -886,7 +890,7 @@ function findErrorLogLines(errorId, files, { max = 5, tailBytes = 4 * 1024 * 102
       txt = buf.toString('utf8');
     } catch (e) { continue; }
     for (const line of txt.split(/\r?\n/)) {
-      if (line.toLowerCase().includes(needle)) {
+      if (token.test(line)) {
         hits.push({ file: f, line: line.slice(0, 500) });
         if (hits.length >= max) return hits;
       }

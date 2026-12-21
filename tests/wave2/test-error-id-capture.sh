@@ -36,11 +36,13 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tests/e2e" "$WORK/.mxcli"; : > "$WORK/Fixture.mpr"
 cp "$SUT" "$WORK/tests/e2e/page-audit-rules.js"
 cp "$CFG" "$WORK/tests/e2e/project.config.js"
-# Release-notes form of a runtime log: an unrelated line, the ID's line, and a different ID.
+# Release-notes form of a runtime log ("[Error ID: …]" after the log prefix): an unrelated line,
+# a line holding the ID only as a substring (must NOT match), the ID's line, and a different ID.
 printf '%s\n' \
   '2026-12-01 10:00:00.000 INFO - Core: Mendix Runtime successfully started' \
-  'Error ID: a1b2c3d4 2026-12-01 10:00:05.123 ERROR - Connector: An error has occurred while handling the request.' \
-  'Error ID: ffff0000 2026-12-01 10:00:09.000 ERROR - Connector: some other failure' \
+  '2026-12-01 10:00:04.000 INFO - Core: request hash 00a1b2c3d499 unrelated' \
+  '2026-12-01 10:00:05.123 ERROR - Connector: [Error ID: a1b2c3d4] An error has occurred while handling the request.' \
+  '2026-12-01 10:00:09.000 ERROR - Connector: [Error ID: ffff0000] some other failure' \
   > "$WORK/.mxcli/runtime.log"
 
 IFS= read -r -d '' JS <<'JSEOF' || true
@@ -53,13 +55,15 @@ out('ID_NOTES', R.extractErrorId('An error occurred, please contact your system 
 out('ID_CASE', R.extractErrorId('Something went wrong\nerror id a1B2c3D4E5'));
 out('ID_PRE', R.extractErrorId('An error occurred, please contact your system administrator'));
 out('ID_SHORT', R.extractErrorId('Error ID: abc12'));
-out('ID_LONG', R.extractErrorId('Error ID: ' + 'a'.repeat(17)));
+out('ID_LONG', R.extractErrorId('Error ID: ' + 'a'.repeat(16) + '1'));
 out('ID_NULL', R.extractErrorId(null));
+out('ID_WORD', R.extractErrorId('Error ID: unknown'));
+out('ID_PROSE', R.extractErrorId('Error ID: please contact support'));
 // Log lookup
 const files = R.runtimeLogCandidates(process.env.WORK, path.join(process.env.WORK, 'Fixture.mpr'), {});
 out('CANDS', files.map(f => path.relative(process.env.WORK, f)));
 const log = R.findErrorLogLines('a1b2c3d4', files);
-out('LOG', log.map(h => [path.relative(process.env.WORK, h.file), h.line.slice(0, 18)]));
+out('LOG', log.map(h => [path.relative(process.env.WORK, h.file), h.line.slice(h.line.indexOf('['), h.line.indexOf(']') + 1)]));
 out('LOG_MISS', R.findErrorLogLines('deadbeef', files));
 out('LOG_NONE', R.findErrorLogLines('a1b2c3d4', [path.join(process.env.WORK, 'nope.log')]));
 // Rule: pre-11.18 dialog, unchanged
@@ -83,7 +87,8 @@ get() { printf '%s\n' "$OUT" | sed -n "s/^$1 //p"; }
   && ok "5 chars, 17 chars and null text → no ID" || bad "length bounds" "$(get ID_SHORT) $(get ID_LONG) $(get ID_NULL)"
 printf '%s' "$(get CANDS)" | grep -q '".mxcli/runtime.log"' && printf '%s' "$(get CANDS)" | grep -q 'run-local.log' \
   && ok "log candidates include .mxcli/runtime.log beside the model and app-restart's start log" || bad "candidates" "$(get CANDS)"
-[ "$(get LOG)" = '[[".mxcli/runtime.log","Error ID: a1b2c3d4"]]' ] && ok "the ID's log line, and only it, is found" || bad "log lookup" "$(get LOG)"
+[ "$(get ID_WORD)" = 'null' ] && [ "$(get ID_PROSE)" = 'null' ] && ok "'Error ID: unknown' / 'Error ID: please contact support' → no ID (a digit is required)" || bad "prose captured as ID" "$(get ID_WORD) $(get ID_PROSE)"
+[ "$(get LOG)" = '[[".mxcli/runtime.log","[Error ID: a1b2c3d4]"]]' ] && ok "the ID's log line, and only it, is found (substring line 00a1b2c3d499 skipped)" || bad "log lookup" "$(get LOG)"
 [ "$(get LOG_MISS)" = '[]' ] && [ "$(get LOG_NONE)" = '[]' ] && ok "unknown ID / unreadable log → []" || bad "log miss" "$(get LOG_MISS) $(get LOG_NONE)"
 EXPECT_PRE='{"ok":false,"findings":[{"where":"M.P","line":null,"what":"runtime error dialog on screen: An error occurred, please contact your system administrator"}],"detail":"900 chars of text, 12 mx widgets"}'
 [ "$(get RULE_PRE)" = "$EXPECT_PRE" ] && ok "pre-11.18 dialog: rule output unchanged (no errorId/errorLog keys)" || bad "pre-11.18 rule output changed" "$(get RULE_PRE)"

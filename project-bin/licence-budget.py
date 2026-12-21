@@ -22,7 +22,7 @@ Usage:
   --window         minutes from start you can count on (docs: random 2-4 h, so 120)
 
 Exit: 0 go, 1 no-go (prints the largest batch that fits / what to do), 2 cannot measure
-(app not running, admin API unreachable): never treat 2 as a pass.
+(app not running, admin API unreachable or its reply lacks the seat fields): never treat 2 as a pass.
 """
 import argparse, base64, datetime as dt, json, os, re, sys, urllib.request
 
@@ -48,6 +48,10 @@ def main():
         local = json.load(open(os.path.join(mx, "run-local.json")))
     except OSError as e:
         fail_measure(f"no run-local.json in {mx} ({e.strerror}): app not started, or mid-restart")
+    except ValueError as e:
+        fail_measure(f"run-local.json in {mx} is not valid JSON ({e})")
+    if not isinstance(local, dict) or not local.get("adminPass") or not local.get("adminPort"):
+        fail_measure(f"run-local.json in {mx} lacks adminPort/adminPass: cannot ask the admin API")
 
     # Trial or licensed: read the licence block of the most recent start.
     trial = started = None
@@ -75,8 +79,17 @@ def main():
     try:
         s = json.load(urllib.request.urlopen(req, timeout=5))["feedback"]["sessions"]
     except Exception as e:
-        fail_measure(f"admin API on port {local['adminPort']} did not answer ({e})")
-    live = s.get("named_user_sessions", 0) + s.get("anonymous_sessions", 0)
+        fail_measure(f"admin API on port {local['adminPort']} did not answer ({e!r})")
+    live = 0
+    for k in ("named_user_sessions", "anonymous_sessions"):
+        # A real runtime answers the string "NaN" for a counter while nobody has ever logged in
+        # (captured, runtime 11.8.0); that is zero seats. A missing key or anything else is not.
+        v = s.get(k) if isinstance(s, dict) else None
+        if v == "NaN":
+            v = 0
+        if isinstance(v, bool) or not isinstance(v, int):
+            fail_measure(f"admin API reply has no usable sessions.{k} (got {v!r}): cannot count seats")
+        live += v
 
     up = (dt.datetime.now() - started).total_seconds() / 60  # log times are local
     left = a.window - up

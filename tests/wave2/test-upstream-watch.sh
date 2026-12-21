@@ -8,8 +8,7 @@
 #
 # GOLDEN INPUT (see fixtures/upstream-watch/CAPTURES.txt): the four issue JSONs and the
 # nightly-only release list are VERBATIM captures from upstream (PR #1001 capture job, 2026-12-21).
-# releases-stable.json is NOT a capture (the capture held no stable release): real release-note text,
-# hand-shaped wrapper keys. PENDING: re-capture with `releases?per_page=30`.
+# releases-stable.json is a verbatim subset (whole objects) of the per_page=30 capture of the same job.
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,7 +62,7 @@ BODY1="$T/body1"; cp "$GH_LOG.body" "$BODY1" 2>/dev/null
 if [ "$RC" = 0 ] && wrote && grep -q "/issues -f title\|/issues " "$GH_LOG"; then ok "created"; else bad "created (rc=$RC) $(cat "$GH_LOG")"; fi
 B="$(cat "$BODY1" 2>/dev/null)"
 if has "$B" "release=v0.38.0 actionable=$ACT"; then ok "marker: latest STABLE release (not a nightly) and all actionable rows"; else bad "marker: $(tail -1 "$BODY1")"; fi
-if has "$B" "release v0.32.0 notes mention \`--reuse-build\`" && has "$B" "release v0.37.0 notes mention \`mx check\`"; then ok "probe evidence names the oldest stable release mentioning it"; else bad "probe evidence"; fi
+if has "$B" "release v0.32.0 notes mention \`--reuse-build\`" && has "$B" "release v0.31.0 notes mention \`mx check\`"; then ok "probe evidence names the oldest stable release mentioning it"; else bad "probe evidence"; fi
 if has "$B" "closed 2026-12-17" && has "$B" "PR closed 2026-10-20"; then ok "captured closed issue and PR listed with their dates"; else bad "closed rows"; fi
 if ! has "$B" "9002**" && ! has "$B" "no-such-flag-xyz**"; then ok "open row and unshipped probe not listed"; else bad "listed a row that is not actionable"; fi
 if ! has "$B" "nightly-2026"; then ok "no nightly listed as a release"; else bad "nightly leaked into the body"; fi

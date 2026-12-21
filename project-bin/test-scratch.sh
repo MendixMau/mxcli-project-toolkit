@@ -48,6 +48,8 @@
 #     so a failed build can never run the tests against an earlier one. One run at a time per copy: a second run waits
 #     (MXTK_TEST_LOCK_WAIT, 300 s) and then uses a private cold copy. The gate (build complete, before
 #     a deploy) runs --cold. --no-cache (or MXTK_TEST_CACHE=0) is the old behaviour: a throwaway copy, deleted after.
+#   BUILD REUSE. On the warm copy with --local, an mxcli whose `test --help` lists --reuse-build gets it: an
+#     unchanged build is not re-injected or rebuilt. MXTK_TEST_REUSE_BUILD=0 turns it off; never on --cold.
 # Bash 3.2 / Git Bash / macOS / Linux; no flock (absent on macOS and Git Bash).
 set -uo pipefail
 . "$(dirname "$0")/_common.sh"
@@ -397,6 +399,25 @@ else
   echo "→ test-scratch: ${#FILES[@]} test files → ${#CALLS[@]} boot(s)$( [ "$ONE_BOOT" != 1 ] && echo ' (--per-file)')"
 fi
 
+# Build reuse (mxcli >= 0.33.1 `test --local --reuse-build`): a warm-copy run whose project files, tests and
+# mxcli are what the previous run built skips the injection and mxbuild; mxcli decides by content hash and
+# builds as usual on any difference. Never on --cold, --no-cache or a private fallback copy (CACHE=0 or WARM=0
+# means there is no previous build to reuse) and only with --local. Off with MXTK_TEST_REUSE_BUILD=0. Feature-detected from
+# `mxcli test --help` once per mxcli version, cached in the scratch dir, so an older mxcli runs as before.
+REUSE=(); _loc=0
+for _a in ${REST[@]+"${REST[@]}"}; do [ "$_a" = --local ] && _loc=1; done   # the flag exists only with --local
+if [ "$CACHE" = 1 ] && [ "$WARM" = 1 ] && [ "$_loc" = 1 ] && [ "${MXTK_TEST_REUSE_BUILD:-1}" != 0 ]; then
+  _rk="${MXTK_SCRATCH_DIR:-${TMPDIR:-/tmp}}/.mxtk-reuse-build.$(printf '%s' "$MXCLI:$MXCLI_VER" | cksum | cut -d' ' -f1)"
+  _rv="$(cat "$_rk" 2>/dev/null || true)"
+  if [ -z "$_rv" ]; then
+    _hh="$("$MXCLI" test --help 2>&1 || true)"
+    case "$_hh" in *"--reuse-build"*) _rv=yes ;; *) _rv=no ;; esac
+    printf '%s\n' "$_rv" > "$_rk" 2>/dev/null || true
+  fi
+  [ "$_rv" = yes ] && REUSE=(--reuse-build)
+fi
+[ "${#REUSE[@]}" -gt 0 ] && echo "→ test-scratch: --reuse-build (an unchanged build is not rebuilt; MXTK_TEST_REUSE_BUILD=0 turns it off)"
+
 # 4. Run. An in-progress marker in the copy says a run started and did not end: the next run builds cold.
 [ "$CACHE" = 1 ] && date +%s > "$SCRATCH/.mxcli/test-scratch.running"
 RC=0; _n=0
@@ -407,7 +428,7 @@ for _call in "${CALLS[@]}"; do
   rm -f "$SCRATCH/deployment/model.mda"
   while IFS= read -r _f; do [ -n "$_f" ] && _args+=("$_f"); done <<<"$_call"
   echo "→ $(basename "$MXCLI") test ${_args[@]+"${_args[@]}"} ${REST[@]+"${REST[@]}"} -p $SCRATCH/$MPR_NAME   (ports $PORTS locked$( [ "${#CALLS[@]}" -gt 1 ] && echo "; boot $_n of ${#CALLS[@]}" ))"
-  ( cd "$SCRATCH" && "$MXCLI" test ${_args[@]+"${_args[@]}"} ${REST[@]+"${REST[@]}"} -p "$SCRATCH/$MPR_NAME" )
+  ( cd "$SCRATCH" && "$MXCLI" test ${_args[@]+"${_args[@]}"} ${REST[@]+"${REST[@]}"} ${REUSE[@]+"${REUSE[@]}"} -p "$SCRATCH/$MPR_NAME" )
   _rc=$?
   [ "$_rc" -gt "$RC" ] && RC=$_rc
 done

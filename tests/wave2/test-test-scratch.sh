@@ -49,6 +49,9 @@ cp "$TOOLKIT/project-bin/_common.sh" "$P/bin/"; cp "$SUBJECT" "$P/bin/test-scrat
 cat > "$P/mxcli" <<'STUB'
 #!/usr/bin/env bash
 [ "${1:-}" = "--version" ] && { echo "mxcli version ${STUB_VER:-stub-1}"; exit 0; }
+if [ "${1:-}" = test ] && [ "${2:-}" = "--help" ]; then   # the real `mxcli test --help` (v0.33.1 capture); STUB_REUSE=0 = a build without the flag
+  echo x >> "${REC}.help"; if [ "${STUB_REUSE:-1}" = 0 ]; then grep -v -- '--reuse-build' "$GOLDEN_HELP"; else cat "$GOLDEN_HELP"; fi; exit 0
+fi
 echo "$*" >> "${REC}.calls"
 { echo "cwd=$(pwd -P)"; echo "args=$*"; ls -A; ls "${TMPDIR:-/tmp}" | grep -c mxtk-test-ports; } > "$REC"
 ls -A .mxcli > "$REC.mx" 2>/dev/null
@@ -62,6 +65,7 @@ fi
 exit "${STUB_RC:-0}"
 STUB
 chmod +x "$P/mxcli" "$P/bin/test-scratch.sh"
+export GOLDEN_HELP="$TOOLKIT/tests/wave2/fixtures/mxcli-test-help-0.33.1.txt"
 export MXTK_MXCLI_HOME="$WORK/mxhome"   # never read the real ~/.mxcli (#692 runtime check)
 export TMPDIR="$WORK/tmp" MXTK_TEST_PORTS="$(( 30000 + RANDOM % 20000 )) $(( 30000 + RANDOM % 20000 ))"
 run() { ( cd "$P" && REC="$WORK/rec.$1" ./bin/test-scratch.sh "${@:2}" ) 2>&1; }
@@ -466,6 +470,32 @@ OUT="$(STUB_RC=4 MXTK_MODEL_VERSION=11.13.0 run r2 --no-cache -- tests/a.test.md
 has "incomplete runtime named" "$OUT" "incomplete Mendix runtime: $RT/runtime"
 has "what is missing named" "$OUT" "missing: bundles/org.osgi*.jar"
 [ "$RC" -eq 4 ] && [ -f "$WORK/rec.r2" ] && ok "the run still happened and mxcli's exit code passed through" || bad "run blocked or exit changed ($RC)"
+
+echo "-- --reuse-build: warm path only, feature-detected from the real --help, opt-out, one-line note, probe cached"
+rm -rf "$WORK/tmp"/Fixture-test*; rm -f "$WORK"/tmp/.mxtk-reuse-build.*
+OUT="$(run u1 -- tests/a.test.mdl --local)"
+case "$(cat "$WORK/rec.u1.calls")" in *--reuse-build*) bad "first (cold) run passed --reuse-build" ;; *) ok "cold run: no --reuse-build" ;; esac
+case "$OUT" in *"--reuse-build ("*) bad "cold run printed the reuse note" ;; *) ok "cold run: no note" ;; esac
+OUT="$(run u2 -- tests/a.test.mdl --local)"
+case "$(cat "$WORK/rec.u2.calls")" in *"test tests/a.test.mdl --local --reuse-build -p "*) ok "warm run: --reuse-build passed" ;; *) bad "warm run args: $(cat "$WORK/rec.u2.calls")" ;; esac
+has "warm run: one-line note" "$OUT" "test-scratch: --reuse-build"
+OUT="$(run u3 -- tests/a.test.mdl --local)"
+[ "$(cat "$WORK/rec.u2.help" "$WORK/rec.u3.help" 2>/dev/null | wc -l | tr -d ' ')" -le 1 ] && ok "--help probed once, cached for the next run" || bad "probe not cached"
+OUT="$(MXTK_TEST_REUSE_BUILD=0 run u4 -- tests/a.test.mdl --local)"
+case "$(cat "$WORK/rec.u4.calls")" in *--reuse-build*) bad "opt-out ignored" ;; *) ok "MXTK_TEST_REUSE_BUILD=0: no flag" ;; esac
+case "$OUT" in *"--reuse-build ("*) bad "opt-out still printed the note" ;; *) ok "opt-out: no note" ;; esac
+OUT="$(run u5 --cold -- tests/a.test.mdl --local)"
+case "$(cat "$WORK/rec.u5.calls")" in *--reuse-build*) bad "--cold passed the flag" ;; *) ok "--cold: no flag" ;; esac
+OUT="$(run u6 --no-cache -- tests/a.test.mdl --local)"
+case "$(cat "$WORK/rec.u6.calls")" in *--reuse-build*) bad "--no-cache passed the flag" ;; *) ok "--no-cache: no flag" ;; esac
+run x1 -- tests/a.test.mdl >/dev/null; run x2 -- tests/a.test.mdl >/dev/null
+case "$(cat "$WORK/rec.x2.calls")" in *--reuse-build*) bad "flag passed without --local" ;; *) ok "no --local: no flag (it is a --local flag)" ;; esac
+rm -f "$WORK"/tmp/.mxtk-reuse-build.*; rm -rf "$WORK/tmp"/Fixture-test*
+run v1 -- tests/a.test.mdl --local >/dev/null
+rm -f "$WORK"/tmp/.mxtk-reuse-build.*   # a new mxcli version would do this by itself
+OUT="$(STUB_REUSE=0 run v2 -- tests/a.test.mdl --local)"; RC=$?
+case "$(cat "$WORK/rec.v2.calls")" in *--reuse-build*) bad "flag passed to an mxcli without it" ;; *) ok "mxcli without the flag: command line unchanged" ;; esac
+[ "$RC" -eq 0 ] && ok "and the run still passes" || bad "exit $RC"
 
 echo ""
 echo "PASS=$PASS FAIL=$FAIL"

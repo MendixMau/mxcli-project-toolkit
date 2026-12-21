@@ -29,7 +29,7 @@ call microflow EffectProbe.EFP_Rest();
 /**
  * @test A4 file flow (rollback)
  * @cleanup rollback
- * @expect $D/Name = 'e4-mta.txt'
+ * @expect $D/Name = 'e4-probe.txt'
  */
 call microflow EffectProbe.EFP_File();
 retrieve $D from EffectProbe.ProbeDoc limit 1;

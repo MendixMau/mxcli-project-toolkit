@@ -210,13 +210,32 @@ def close_state(m):
             if all(set(c) <= set("-: ") for c in cells): continue
             if cells and cells[0]: return "done"
     return f"open ({'lint=' + s.group(1) if s else 'no summary line'}, LOOK table empty)"
+# A recorded look waiver discharges a module's close. `bin/gate-check.sh --waive look/<Module>
+# --reason "..."` writes `Waived obligation look/<Module>: <reason>` (bare `look` = every module);
+# an unattended run with no browser has no honest LOOK, and the waiver is the honest record of
+# that (#995). Parsed as bin/lib/obligation-check.sh _ob_waiver does: HTML comments dropped, leading
+# bullet/quote/emphasis characters stripped, case-insensitive, a reason is required. It shows as
+# WAIVED with its reason on the dashboard; a self-written look stamp is never read here.
+def look_waived(m):
+    try:
+        txt = open(os.path.join(root, "PROJECT.md"), encoding="utf-8").read()
+    except OSError:
+        return False
+    txt = re.sub(r"<!--.*?-->", "", txt, flags=re.S)
+    want = {"waived obligation look/" + m.lower(), "waived obligation look"}
+    for line in txt.splitlines():
+        line = re.sub(r"^[ \t>*_-]+", "", line).replace("*", "")
+        k, sep, v = line.partition(":")
+        if sep and v.strip() and k.strip().lower() in want: return True
+    return False
 start = min(mine)
 owed = [(m, close_state(m)) for m, last in sorted(last_row.items(), key=lambda kv: kv[1]) if last < start]
-owed = [(m, st) for m, st in owed if st != "done"]
+owed = [(m, st) for m, st in owed if st != "done" and not look_waived(m)]
 if owed:
     problems.append(f"module close owed for {', '.join(m + ' (' + st + ')' for m, st in owed)} (all its rows are before row {start}). "
                     f"Run bin/module-close.sh {owed[0][0]}, fix its findings and re-run, or record the pages you looked at "
-                    f"in the report's Page | Role table")
+                    f"in the report's Page | Role table. No browser to look with? Record that honestly: "
+                    f"bin/gate-check.sh . --waive look/{owed[0][0]} --reason \"...\" (shows as WAIVED on the dashboard)")
 if problems:
     print("row-groups: " + "\n  ".join(problems)); sys.exit(1)
 print(f"row-groups: rows {sorted(mine)} OK"); sys.exit(0)

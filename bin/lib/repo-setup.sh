@@ -1,6 +1,7 @@
 # repo-setup.sh — init-project.sh's opt-in "where does this project's git live?" step. Source, do not execute.
 #
 #   mxtk_repo_setup <project-dir> <mode> <dry-run 0|1> <toolkit-bin-dir>
+#   (5th arg: 1 = --repos-unscanned-ok)
 #     <mode>  ask | teamserver | github | both | none | "" (unset: ask when interactive, else none)
 #
 # WHY. A new project's first push was left to the user, and the two real homes for a Mendix app's
@@ -110,31 +111,41 @@ _rs_guided_teamserver() {  # $1 = repo dir, $2 = interactive 0|1, $3 = dry-run
   else _rs_say "  Could not add remote origin (already exists?). Run: git remote -v"; fi
 }
 
-_rs_leakcheck() {  # $1 = repo dir. 0 = ok to create a GitHub repo for it
-  _guard="$4/check-no-client-data.sh"
-  [ -x "$_guard" ] || [ -f "$_guard" ] || { _rs_say "  Note: leak guard not found; contents not scanned."; return 0; }
-  _rs_is_repo "$1" || return 0
+# Fail closed: the scan runs on a real repo (git init first), and a missing guard script or
+# denylist REFUSES the GitHub step unless the user says so (interactive "create anyway" y/N, or
+# --repos-unscanned-ok when there is nobody to ask). 0 = ok to create.
+_rs_leakcheck() {  # $1 repo dir, $2 denyfile, $3 bin dir, $4 interactive, $5 unscanned-ok
+  _guard="$3/check-no-client-data.sh"
   _deny=""
   [ -f "${2:-}" ] && _deny="$(grep -vE '^[[:space:]]*(#|$)' "$2" | paste -sd '|' -)"
-  if [ -z "$_deny" ]; then
-    _rs_say "  Warning: no leak-guard denylist on this machine ($2) — the contents were NOT scanned for client names."
-    return 0
+  if [ -f "$_guard" ] && [ -n "$_deny" ]; then
+    if ( cd "$1" && LEAKGUARD_DENY="$_deny" bash "$_guard" >/dev/null 2>&1 ); then return 0; fi
+    _rs_say "  REFUSED: bin/check-no-client-data.sh flags files in $1. Fix them before putting this on GitHub."
+    return 1
   fi
-  if ( cd "$1" && LEAKGUARD_DENY="$_deny" bash "$_guard" >/dev/null 2>&1 ); then return 0; fi
-  _rs_say "  REFUSED: bin/check-no-client-data.sh flags files in $1. Fix them before putting this on GitHub."
+  _why="no leak-guard denylist on this machine ($2)"; [ -f "$_guard" ] || _why="leak guard script not found ($_guard)"
+  _rs_say "  Warning: $_why — the contents cannot be scanned for client names."
+  if [ "$5" = 1 ]; then _rs_say "  --repos-unscanned-ok given: creating, NOT scanned."; return 0; fi
+  if [ "$4" = 1 ] && _rs_yn "  Create it anyway, NOT scanned?"; then return 0; fi
+  _rs_say "  REFUSED: not creating an unscanned GitHub repo. Create the denylist (see bin/check-no-client-data.sh) or pass --repos-unscanned-ok."
   return 1
 }
 
-_rs_create_github() {  # $1 repo dir, $2 remote name, $3 interactive, $4 dry, $5 explicit-flag, $6 bin dir, $7 denyfile
-  _rname="$(basename "$(cd "$_P" && pwd)" | sed 's/[^A-Za-z0-9._-]/-/g; s/^-*//; s/-*$//')"
+_rs_remember() {  # $1 = project dir, $2 = what was chosen. Interactive, real runs only.
+  mkdir -p "$1/.claude" 2>/dev/null || return 0
+  printf 'Repos: %s (declined %s)\n' "$2" "$(date +%Y-%m-%d)" > "$1/.claude/.repos-choice" 2>/dev/null || true
+}
+
+_rs_create_github() {  # $1 repo dir, $2 remote name, $3 interactive, $4 dry, $5 explicit-flag, $6 bin dir, $7 denyfile, $8 project dir, $9 unscanned-ok
+  _rname="$(basename "$(cd "$8" && pwd)" | sed 's/[^A-Za-z0-9._-]/-/g; s/^-*//; s/-*$//')"
   [ -n "$_rname" ] || _rname="mendix-app"
   _rs_say "  Will create: a PRIVATE GitHub repository '$_rname' under the logged-in gh account,"
   _rs_say "    git remote '$2' -> it (nothing is pushed). Command: gh repo create $_rname --private --source=<dir> --remote=$2"
   if [ "$4" = 1 ]; then _rs_say "  --dry-run: nothing created."; return 0; fi
-  if [ "$3" = 1 ] && [ "$5" = 0 ]; then _rs_yn "  Create it?" || { _rs_say "  Skipped."; return 0; }
+  if [ "$3" = 1 ] && [ "$5" = 0 ]; then _rs_yn "  Create it?" || { _rs_say "  Skipped."; _rs_remember "$8" "no GitHub"; return 0; }
   elif [ "$5" = 0 ]; then _rs_say "  Not interactive and no --repos flag: not creating."; return 0; fi
-  _rs_leakcheck "$1" "$7" "" "$6" || return 0
   if ! _rs_is_repo "$1"; then git -C "$1" init -q && _rs_say "  git init: $1"; fi
+  _rs_leakcheck "$1" "$7" "$6" "$3" "$9" || return 0
   if gh repo create "$_rname" --private --source="$1" --remote="$2" >/dev/null 2>&1; then
     _rs_say "  Created private GitHub repo '$_rname', remote '$2' added."
   else
@@ -152,7 +163,7 @@ _rs_local_git() {  # $1 repo dir, $2 interactive, $3 dry, $4 explicit
   _rs_is_repo "$1" && return 0
   _rs_say "  Will create: a local git repository in $1 (git init). No remote."
   if [ "$3" = 1 ]; then _rs_say "  --dry-run: nothing created."; return 0; fi
-  if [ "$2" = 1 ] && [ "$4" = 0 ]; then _rs_yn "  git init?" || { _rs_say "  Skipped."; return 0; }
+  if [ "$2" = 1 ] && [ "$4" = 0 ]; then _rs_yn "  git init?" || { _rs_say "  Skipped."; _rs_remember "${_P}" "local"; return 0; }
   elif [ "$4" = 0 ]; then return 0; fi
   git -C "$1" init -q && _rs_say "  git init: $1"
 }
@@ -165,7 +176,7 @@ _rs_later_hints() {
 }
 
 mxtk_repo_setup() {
-  _P="$1"; _MODE="${2:-}"; _DRY="${3:-0}"; _BIN="${4:-.}"
+  _P="$1"; _MODE="${2:-}"; _DRY="${3:-0}"; _BIN="${4:-.}"; _UNS="${5:-0}"; _MODE_GIVEN="$_MODE"
   _DENY="${MXTK_LEAKGUARD_DENYFILE:-$_BIN/../.leakguard-deny}"
   _EXPLICIT=0; [ -n "$_MODE" ] && [ "$_MODE" != ask ] && _EXPLICIT=1
   _INTER=0
@@ -184,7 +195,12 @@ mxtk_repo_setup() {
   _R="$(_rs_repo_dir "$_P")"
   _rs_scan_remotes "$_R"
   _TOK=0; _rs_have_token && _TOK=1
-  _GH=0;  _rs_gh_ready && _GH=1
+  _GH=-1   # gh auth status is run lazily (_gh), only when a GitHub option is reachable
+  _gh() { [ "$_GH" -ge 0 ] || { _GH=0; _rs_gh_ready && _GH=1; }; }
+  # An earlier "no thanks" is remembered; only an explicit flag brings the offer back.
+  if [ -f "$_P/.claude/.repos-choice" ] && { [ -z "$_MODE_GIVEN" ] || [ "$_MODE_GIVEN" = none ]; } && [ "$_MODE" != none ]; then
+    _rs_say "  $(head -1 "$_P/.claude/.repos-choice") — not offered again. Re-run with --repos=ask to revisit."; return 0
+  fi
 
   # Idempotence: a repo that already has a remote is described, and only a missing GitHub copy is offered.
   if [ -n "$RS_TS_NAME" ]; then
@@ -193,12 +209,13 @@ mxtk_repo_setup() {
     if [ -n "$RS_GH_NAME" ]; then _rs_say "  GitHub remote '$RS_GH_NAME' already present — nothing to offer."; return 0; fi
     [ "$_MODE" = none ] && { _rs_say "  Skipped (--repos=none)."; return 0; }
     [ "$_MODE" = teamserver ] && return 0
+    _gh
     if [ "$_GH" = 0 ]; then _rs_say "  A GitHub copy needs gh installed and 'gh auth login' done — not offered."; return 0; fi
     if [ "$_MODE" = ask ]; then
-      [ "$_DRY" = 1 ] || _rs_yn "  Also add a private GitHub copy as remote 'github' (one-way mirror)?" || return 0
+      [ "$_DRY" = 1 ] || _rs_yn "  Also add a private GitHub copy as remote 'github' (one-way mirror)?" || { _rs_remember "$_P" "Team Server only"; return 0; }
       _EXPLICIT=1   # that y was the yes; do not ask twice
     fi
-    _rs_create_github "$_R" github "$_INTER" "$_DRY" "$_EXPLICIT" "$_BIN" "$_DENY"
+    _rs_create_github "$_R" github "$_INTER" "$_DRY" "$_EXPLICIT" "$_BIN" "$_DENY" "$_P" "$_UNS"
     return 0
   fi
   if [ -n "$RS_GH_NAME" ]; then
@@ -208,8 +225,9 @@ mxtk_repo_setup() {
     _rs_say "  Detected: $RS_NREMOTES remote(s), none on Team Server or GitHub — leaving them alone."; return 0
   fi
 
-  _rs_say "  Detected: no remote. Mendix token: $([ "$_TOK" = 1 ] && echo yes || echo no) (MENDIX_PAT / MX_PAT / ~/.mxcli/auth.json). gh: $([ "$_GH" = 1 ] && echo 'logged in' || echo 'not available')."
   [ "$_MODE" = none ] && { _rs_say "  Skipped (--repos=none, or not interactive: nothing is created without a yes)."; _rs_later_hints; return 0; }
+  _gh
+  _rs_say "  Detected: no remote. Mendix token: $([ "$_TOK" = 1 ] && echo yes || echo no) (MENDIX_PAT / MX_PAT / ~/.mxcli/auth.json). gh: $([ "$_GH" = 1 ] && echo 'logged in' || echo 'not available')."
 
   _WANT_TS=0; _WANT_GH=0
   case "$_MODE" in
@@ -239,16 +257,18 @@ mxtk_repo_setup() {
       case "$_c" in 1) _WANT_TS=1 ;; 2) [ "$_GH" = 1 ] && _WANT_GH=1 ;; 4) [ "$_GH" = 1 ] && { _WANT_TS=1; _WANT_GH=1; } ;; *) : ;; esac
       ;;
   esac
+  [ "$_WANT_GH" = 1 ] && _gh
   if [ "$_WANT_GH" = 1 ] && [ "$_GH" = 0 ]; then
     _rs_say "  GitHub needs gh installed and 'gh auth login' done — skipped."; _WANT_GH=0
   fi
   if [ "$_WANT_TS" = 0 ] && [ "$_WANT_GH" = 0 ]; then
+    [ "$_MODE" = ask ] && [ "$_DRY" = 0 ] && _rs_remember "$_P" "local"
     _rs_local_git "$_R" "$_INTER" "$_DRY" "$_EXPLICIT"; _rs_later_hints; return 0
   fi
   if [ "$_WANT_TS" = 1 ]; then _rs_guided_teamserver "$_R" "$_INTER" "$_DRY"; fi
   if [ "$_WANT_GH" = 1 ]; then
-    if [ "$_WANT_TS" = 1 ]; then _rs_create_github "$_R" github "$_INTER" "$_DRY" "$_EXPLICIT" "$_BIN" "$_DENY"
-    else _rs_create_github "$_R" origin "$_INTER" "$_DRY" "$_EXPLICIT" "$_BIN" "$_DENY"; fi
+    if [ "$_WANT_TS" = 1 ]; then _rs_create_github "$_R" github "$_INTER" "$_DRY" "$_EXPLICIT" "$_BIN" "$_DENY" "$_P" "$_UNS"
+    else _rs_create_github "$_R" origin "$_INTER" "$_DRY" "$_EXPLICIT" "$_BIN" "$_DENY" "$_P" "$_UNS"; fi
   fi
   return 0
 }

@@ -36,12 +36,13 @@ esac
 exit 0
 SH
 chmod +x "$SHIM/git" "$SHIM/gh"
+printf '%s\n' 'NeverMatchesAnythingXyzzy' > "$MXTK_LEAKGUARD_DENYFILE"   # a denylist must exist: the guard fails closed
 SECRET="tok-SECRET-9f3a"
 TS="https://git.api.mendix.com/0b1f2c3d-aaaa-bbbb-cccc-1234567890ab.git"
 . "$SUBJECT"
 
 # run <proj> <mode> <dry> <stdin> : prints the step's output; env comes from the caller
-run() { ( cd "$WORK" && PATH="$SHIM:$PATH" bash -c '. "$1"; mxtk_repo_setup "$2" "$3" "$4" "$5"' _ "$SUBJECT" "$1" "$2" "$3" "$BIN" <<<"$4" 2>&1 ); }
+run() { ( cd "$WORK" && PATH="$SHIM:$PATH" bash -c '. "$1"; mxtk_repo_setup "$2" "$3" "$4" "$5" "$6"' _ "$SUBJECT" "$1" "$2" "$3" "$BIN" "${UNS:-0}" <<<"$4" 2>&1 ); }
 mk() {  # $1 name, $2 layout single|two, $3 with-git yes|no -> echoes repo dir
   local p="$WORK/$1"; rm -rf "$p"; mkdir -p "$p"; local r="$p"
   [ "$2" = two ] && { mkdir -p "$p/app"; r="$p/app"; }
@@ -63,7 +64,7 @@ for layout in single two; do
   grep -q "keeping it" <<<"$OUT" && ok "row1: keeps Team Server origin" || bad "row1 keep: $OUT"
   grep -q "private GitHub copy" <<<"$OUT" && ok "row1: GitHub copy offered (gh ready)" || bad "row1 offer: $OUT"
   ! grep -q "repo create" "$GHLOG" && ok "row1: 'n' creates nothing" || bad "row1 created on n"
-  OUT="$(MXTK_ASSUME_TTY=1 run "$P" "" 0 "y")"
+  OUT="$(MXTK_ASSUME_TTY=1 run "$P" ask 0 "y")"
   remotes "$R" | grep -q "^github[[:space:]].*github.com" && ok "row1: 'y' adds remote github" || bad "row1 y: $(remotes "$R")"
   remotes "$R" | grep -q "^origin[[:space:]].*git.api.mendix.com" && ok "row1: origin still Team Server" || bad "row1 origin moved"
   grep -q -- "--private" "$GHLOG" && ok "row1: gh repo create --private" || bad "row1 not --private"
@@ -75,7 +76,7 @@ for layout in single two; do
   grep -q "needs gh installed" <<<"$OUT" && ! grep -q "private GitHub copy" <<<"$OUT" && ok "row1: no gh login -> no GitHub offer" || bad "row1 gh-less: $OUT"
 
   echo "-- idempotence"
-  clean; OUT="$(MXTK_ASSUME_TTY=1 run "$P" "" 0 "y")"
+  clean; OUT="$(MXTK_ASSUME_TTY=1 run "$P" ask 0 "y")"
   grep -q "already present" <<<"$OUT" && ! grep -q "repo create" "$GHLOG" && ok "second run offers nothing new" || bad "not idempotent: $OUT"
 
   echo "-- row 2: no remote, Mendix token"
@@ -137,14 +138,45 @@ for layout in single two; do
   unset MENDIX_PAT
 done
 
-echo "-- leak guard refuses GitHub creation"
+echo "-- leak guard: fail closed"
 clean; P="$(mk lk single yes)"; echo "client Zorblax secret" > "$P/notes.md"
 printf '%s\n' 'Zorblax' > "$MXTK_LEAKGUARD_DENYFILE"
 OUT="$(run "$P" github 0 "")"
 grep -q "REFUSED" <<<"$OUT" && ! grep -q "repo create" "$GHLOG" && ok "denylist hit refuses the GitHub step" || bad "leak: $OUT"
-rm -f "$MXTK_LEAKGUARD_DENYFILE"
+P="$(mk lk2 single no)"; echo "client Zorblax secret" > "$P/notes.md"; clean
 OUT="$(run "$P" github 0 "")"
-grep -q "NOT scanned" <<<"$OUT" && ok "no denylist -> warns" || bad "no-denylist warn: $OUT"
+grep -q "REFUSED" <<<"$OUT" && ! grep -q "repo create" "$GHLOG" && ok "NOT-yet-a-repo dir is git-init'd and scanned (hit refused)" || bad "non-repo leak: $OUT"
+printf '%s\n' 'NeverMatchesAnythingXyzzy' > "$MXTK_LEAKGUARD_DENYFILE"
+P="$(mk lk3 single no)"; clean; OUT="$(run "$P" github 0 "")"
+grep -q "repo create" "$GHLOG" && ok "clean non-repo dir: scanned, then created" || bad "clean non-repo: $OUT"
+rm -f "$MXTK_LEAKGUARD_DENYFILE"
+P="$(mk lk4 single yes)"; clean; OUT="$(run "$P" github 0 "")"
+grep -q "REFUSED" <<<"$OUT" && ! grep -q "repo create" "$GHLOG" && ok "no denylist, non-interactive: refused" || bad "no-denylist: $OUT"
+P="$(mk lk5 single yes)"; clean; OUT="$(UNS=1 run "$P" github 0 "")"
+grep -q "NOT scanned" <<<"$OUT" && grep -q "repo create" "$GHLOG" && ok "--repos-unscanned-ok overrides" || bad "override: $OUT"
+P="$(mk lk6 single yes)"; clean; OUT="$(MXTK_ASSUME_TTY=1 run "$P" github 0 "n")"
+! grep -q "repo create" "$GHLOG" && grep -q "anyway, NOT scanned" <<<"$OUT" && ok "interactive: 'anyway' asked, n refuses" || bad "anyway n: $OUT"
+P="$(mk lk7 single yes)"; clean; OUT="$(MXTK_ASSUME_TTY=1 run "$P" github 0 "y")"
+grep -q "repo create" "$GHLOG" && ok "interactive: 'anyway' y creates" || bad "anyway y: $OUT"
+GUARDLESS="$WORK/nobin"; mkdir -p "$GUARDLESS"; printf '%s\n' 'x' > "$MXTK_LEAKGUARD_DENYFILE"
+P="$(mk lk8 single yes)"; clean
+OUT="$( cd "$WORK" && PATH="$SHIM:$PATH" bash -c '. "$1"; mxtk_repo_setup "$2" github 0 "$3" 0' _ "$SUBJECT" "$P" "$GUARDLESS" </dev/null 2>&1 )"
+grep -q "REFUSED" <<<"$OUT" && ! grep -q "repo create" "$GHLOG" && ok "guard script missing: refused" || bad "guardless: $OUT"
+printf '%s\n' 'NeverMatchesAnythingXyzzy' > "$MXTK_LEAKGUARD_DENYFILE"
+
+echo "-- lazy gh, remembered decline"
+clean; P="$(mk z1 single yes)"; run "$P" none 0 "" >/dev/null; run "$P" "" 0 "" >/dev/null
+! grep -q "auth status" "$GHLOG" && ok "no 'gh auth status' with --repos=none or without a TTY" || bad "gh auth ran eagerly"
+clean; P="$(mk z2 single yes)"; MXTK_ASSUME_TTY=1 run "$P" "" 0 $'3' >/dev/null
+OUT="$(MXTK_ASSUME_TTY=1 run "$P" "" 0 "")"
+grep -q "not offered again" <<<"$OUT" && ok "declined/local choice remembered, not re-offered" || bad "re-offered: $OUT"
+grep -q "^Repos: local (declined" "$P/.claude/.repos-choice" && ok "stamp line written" || bad "no stamp"
+OUT="$(MXTK_ASSUME_TTY=1 run "$P" ask 0 "")"
+grep -q "Where should this project" <<<"$OUT" && ok "--repos=ask revisits it" || bad "ask did not revisit: $OUT"
+clean; P="$(mk z3 single yes)"; MXTK_ASSUME_TTY=1 run "$P" "" 0 $'2\nn' >/dev/null
+OUT="$(MXTK_ASSUME_TTY=1 run "$P" "" 0 "")"; grep -q "not offered again" <<<"$OUT" && ok "declined 'Create it?' remembered" || bad "create-decline not remembered"
+OUT="$(bash "$BIN/init-project.sh" --help)"
+grep -q "EXPLICIT yes" <<<"$OUT" && grep -q -- "--repos-unscanned-ok" <<<"$OUT" && ok "--help states explicit github creates without y/N" || bad "help text"
 
 echo "-- init-project.sh wiring (full scaffold)"
 IP="$BIN/init-project.sh"

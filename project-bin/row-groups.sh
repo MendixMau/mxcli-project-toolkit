@@ -210,7 +210,8 @@ def close_state(m):
             if all(set(c) <= set("-: ") for c in cells): continue
             if cells and cells[0]: return "done"
     return f"open ({'lint=' + s.group(1) if s else 'no summary line'}, LOOK table empty)"
-# A recorded look waiver discharges ONLY the LOOK part of a module's owed close (#995).
+# A recorded look waiver changes the MESSAGE only, never the verdict (#995): the refusal names what
+# is still owed (lint, the close report) and the honest route. It discharges nothing by itself.
 # `bin/gate-check.sh --waive look/<Module> --reason "..."` writes `Waived obligation look/<Module>:
 # <reason>` (bare `look` = every module). Any other open condition (lint findings, a close report
 # nobody produced, a report with no summary line) still refuses, and the message names it. Parsed as
@@ -221,7 +222,16 @@ def look_waived(m):
         txt = open(os.path.join(root, "PROJECT.md"), encoding="utf-8").read()
     except OSError:
         return False
-    txt = re.sub(r"<!--.*?-->", "", txt, flags=re.S)
+    # Line-based, as obligation-check.sh's awk: a line holding `<!--` is dropped, and every line
+    # after it up to and including the one holding `-->`.
+    kept, c = [], False
+    for ln in txt.splitlines():
+        if "<!--" in ln: c = True
+        if c:
+            if "-->" in ln: c = False
+            continue
+        kept.append(ln)
+    txt = "\n".join(kept)
     want = {"waived obligation look/" + m.lower(), "waived obligation look"}
     for line in txt.splitlines():
         line = re.sub(r"^[ \t>*_-]+", "", line).replace("*", "")

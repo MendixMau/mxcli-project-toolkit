@@ -155,8 +155,20 @@ printf '# Module close: Orders\n\n## 6. Lead\n\n%s\n' "$table" > "$R"
 wchk 'Waived obligation look/Orders: no browser'
 { [ "$rc" = 1 ] && printf '%s' "$out" | grep -q 'still open: the report has no summary line'; } && ok "W8: report with no summary line + waiver -> still refused" || bad "W8 no summary: rc=$rc" "$out"
 printf '# Module close: Orders\n\n<!-- mxtk-module-close: lint=0 vm=0 -->\n\n## 6. Lead\n\n%s\n' "$table" > "$R"
+wchk 'no waiver here'
+[ "$rc" = 0 ] && ok "W9: a lint=0 close passes WITHOUT any waiver (the rule already treats lint=0 as done; a waiver changes the message only)" || bad "W9 lint0 no waiver: rc=$rc" "$out"
 wchk 'Waived obligation look/Orders: no browser'
-[ "$rc" = 0 ] && ok "W9: lint=0 report + look waiver -> passes (the waiver covers the LOOK)" || bad "W9 lint0: rc=$rc" "$out"
+[ "$rc" = 0 ] && ok "W9b: ... and with one, same verdict" || bad "W9b: rc=$rc" "$out"
+printf '# Module close: Orders\n\n<!-- mxtk-module-close: lint=2 vm=0 -->\n\n## 6. Lead\n\n%s\n' "$table" > "$R"
+wchk 'before
+<!-- a note
+Waived obligation look/Orders: inside a multi-line comment
+still comment -->
+after'
+{ [ "$rc" = 1 ] && ! printf '%s' "$out" | grep -q 'LOOK waived'; } && ok "W12: a waiver inside a multi-line HTML comment is not read" || bad "W12 multi-line comment: rc=$rc" "$out"
+wchk 'Waived obligation look/Orders: reason <!-- x --> trailing'
+{ [ "$rc" = 1 ] && ! printf '%s' "$out" | grep -q 'LOOK waived'; } && ok "W13: a line holding a comment is dropped whole (as the awk reader does)" || bad "W13 same-line: rc=$rc" "$out"
+rm -f "$R"
 wchk 'x'; rm -f "$R"; chk "$P5" "b.mdl" "-- rows: 3,4"
 case "$out" in *"LOOK only"*"--waive look/Orders --reason"*) ok "W10: the refusal names the waiver command and that it waives the LOOK only" ;; *) bad "W10 refusal text" "$out" ;; esac
 EXEC="$TK/project-bin/exec.sh"

@@ -58,6 +58,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCES_MODE="ask"
 PROJECT_DIR=""
 REPOINT=0          # --repoint: rewrite an old toolkit root in CLAUDE.local.md / .claude/settings*.json (#996)
+REPOS_MODE=""      # --repos=ask|teamserver|github|both|none: opt-in git remote setup (bin/lib/repo-setup.sh)
+REPOS_UNSCANNED=0  # --repos-unscanned-ok: allow GitHub creation without a leak-guard scan (non-interactive override)
+REPOS_DRY=0        # --dry-run: the repository step prints what it would create and creates nothing
 COMPANY_BRAIN=""   # --company <dir>: wire a company brain (skills/company-brain.md) after scaffolding
 
 while [ $# -gt 0 ]; do
@@ -66,13 +69,22 @@ while [ $# -gt 0 ]; do
     --track-sources)  SOURCES_MODE="track" ;;
     --company)        COMPANY_BRAIN="${2:-}"; shift ;;
     --repoint)        REPOINT=1 ;;
+    --repos=*)        REPOS_MODE="${1#--repos=}"
+                      case "$REPOS_MODE" in ask|teamserver|github|both|none) ;; *) echo "Unknown --repos value: $REPOS_MODE (ask|teamserver|github|both|none)" >&2; exit 1 ;; esac ;;
+    --dry-run)        REPOS_DRY=1 ;;
+    --repos-unscanned-ok) REPOS_UNSCANNED=1 ;;
     -h|--help)
-      echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint]"
+      echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint] [--repos=ask|teamserver|github|both|none] [--dry-run] [--repos-unscanned-ok]"
+      echo "  --repos=ask         detect, then ask y/N before each create step (the default on a TTY; an earlier 'no' is remembered)"
+      echo "  --repos=github|both|teamserver  an EXPLICIT yes: creates the private GitHub repo with NO y/N prompt (still leak-guarded)"
+      echo "  --repos=none        do nothing (the default without a TTY, or under Interview mode: auto)"
+      echo "  --dry-run           repository step only: print what would be created, create nothing"
+      echo "  --repos-unscanned-ok  allow GitHub creation when the leak guard or its denylist is missing (otherwise refused)"
       exit 0
       ;;
     -*)
       echo "Unknown option: $1" >&2
-      echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint]" >&2
+      echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint] [--repos=ask|teamserver|github|both|none] [--dry-run]" >&2
       exit 1
       ;;
     *)
@@ -87,7 +99,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$PROJECT_DIR" ]; then
-  echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint]" >&2
+  echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint] [--repos=ask|teamserver|github|both|none] [--dry-run]" >&2
   exit 1
 fi
 
@@ -868,6 +880,11 @@ else
   echo "  client-name regex per line, gitignored) so check-no-client-data.sh can catch client"
   echo "  names before they reach the public toolkit repo — see that script's header."
 fi
+
+# Opt-in repository setup (Team Server / GitHub / local). Detects, then offers; creates nothing
+# without a yes. --dry-run applies to this step only. Never fails the scaffold.
+. "$SCRIPT_DIR/lib/repo-setup.sh"
+mxtk_repo_setup "$PROJECT_DIR" "$REPOS_MODE" "$REPOS_DRY" "$SCRIPT_DIR" "$REPOS_UNSCANNED" || true
 
 echo ""
 echo "Done. index.html dashboard rendered at $PROJECT_DIR/index.html"

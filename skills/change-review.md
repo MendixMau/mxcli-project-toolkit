@@ -44,6 +44,10 @@ Ways to see the diff for the human pass:
   `mxcli diff-local` over everything since that push.
 - Per commit: Studio Pro History lists each commit's changed documents when commits carry the
   `mx_metadata` note (`mxcli git commit`, or the toolkit's commit hooks; `platform-link.md`).
+- Microflows visually (from Studio Pro 11.18): in the Comparison pane, double-click a modified
+  microflow, nanoflow or workflow and the older and newer versions open side by side, both
+  read-only. This is how a person checks an agent-made microflow change by eye
+  ([Comparison Pane](https://docs.mendix.com/refguide/comparison-pane/)).
 
 ## Run it
 

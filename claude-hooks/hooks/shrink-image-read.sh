@@ -42,7 +42,7 @@ fi
 
 input=$(cat)
 if [ "$HAVE_JQ" = 1 ]; then
-  path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
+  path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null | tr -d '\r')
 else
   path=$(printf '%s' "$input" | "$PY" -c 'import json,sys; print((json.load(sys.stdin).get("tool_input") or {}).get("file_path") or "")' 2>/dev/null)
 fi

@@ -1,0 +1,24 @@
+Captured verbatim on 2026-12-16 from MendixMau/ham-build-purchase-requests-lean, branch lean2-nobar
+(commit 0f7b161694), HAM experiment X1 "PurchaseRequests". This is an invented demo app built
+requirements-driven from a one-line idea, so it holds no client data.
+
+  F001-purchase-requests.brd.json  <- analysis/purchase-requests/knowledge-base/brd/F001-purchase-requests.brd.json
+  interaction-model.md             <- design/interaction-model.md
+
+Neither file was edited.
+
+What this build showed (#949): the build family's Stage 3 gate printed
+  "Interaction model (stage 3 facts): PASS — 6 of 6 BRD actors have a Role homes row, 0 of 0 BRD
+   approval/user-task use cases are named under an Inbox heading, …"
+That was wrong. The BRD has 21 use cases. Four of them are approvals with actor-first titles:
+UC011 "Manager approves", UC012 "Approver rejects with a comment", UC013 "Director approves a
+high-value request" and UC021 "CFO approves a request above the CFO threshold". The BRD also has a
+top-level workflows[] whose steps name UserTask ManagerApproval, DirectorApproval and CfoApproval.
+The interaction model's Step 2 inbox table lists exactly those three task names.
+
+Asserted by tests/wave2/test-interaction-model-gate.sh T20:
+  as captured                         -> 3 of 3 workflow user tasks named under the Inbox heading, PASS
+  Step-2 task rows removed            -> FAIL, naming ManagerApproval, DirectorApproval and CfoApproval
+  workflows[] removed (title fallback) -> UC011, UC012, UC013 and UC021 demanded; UC010 "Open my
+                                          approval tasks" and UC007 "View a request with its approval
+                                          history" not demanded

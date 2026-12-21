@@ -1,0 +1,411 @@
+{
+  "base": "http://localhost:8097",
+  "at": "2026-12-16T05:45:49.519Z",
+  "roles": [
+    {
+      "role": "emma.employee",
+      "login": "emma.employee",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Catalogue (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "equipmentItemDataGrid",
+              "kind": "datagrid",
+              "items": 15
+            }
+          ]
+        },
+        {
+          "page": "My loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 2
+            }
+          ]
+        },
+        {
+          "page": "My reminders",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "remindersList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "noah.employee",
+      "login": "noah.employee",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Catalogue (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "equipmentItemDataGrid",
+              "kind": "datagrid",
+              "items": 15
+            }
+          ]
+        },
+        {
+          "page": "My loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 2
+            }
+          ]
+        },
+        {
+          "page": "My reminders",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "remindersList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "liam.manager",
+      "login": "liam.manager",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "My approvals (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 2
+            }
+          ]
+        },
+        {
+          "page": "Catalogue",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "equipmentItemDataGrid",
+              "kind": "datagrid",
+              "items": 15
+            }
+          ]
+        },
+        {
+          "page": "My loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "My reminders",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "remindersList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "My team's loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "olivia.manager",
+      "login": "olivia.manager",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "My approvals (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 1
+            }
+          ]
+        },
+        {
+          "page": "Catalogue",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "equipmentItemDataGrid",
+              "kind": "datagrid",
+              "items": 15
+            }
+          ]
+        },
+        {
+          "page": "My loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "My reminders",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "remindersList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "My team's loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "ivy.desk",
+      "login": "ivy.desk",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "dueList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "Catalogue",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "equipmentItemDataGrid",
+              "kind": "datagrid",
+              "items": 15
+            }
+          ]
+        },
+        {
+          "page": "My loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "My reminders",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "remindersList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "Desk queue",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "handOutList",
+              "kind": "listview",
+              "items": 0
+            },
+            {
+              "name": "onLoanList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "All loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 5
+            }
+          ]
+        },
+        {
+          "page": "Equipment",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "equipmentItemDataGrid",
+              "kind": "datagrid",
+              "items": 16
+            }
+          ]
+        },
+        {
+          "page": "Employees",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "employeeDataGrid",
+              "kind": "datagrid",
+              "items": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "oscar.desk",
+      "login": "oscar.desk",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "dueList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "Catalogue",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "equipmentItemDataGrid",
+              "kind": "datagrid",
+              "items": 15
+            }
+          ]
+        },
+        {
+          "page": "My loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 1
+            }
+          ]
+        },
+        {
+          "page": "My reminders",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "remindersList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "Desk queue",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "handOutList",
+              "kind": "listview",
+              "items": 0
+            },
+            {
+              "name": "onLoanList",
+              "kind": "listview",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "All loans",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "loanRequestDataGrid",
+              "kind": "datagrid",
+              "items": 5
+            }
+          ]
+        },
+        {
+          "page": "Equipment",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "equipmentItemDataGrid",
+              "kind": "datagrid",
+              "items": 16
+            }
+          ]
+        },
+        {
+          "page": "Employees",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "employeeDataGrid",
+              "kind": "datagrid",
+              "items": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "commit": "26018ae"
+}

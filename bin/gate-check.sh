@@ -442,46 +442,13 @@ resolve_stage_file() {
 #   2. IDENTICAL COPIES. bug02's draft refused on count alone. Aligned with
 #      resolve_stage_file() instead: byte-identical copies are not ambiguous, either one
 #      grades the same, and refusing over them is pure cry-wolf. Only differing copies refuse.
-REGISTER=""
-REG_MATCHES=""
-REG_COUNT=0
-REG_FIRST=""
-REG_DIFFER=0
-# PROJECT-*.md siblings are candidates too (bug65). A project running two tracks against one
-# directory keeps a second register next to the first — PROJECT.md + PROJECT-<TRACK>.md. Without
-# this term the sibling was never a CANDIDATE, so REG_COUNT stayed 1, REG_DIFFER stayed 0, the
-# ambiguity path below never fired, and the run graded the primary track in silence. That is
-# the failure this whole block exists to prevent, arriving through the one door left open.
-# Adding the term needs no new mechanism: the sibling now differs from PROJECT.md, trips
-# REG_DIFFER=1, and lands in the existing refusal-to-guess path, which blocks nothing and
-# names both candidates and both remedies. $GATE_REGISTER still overrides, as before.
-for candidate in "$PROJECT_DIR/PROJECT.md" "$PROJECT_DIR"/PROJECT-*.md "$PROJECT_DIR"/analysis/*/PROJECT.md; do
-  [ -f "$candidate" ] || continue
-  REG_MATCHES="${REG_MATCHES}  $candidate"$'\n'
-  REG_COUNT=$((REG_COUNT + 1))
-  if [ -z "$REG_FIRST" ]; then
-    REG_FIRST="$candidate"
-  elif ! cmp -s "$REG_FIRST" "$candidate"; then
-    REG_DIFFER=1
-  fi
-  REGISTER="$candidate"
-done
-# With only identical copies, grade the first — deterministic, and every copy says the same.
-[ "$REG_DIFFER" = "0" ] && REGISTER="$REG_FIRST"
+# The candidate search and the explicit-selection lookup are in bin/lib/decision-register.sh, shared
+# with bin/register.sh (the writer); this block keeps what to do with them. The bug65 note (PROJECT-*.md
+# siblings are candidates) and the identical-copies rule now live in that file's header.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/decision-register.sh"
+mxtk_register_locate "$PROJECT_DIR"
 
 # Explicit selection wins over any inference.
-REG_SEL="${GATE_REGISTER:-}"
-if [ -z "$REG_SEL" ] && [ -f "$PROJECT_DIR/CLAUDE.local.md" ]; then
-  REG_SEL="$(awk -F'|' '
-    /^## Wiring/ { w = 1; next }
-    /^## / { w = 0 }
-    w && /^\|/ && tolower($2) ~ /decision register/ {
-      p = $3
-      gsub(/`/, "", p)
-      gsub(/^[ \t]+|[ \t]+$/, "", p)
-      if (p != "") { print p; exit }
-    }' "$PROJECT_DIR/CLAUDE.local.md")"
-fi
 if [ -n "$REG_SEL" ]; then
   case "$REG_SEL" in
     /*) REGISTER="$REG_SEL" ;;
@@ -1417,7 +1384,7 @@ find_artifact() {
     if [ "$first" = 1 ]; then prune+=( -name "$d" ); first=0
     else prune+=( -o -name "$d" ); fi
   done
-  find "$PROJECT_DIR" \( "${prune[@]}" \) -prune -o \( "$@" \) -print -quit 2>/dev/null
+  find -H "$PROJECT_DIR" \( "${prune[@]}" \) -prune -o \( "$@" \) -print -quit 2>/dev/null
 }
 
 # advise <key> <message> — print an advisory the FIRST time this project sees it, then never again.
@@ -1454,25 +1421,8 @@ reg_unavailable_note() {
   echo "MANUAL|cannot evaluate: $REG_COUNT differing decision registers exist and none is named — see the ⚠ notice above; set GATE_REGISTER or add the CLAUDE.local.md ## Wiring row"
 }
 
-# DECISIONS_TABLE_AWK — the shared prefix every Decisions-table reader below starts with (#676).
-# Pass the register TWICE ("$f" "$f"): the first pass records which lines are separator rows
-# (|---|---|), so the second can tell a header row from a data row by looking one line ahead.
-#   - a blank line is skipped, never an end of table: a Decisions table split by a blank line
-#     ("| 1 | scope | OPEN |", blank, "| 3 | architecture | CONFIRMED |") used to hide every row
-#     after the blank, and Stage 3 FAILed over a CONFIRMED row in plain sight;
-#   - any other non-pipe line (a heading, prose) still ends the table;
-#   - so does a new header row (followed by a separator) whose first cell is not "Stage", so an
-#     Open-questions table after a blank line ("| # | Question | Raised at | Status |") is
-#     never read as Decisions. A new "| Stage |" header falls through and re-opens the table.
-# The separator test allows a trailing \r: a CRLF register's separator must still mark the
-# Open-questions header, or its rows read as Decisions after a blank line (a false PASS).
-# Line numbers in the reader bodies must use FNR, not NR (NR counts both passes).
-DECISIONS_TABLE_AWK='
-    FNR == NR { if ($0 ~ /^\|[ \t:|-]*-[ \t\r:|-]*$/) sep[FNR] = 1; next }
-    /^[ \t\r]*$/ { next }
-    !/^\|/ { intab = 0; next }
-    sep[FNR + 1] { h0 = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h0); if (h0 != "stage") { intab = 0; next } }
-'
+# DECISIONS_TABLE_AWK — the shared prefix every Decisions-table reader below starts with (#676):
+# defined in bin/lib/decision-register.sh (sourced above, where the register is located).
 
 has_confirmed_decision() {
   local stage="$1"
@@ -1528,7 +1478,7 @@ interview_mode_is_auto() { [ "${INTERVIEW_MODE:-}" = "auto" ]; }
 has_auto_assumed_decision() {
   local stage="$1" f="$REGISTER"
   [ -n "$f" ] && [ -f "$f" ] || return 1
-  awk -F'|' -v want="$stage" "$DECISIONS_TABLE_AWK"'
+  awk -F'|' -v want="$stage" -v autore="$MXTK_AUTO_STAMP_RE" "$DECISIONS_TABLE_AWK"'
     {
       h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
       if (h == "stage") { intab = 1; hdr = 1; next }
@@ -1536,7 +1486,7 @@ has_auto_assumed_decision() {
       s = $2; gsub(/^[ \t]+|[ \t]+$/, "", s); sub(/^[Ss]tage[ \t]*/, "", s)
       if (s != want) next
       row = tolower($0); gsub(/[`*]/, "", row)
-      if (row !~ /consentby[ \t]*:[ \t]*auto-mode/ || row !~ /consentat[ \t]*:[ \t]*[0-9]/) next
+      if (row !~ autore || row !~ /consentat[ \t]*:[ \t]*[0-9]/) next
       a = 0
       for (i = 3; i <= NF; i++) { v = toupper($i); gsub(/^[ \t]+|[ \t]+$/, "", v); if (v ~ /^ASSUMED([ \t]|$)/) a = 1 }
       if (a) { anyf = 1; if (intab) tabf = 1 }
@@ -1558,7 +1508,7 @@ auto_assumed_hint() {
 auto_hand_pending() {
   local f="$REGISTER" t
   if [ -n "$f" ] && [ -f "$f" ]; then
-    awk -F'|' -v name="$(basename "$f")" "$DECISIONS_TABLE_AWK"'
+    awk -F'|' -v autore="$MXTK_AUTO_STAMP_RE" -v name="$(basename "$f")" "$DECISIONS_TABLE_AWK"'
       {
         h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
         if (h == "stage") { intab = 1; hdr = 1; next }
@@ -1566,7 +1516,7 @@ auto_hand_pending() {
         s = $2; gsub(/^[ \t]+|[ \t]+$/, "", s); sub(/^[Ss]tage[ \t]*/, "", s)
         if (s !~ /^[0347]$/) next
         row = tolower($0); gsub(/[`*]/, "", row)
-        if (row !~ /consentby[ \t]*:[ \t]*auto-mode/) next
+        if (row !~ autore) next
         n++; id[n] = name ":" FNR " (Stage " s ")"; tab[n] = intab
       }
       END { for (i = 1; i <= n; i++) if (!hdr || tab[i]) print id[i] }
@@ -2476,6 +2426,21 @@ PY
     echo "PENDING|test surface present but no module-review report (ui-review-*.html under a ui-reviews/ dir) — Stage 6 requires the full-app module-review.md pass, zero open P1"
     return
   fi
+  # mxcli's pre-release reports (skills/mxcli-reports.md). Only a folder that EXISTS is judged: readiness "not
+  # ready", a release that destroys data nobody signed off, a high/critical vulnerability on a library whose own
+  # `checked` is true. A project that never ran them keeps its verdict and gets a note (an mxcli without `report`
+  # cannot run them: that is a note, never a FAIL). Report-only elsewhere; never read before Stage 6.
+  local rrs="$TOOLKIT_DIR/project-bin/mxcli-reports.sh" rr="" rrc=0
+  if [ -f "$rrs" ] && [ -n "$(ls -d "$PROJECT_DIR"/docs/reports/prerelease/*/ 2>/dev/null)" ]; then
+    rr="$(bash "$rrs" check --project "$PROJECT_DIR" 2>&1)"; rrc=$?
+    if [ "$rrc" = 1 ]; then
+      echo "FAIL|pre-release mxcli reports block the release ($(printf '%s\n' "$rr" | grep -c '^BLOCK|') item(s)): $(printf '%s\n' "$rr" | grep '^BLOCK|' | head -2 | sed 's/^BLOCK|//' | tr '\n' ';' | sed 's/;$//') — the full list: bin/mxcli-reports.sh check"
+      return
+    fi
+    note="$note; pre-release reports: $(printf '%s\n' "$rr" | grep -E '^(OK|NOTE|PENDING)\|' | head -3 | cut -d'|' -f2- | tr '\n' ';' | sed 's/;$//')"
+  else
+    note="$note; NOTE pre-release mxcli reports not run (bin/mxcli-reports.sh prerelease --against <deployed>; skills/mxcli-reports.md)"
+  fi
   echo "PASS|test surface (test-report.html, or docs/verification/report.html + docs/report.json) + module-review report both present$note"
 }
 
@@ -2656,7 +2621,11 @@ check_build_ready() {
   # single-module project, 2026-09-08; exec.sh's advisory already recognised the merged form.
   if find_artifact -path '*/architecture/modules/*-brief.md' | grep -q .; then
     echo "  ✓ at least one module brief exists (architecture/modules/)"
-  elif grep -qE '^## +Module brief +(—|-) +' "$PROJECT_DIR/architecture/build-plan.md" 2>/dev/null; then
+  elif for _bp in "$PROJECT_DIR/architecture/build-plan.md" "${ANALYSIS_BASE:-$PROJECT_DIR}/architecture/build-plan.md"; do
+         # the shared heading expression (stage4_briefs_missing, obligation-check.sh, artifact-check.sh; #950)
+         [ -s "$_bp" ] && [ -n "$(tr -d '\r' < "$_bp" | sed -nE 's/^#+[[:space:]]+Module brief[[:space:]]+(—|–|-|:)[[:space:]]*([A-Za-z0-9_]+).*/\2/p')" ] && break
+         _bp=""
+       done; [ -n "$_bp" ]; then
     echo "  ✓ module brief merged into architecture/build-plan.md (single-module form, brd-to-build-plan.md)"
   else
     echo "  ✗ no module brief — either architecture/modules/<Module>/module-brief.md, or a '## Module brief — <Module>' section in architecture/build-plan.md (module-brief.md)"
@@ -3009,10 +2978,10 @@ stage_protocol_paths() {
     1)  echo "skills/interview-protocol.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-extraction.md skills/dispatching.md skills/image-transcription.md skills/small-project-tier.md skills/migration-pipeline.md skills/rehost-app.md skills/source-os11.md skills/os-xml-schema.md skills/source-node-express-react.md skills/document-discovery.md skills/extractor-quality-loop.md skills/kb-generation.md skills/corpus-extraction-integrity.md" ;;
     2)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-brd.md skills/checkpoints/checkpoint-architecture.md skills/dispatching.md skills/image-transcription.md skills/small-project-tier.md skills/kb-generation.md skills/brd-generation.md skills/brd-validation.md" ;;
     3)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-design.md skills/dispatching.md skills/small-project-tier.md skills/mendix-best-practices-index.md skills/decompose-app.md skills/mendix-service-seam.md skills/layering-review.md skills/architecture-blueprint.md skills/marketplace-catalogue.md skills/modularize-domain.md skills/design-artifacts.md skills/process-map.md skills/interaction-model.md skills/brd-to-build-plan.md skills/learned-multilingual-app.md skills/workflow-structure-rules.md skills/rest-between-mendix-apps.md skills/learned-mdl-cannot-express.md" ;;
-    4)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-build.md skills/agent-roles.md skills/dispatching.md skills/small-project-tier.md skills/module-brief.md skills/module-folder-convention.md skills/brd-to-build-plan.md skills/coverage-ledger.md skills/workflow-structure-rules.md skills/rest-integration-first-time-right.md skills/rest-between-mendix-apps.md skills/learned-constants-and-secrets.md" ;;
-    5|build-ready) echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/agent-roles.md skills/dispatching.md skills/module-brief.md skills/mdl-deltas-card.md skills/learned-mdl-preflight.md skills/module-folder-convention.md skills/learned-microflow-patterns.md skills/learned-rules-archive.md skills/microflow-preflight.md skills/mendix-best-practices-index.md skills/ui-preflight-pages.md skills/design-spacing.md skills/learned-stylegallery.md skills/ui-loop.md skills/module-review.md skills/change-review.md skills/review-checklists.md skills/testing-shape.md skills/decompose-app.md skills/mendix-service-seam.md skills/microflow-loop-antipatterns.md skills/rehost-app.md skills/marketplace-catalogue.md skills/iterative-build-loop.md skills/mdl-cookbook-microflows.md skills/build/mdl/oneshot-mdl-method.md skills/learned-page-patterns.md skills/learned-multilingual-app.md skills/oneshot-page-structure-patterns.md skills/mendix-agents.md skills/mendix-agent-ui.md skills/mendix-agent-setup.md skills/fixture-seeding.md skills/journey-proof.md skills/unhappy-path-testing.md skills/monkey-test.md skills/load-test.md skills/unit-test.md skills/e2e-locators-that-lie.md skills/report-schema.md skills/harness-architecture.md skills/process-coherence-pass.md skills/lint-that-actually-runs.md skills/improvement-register.md skills/journey-examples.md skills/wiring-sweep.md skills/must-haves.md skills/learned-workflow-patterns.md skills/workflow-structure-rules.md skills/rest-integration-first-time-right.md skills/rest-between-mendix-apps.md skills/bug-submission-checklist.md skills/empty-widget-triage.md skills/learned-sidebar-collapse-icons.md skills/learned-popup-navigation.md skills/learned-datagrid-customcontent-binding.md skills/learned-popup-feedback-pattern.md skills/learned-mdl-cannot-express.md skills/learned-css-that-never-applied.md skills/learned-detection-gaps.md skills/learned-dg2-patterns.md skills/learned-file-upload-widget.md skills/security-is-not-a-later-script.md skills/learned-local-db-confusion.md skills/full-harness-audit.md skills/test-result-audit.md skills/finding-disposition.md skills/preview-over-hub-tunnel.md skills/walking-skeleton.md skills/platform-link.md skills/teamserver-alignment.md skills/learned-constants-and-secrets.md" ;;
-    6)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-cutover.md skills/dispatching.md skills/learned-rules-archive.md skills/mendix-best-practices-index.md skills/module-review.md skills/change-review.md skills/review-checklists.md skills/testing-shape.md skills/existing-app-assurance.md skills/decompose-app.md skills/app-analysis.md skills/module-dependency-review.md skills/microflow-loop-antipatterns.md skills/rehost-app.md skills/qa-loop-goal-pattern.md skills/learned-multilingual-app.md skills/mendix-agent-setup.md skills/e2e-harness-base.md skills/learned-db-assertions.md skills/fixture-seeding.md skills/journey-proof.md skills/unhappy-path-testing.md skills/monkey-test.md skills/load-test.md skills/unit-test.md skills/e2e-locators-that-lie.md skills/learned-skill-ux-audit.md skills/learned-skill-scope-delta.md skills/report-schema.md skills/harness-architecture.md skills/process-coherence-pass.md skills/e2e-evidence-report.md skills/record-demo-video.md skills/demo-recording-polish.md skills/live-demo-autopilot.md skills/share-demo-package.md skills/lint-that-actually-runs.md skills/improvement-register.md skills/journey-examples.md skills/wiring-sweep.md skills/must-haves.md skills/workflow-structure-rules.md skills/rest-between-mendix-apps.md skills/bug-submission-checklist.md skills/empty-widget-triage.md skills/anonymize-client-app-for-demo.md skills/learned-css-that-never-applied.md skills/learned-detection-gaps.md skills/learned-local-db-confusion.md skills/full-harness-audit.md skills/test-result-audit.md skills/finding-disposition.md skills/handoff-to-studio-pro.md skills/preview-over-hub-tunnel.md skills/platform-link.md skills/teamserver-alignment.md skills/learned-constants-and-secrets.md" ;;
-    7)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-cutover.md skills/close-the-loop.md skills/share-demo-package.md skills/handoff-to-studio-pro.md skills/platform-link.md skills/teamserver-alignment.md skills/deploy-to-sandbox.md" ;;
+    4)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-build.md skills/agent-roles.md skills/dispatching.md skills/small-project-tier.md skills/module-brief.md skills/module-folder-convention.md skills/brd-to-build-plan.md skills/coverage-ledger.md skills/workflow-structure-rules.md skills/rest-integration-first-time-right.md skills/rest-between-mendix-apps.md skills/learned-constants-and-secrets.md skills/mxcli-reports.md" ;;
+    5|build-ready) echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/agent-roles.md skills/dispatching.md skills/module-brief.md skills/mdl-deltas-card.md skills/learned-mdl-preflight.md skills/module-folder-convention.md skills/learned-microflow-patterns.md skills/learned-rules-archive.md skills/microflow-preflight.md skills/mendix-best-practices-index.md skills/ui-preflight-pages.md skills/design-spacing.md skills/learned-stylegallery.md skills/ui-loop.md skills/module-review.md skills/change-review.md skills/review-checklists.md skills/testing-shape.md skills/decompose-app.md skills/mendix-service-seam.md skills/microflow-loop-antipatterns.md skills/rehost-app.md skills/marketplace-catalogue.md skills/iterative-build-loop.md skills/mdl-cookbook-microflows.md skills/build/mdl/oneshot-mdl-method.md skills/learned-page-patterns.md skills/learned-multilingual-app.md skills/oneshot-page-structure-patterns.md skills/mendix-agents.md skills/mendix-agent-ui.md skills/mendix-agent-setup.md skills/fixture-seeding.md skills/journey-proof.md skills/unhappy-path-testing.md skills/monkey-test.md skills/load-test.md skills/unit-test.md skills/e2e-locators-that-lie.md skills/report-schema.md skills/harness-architecture.md skills/process-coherence-pass.md skills/lint-that-actually-runs.md skills/improvement-register.md skills/journey-examples.md skills/wiring-sweep.md skills/must-haves.md skills/learned-workflow-patterns.md skills/workflow-structure-rules.md skills/rest-integration-first-time-right.md skills/rest-between-mendix-apps.md skills/bug-submission-checklist.md skills/empty-widget-triage.md skills/learned-sidebar-collapse-icons.md skills/learned-popup-navigation.md skills/learned-datagrid-customcontent-binding.md skills/learned-popup-feedback-pattern.md skills/learned-mdl-cannot-express.md skills/learned-css-that-never-applied.md skills/learned-detection-gaps.md skills/learned-dg2-patterns.md skills/learned-file-upload-widget.md skills/security-is-not-a-later-script.md skills/learned-local-db-confusion.md skills/full-harness-audit.md skills/test-result-audit.md skills/finding-disposition.md skills/preview-over-hub-tunnel.md skills/walking-skeleton.md skills/platform-link.md skills/teamserver-alignment.md skills/learned-constants-and-secrets.md skills/mxcli-reports.md" ;;
+    6)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-cutover.md skills/dispatching.md skills/learned-rules-archive.md skills/mendix-best-practices-index.md skills/module-review.md skills/change-review.md skills/review-checklists.md skills/testing-shape.md skills/existing-app-assurance.md skills/decompose-app.md skills/app-analysis.md skills/module-dependency-review.md skills/microflow-loop-antipatterns.md skills/rehost-app.md skills/qa-loop-goal-pattern.md skills/learned-multilingual-app.md skills/mendix-agent-setup.md skills/e2e-harness-base.md skills/learned-db-assertions.md skills/fixture-seeding.md skills/journey-proof.md skills/unhappy-path-testing.md skills/monkey-test.md skills/load-test.md skills/unit-test.md skills/e2e-locators-that-lie.md skills/learned-skill-ux-audit.md skills/learned-skill-scope-delta.md skills/report-schema.md skills/harness-architecture.md skills/process-coherence-pass.md skills/e2e-evidence-report.md skills/record-demo-video.md skills/demo-recording-polish.md skills/live-demo-autopilot.md skills/share-demo-package.md skills/lint-that-actually-runs.md skills/improvement-register.md skills/journey-examples.md skills/wiring-sweep.md skills/must-haves.md skills/workflow-structure-rules.md skills/rest-between-mendix-apps.md skills/bug-submission-checklist.md skills/empty-widget-triage.md skills/anonymize-client-app-for-demo.md skills/learned-css-that-never-applied.md skills/learned-detection-gaps.md skills/learned-local-db-confusion.md skills/full-harness-audit.md skills/test-result-audit.md skills/finding-disposition.md skills/handoff-to-studio-pro.md skills/preview-over-hub-tunnel.md skills/platform-link.md skills/teamserver-alignment.md skills/learned-constants-and-secrets.md skills/mxcli-reports.md" ;;
+    7)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-cutover.md skills/close-the-loop.md skills/share-demo-package.md skills/handoff-to-studio-pro.md skills/platform-link.md skills/teamserver-alignment.md skills/deploy-to-sandbox.md skills/mxcli-reports.md" ;;
     *)  echo "" ;;
 # <!-- ROUTING:END -->
   esac
@@ -3059,6 +3028,9 @@ protocol_is_relevant() {
 . "$TOOLKIT_DIR/bin/lib/discover-brds.sh"
 # The "untouched scaffold" predicate sync-project.sh uses; check_stage_0 asks it (#635).
 . "$TOOLKIT_DIR/bin/lib/triage-template.sh"
+# mxtk_jq: jq with \r stripped, so a Windows jq.exe's CRLF cannot turn a blocking count into a
+# failed `-gt` that reads as false (#946). Every captured `jq -r` below goes through it.
+. "$TOOLKIT_DIR/bin/lib/portable.sh"
 GC_CACHE_HIT=0
 [ "$CLOSEOUT" = "1" ] && gc_cache_try
 [ -n "${MXTK_GATE_CACHE_TRACE:-}" ] && [ "$CLOSEOUT" = "1" ] && echo "gate-cache: $([ "$GC_CACHE_HIT" = 1 ] && echo hit || echo miss)" >&4
@@ -3837,14 +3809,14 @@ else
   if [ -z "$OQ_JSON" ]; then
     OQ_STATUS="MANUAL"
     OQ_NOTE="open-questions collector produced no output — cannot evaluate, which is not a pass"
-  elif [ "$(printf '%s' "$OQ_JSON" | jq -r '.examined.nothingExamined')" = "true" ]; then
+  elif [ "$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.examined.nothingExamined')" = "true" ]; then
     # Zero questions because zero sources. Never render as clean.
     OQ_STATUS="MANUAL"
     OQ_NOTE="NOTHING EXAMINED — no *.brd.json and no analysis/sme-questions.md exist; zero questions found because zero sources were read"
   else
-    OQ_BLOCKING="$(printf '%s' "$OQ_JSON" | jq -r '.blocking')"
-    oq_examined="$(printf '%s' "$OQ_JSON" | jq -r '"\(.examined.brdFiles) BRD file(s), \(.examined.smeQuestionFiles) sme-questions file(s), \(.examined.duplicatesCollapsed) duplicate(s) collapsed"')"
-    oq_counts="$(printf '%s' "$OQ_JSON" | jq -r '.counts | "UNRAISED=\(.UNRAISED) RAISED=\(.RAISED) ANSWERED=\(.ANSWERED) ASSUMED=\(.ASSUMED) MOOT=\(.MOOT) UNRECOGNISED=\(.UNRECOGNISED)"')"
+    OQ_BLOCKING="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.blocking')"
+    oq_examined="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '"\(.examined.brdFiles) BRD file(s), \(.examined.smeQuestionFiles) sme-questions file(s), \(.examined.duplicatesCollapsed) duplicate(s) collapsed"')"
+    oq_counts="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.counts | "UNRAISED=\(.UNRAISED) RAISED=\(.RAISED) ANSWERED=\(.ANSWERED) ASSUMED=\(.ASSUMED) MOOT=\(.MOOT) UNRECOGNISED=\(.UNRECOGNISED)"')"
     if [ "${OQ_BLOCKING:-0}" -gt 0 ]; then
       OQ_STATUS="FAIL"
       OQ_NOTE="$OQ_BLOCKING question(s) never put to the user [$oq_counts; examined $oq_examined]"
@@ -3952,6 +3924,32 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Demo coverage — does every role see items on its pages on a fresh demo start? (#954)
+#
+# Report only, never a verdict: printed for stages 6 and 7, read from the report
+# tests/e2e/demo-coverage.js writes (docs/progress/demo-coverage.txt). Owner decision 2026-12-16:
+# MANUAL first — no synced project gets a new FAIL — until two upstream field projects have run it.
+# Producer: tests/e2e/demo-coverage.js, run by the tester on a fresh demo start (skills/fixture-seeding.md
+# "Done when"); absent, the line says so out loud instead of passing by silence.
+case "$REQUESTED_STAGE" in
+  6|7)
+    _dc="$PROJECT_DIR/docs/progress/demo-coverage.txt"
+    if [ ! -s "$_dc" ]; then
+      printf 'Demo coverage (stage 6, MANUAL): not run — no docs/progress/demo-coverage.txt; run tests/e2e/demo-coverage.js on a fresh demo start (skills/fixture-seeding.md)\n'
+    else
+      _dc_head="$(head -1 "$_dc" | tr -d '\r' | sed 's/^demo-coverage: //')"
+      _dc_res="$(grep -m1 '^RESULT: ' "$_dc" | tr -d '\r' | sed 's/^RESULT: //')"
+      _dc_first="$(grep -m1 -E '^(empty|NOT DONE): ' "$_dc" | tr -d '\r')"
+      case "$_dc_res" in
+        PASS*) printf 'Demo coverage (stage 6, MANUAL): PASS — %s\n' "$_dc_head" ;;
+        FAIL*) printf 'Demo coverage (stage 6, MANUAL): FAIL — %s; first: %s (docs/progress/demo-coverage.txt)\n' "$_dc_head" "${_dc_first:-see the report}" ;;
+        *)     printf 'Demo coverage (stage 6, MANUAL): unreadable — docs/progress/demo-coverage.txt has no RESULT line; re-run tests/e2e/demo-coverage.js\n' ;;
+      esac
+    fi
+    ;;
+esac
+
+# ---------------------------------------------------------------------------
 # Source sufficiency — was the source actually characterised, or did Stage 0
 # pass on nobody having looked?
 #
@@ -3979,8 +3977,8 @@ else
   SUFF_OUT="$("$SUFF_SCRIPT" report "$PROJECT_DIR" --json --quiet 2>&1)"; SUFF_RC=$?
   case "$SUFF_RC" in
     0)
-      suff_band="$(printf '%s' "$SUFF_OUT" | jq -r '.band // "unknown"' 2>/dev/null || echo unknown)"
-      suff_pct="$(printf '%s' "$SUFF_OUT" | jq -r '.pct // "?"' 2>/dev/null || echo '?')"
+      suff_band="$(printf '%s' "$SUFF_OUT" | mxtk_jq -r '.band // "unknown"' 2>/dev/null || echo unknown)"
+      suff_pct="$(printf '%s' "$SUFF_OUT" | mxtk_jq -r '.pct // "?"' 2>/dev/null || echo '?')"
       SUFF_NOTE="assessed: band=$suff_band pct=$suff_pct — a thin verdict is information, not a refusal"
       ;;
     3)
@@ -4041,7 +4039,7 @@ else
   LEDGER_OUT="$("$LEDGER_SCRIPT" check "$PROJECT_DIR" ${REGISTER:+--register "$REGISTER"} --json --quiet 2>&1)"; LEDGER_RC=$?
   case "$LEDGER_RC" in
     0)
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "accounted for"' 2>/dev/null || echo 'accounted for')"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "accounted for"' 2>/dev/null || echo 'accounted for')"
       LEDGER_OWED=0
       ;;
     1)
@@ -4049,12 +4047,12 @@ else
       # Files on disk and no inventory yet = Stage 0 not started (#635): PENDING, not FAIL. It
       # still BLOCKS Stages 1 and 2 below — PENDING there is just as unfinished.
       [ -f "$PROJECT_DIR/analysis/source-sufficiency.json" ] || LEDGER_STATUS="PENDING"
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "source files owed"' 2>/dev/null || echo 'source files owed')"
-      LEDGER_OWED="$(printf '%s' "$LEDGER_OUT" | jq -r '(.counts.pending // 0) + (.counts.fault // 0) + (.counts.missing // 0) + (.counts.drift // 0)' 2>/dev/null || echo '?')"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "source files owed"' 2>/dev/null || echo 'source files owed')"
+      LEDGER_OWED="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '(.counts.pending // 0) + (.counts.fault // 0) + (.counts.missing // 0) + (.counts.drift // 0)' 2>/dev/null || echo '?')"
       ;;
     3)
       LEDGER_STATUS="MANUAL"
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "nothing to check"' 2>/dev/null || echo 'nothing to check')"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "nothing to check"' 2>/dev/null || echo 'nothing to check')"
       ;;
     *)
       LEDGER_STATUS="MANUAL"
@@ -4133,7 +4131,7 @@ if [ ! -x "$DISP_SCRIPT" ]; then
 else
   DISP_OUT="$("$DISP_SCRIPT" "$PROJECT_DIR" 2>&1)"; DISP_RC=$?
   case "$DISP_RC" in
-    0) DISP_NOTE="$(printf '%s' "$DISP_OUT" | grep -E '^  (CLEAN|newest report)' | tr '\n' ' ' | sed 's/  */ /g')" ;;
+    0) DISP_NOTE="$(printf '%s' "$DISP_OUT" | grep -E '^  (WARN|CLEAN|newest report)' | tr '\n' ' ' | sed 's/  */ /g')" ;;
     1) DISP_STATUS="FAIL"
        DISP_NOTE="a report shows findings/gaps with no matching $PROJECT_DIR/docs/improvement-register.md row — $(printf '%s' "$DISP_OUT" | grep -E '^  FINDING' | tr '\n' ' ' | sed 's/  */ /g')" ;;
     2) DISP_STATUS="MANUAL"
@@ -4791,9 +4789,9 @@ if [ -n "$REQUESTED_STAGE" ]; then
       esac
     fi
     j="$("$OQ_SCRIPT" "$PROJECT_DIR" $arg --json 2>/dev/null || true)"
-    blk="$(printf '%s' "$j" | jq -r '.blocking // 0' 2>/dev/null || echo 0)"
+    blk="$(printf '%s' "$j" | mxtk_jq -r '.blocking // 0' 2>/dev/null || echo 0)"
     [ "${blk:-0}" -gt 0 ] || return 0
-    counts="$(printf '%s' "$j" | jq -r '.counts | "UNRAISED=\(.UNRAISED) UNRECOGNISED=\(.UNRECOGNISED) (of \(.total) examined)"')"
+    counts="$(printf '%s' "$j" | mxtk_jq -r '.counts | "UNRAISED=\(.UNRAISED) UNRECOGNISED=\(.UNRECOGNISED) (of \(.total) examined)"')"
     echo "" >&2
     echo "Gate BLOCKED: $blk question(s) at stage $st have never been raised with the user." >&2
     echo "  $counts" >&2

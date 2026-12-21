@@ -228,6 +228,15 @@ that does the work.
 while six other open PRs each added words; to fit, it merged two sentences in a testing skill and
 landed at 79,997. That one was harmless, but nothing stopped the next one from cutting a STOP row.
 
+## Forks keep one structure — the HAM kit
+
+The HAM kit (a fork of this toolkit) and this toolkit keep **one structure** (owner, 2026-12-16). A file the fork
+keeps lives at upstream's path, and a port lands at the same path on both sides. Every difference, whether a
+deliberate cut, a file not ported yet, or a fork-only path, is a row in the fork's `PARITY.tsv`. The fork's CI
+checks it with `bin/parity-check.sh <upstream> <fork>` against a pinned upstream commit. So when you port
+something between the two kits, keep the path. If you can't, add the row in the same PR. Upstream's CI cannot
+see the fork (it is private), so the check lives on the fork's side.
+
 ## Changelog and contributions
 
 **Every user-visible change appends its `CHANGELOG.md` line in the same commit.** That is the

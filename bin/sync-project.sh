@@ -26,9 +26,11 @@
 #     while it is still an untouched scaffold, and otherwise KEEPS it. Same contract as the
 #     agent stubs below, not the intake one — a triage document has no per-question unit to
 #     append to.
-#   - agent stubs: refreshes only PURE stubs (still carry the STUB marker and at least one
-#     {{PLACEHOLDER}} — i.e. nobody completed them). Completed agents are never touched;
-#     they get a "review against current template" note instead.
+#   - agent stubs: refreshes a stub (STUB marker + at least one {{PLACEHOLDER}}) only when it
+#     is byte-for-byte a template version the toolkit shipped (bin/lib/past-stock.sh). A stub
+#     with local edits — a changed model:/effort: line, a half-filled slot list — is kept and
+#     reported (#914). Completed agents are never touched; they get a "review against current
+#     template" note instead.
 #   - CLAUDE.md baseline routing: report-only (merging prose is an LLM job — see
 #     bootstrap-project.md audit mode).
 #   - CLAUDE.md written by mxcli init before v0.22: its command tables, lint list, skills
@@ -94,6 +96,8 @@ AGENTS="$MXTK_AGENTS"
 # refresh a stale bin/ or tests/e2e/ copy without a flag. See the file's header.
 . "$SCRIPT_DIR/lib/past-stock.sh"
 TK_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# _mxtk_slots: the line-joining placeholder scan is_pure_stub() uses (#926).
+. "$SCRIPT_DIR/lib/placeholders.sh"
 
 # copy_kind <toolkit-rel-path> <src> <dst> — classify a project copy that exists:
 #   "same", "stock:<date>" (an unedited older toolkit version), or "edited".
@@ -116,10 +120,16 @@ copy_kind() {
 # `{{[A-Z_]*[^}]*}}`, was judged a pure stub, and was overwritten with the 4.6 KB template.
 # Measured: this would have destroyed ~33 KB of finished agent files in one project.
 # bin/gate-check.sh's build-ready placeholder scan already carries the same exclusion.
+#
+# The slot scan joins lines first (_mxtk_slots, bin/lib/placeholders.sh): a per-line grep missed
+# mdl-agent's four-line PROJECT_LOCAL_SOURCES_OF_TRUTH slot (#926). "Is a stub" no longer means
+# "safe to overwrite" — section 2 also proves the file is a shipped template version (#914).
 is_pure_stub() {
   local f="$1"
   grep -q "STUB GENERATED" "$f" || return 1
-  grep -q -- '{{[A-Z_]*[^}]*}}' <<<"$(sed 's/{{DOUBLE_BRACE}}//g' "$f")"
+  local slots
+  slots="$(_mxtk_slots "$f")"
+  [ -n "$slots" ]
 }
 
 DIFF_COMPLETED=0
@@ -687,11 +697,18 @@ if [ -d "$AGENT_DIR" ]; then
       echo "${DRY:-}Created: .claude/agents/$a (new since this project was scaffolded)"
       CHANGES=$((CHANGES + 1))
     elif is_pure_stub "$dst"; then
-      # Pure stub, never completed — safe to refresh with the current template.
-      if ! sed "s/{{PROJECT}}/$PROJECT_NAME/g" "$src" | cmp -s - "$dst"; then
+      # A stub — but "still has a slot" does not mean "nobody touched it" (#914): a hand-set
+      # model:/effort: line or a half-filled slot list keeps both the banner and a slot, and the
+      # old test overwrote that work on every run. Refresh only a file that is byte-for-byte a
+      # template version the toolkit shipped; anything else is the project's and is kept.
+      if sed "s/{{PROJECT}}/$PROJECT_NAME/g" "$src" | cmp -s - "$dst"; then
+        :
+      elif _stub_when="$(mxtk_past_stock_rendered "$TK_ROOT" "agents/$a" "$dst" "$PROJECT_NAME")"; then
         sed "s/{{PROJECT}}/$PROJECT_NAME/g" "$src" | w_to "$dst"
-        echo "${DRY:-}Refreshed: .claude/agents/$a (was an untouched stub; template has changed)"
+        echo "${DRY:-}Refreshed: .claude/agents/$a (unedited stub from the toolkit of $_stub_when; differs from the current template)"
         CHANGES=$((CHANGES + 1))
+      else
+        echo "Kept: .claude/agents/$a is a stub that is not provably an unedited template version (local edits, or toolkit history unavailable: a zip or shallow clone) — not refreshed; delete it and re-run sync to take the current template"
       fi
     elif grep -q "$MXTK_OWN_MARKER" "$src" && grep -q "$MXTK_OWN_MARKER" "$dst" \
          && { mxtk_own_unchanged "$AGENT_DIR" "$a" \
@@ -988,7 +1005,7 @@ fi
 # --- 2c. CLAUDE.local.md: append the Wiring block if this project predates it -----------
 # Agents resolve all paths from this block; a project scaffolded before it has none.
 if [ -f "$CL" ] && ! grep -q "## Wiring" "$CL"; then
-  MPR_NAME="$(ls "$PROJECT_DIR"/*.mpr 2>/dev/null | head -1 | xargs -r basename || echo "<name>.mpr")"
+  MPR_NAME="$(for f in "$PROJECT_DIR"/*.mpr; do [ -e "$f" ] && { basename "$f"; exit 0; }; done; echo "<name>.mpr")"
   w_app "$CL" <<EOF
 
 ## Wiring — single source of truth for all paths (agents read THIS block, not per-agent copies)
@@ -1763,6 +1780,25 @@ if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
   fi
 fi
 
+# ── Loop ledgers: .claude/loop/ is machine state, keep it out of git (#941) ──────────────
+# close-task.sh, look-ledger.sh, ready.sh, ci-gates.sh and gate-check.sh all state it is ignored;
+# a project scaffolded before #941 has no line for it. Same shape as the .env block above.
+if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
+   && ! git -C "$PROJECT_DIR" check-ignore -q --no-index .claude/loop/x 2>/dev/null; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "Would add: /.claude/loop/ to .gitignore (machine-local loop ledgers)"
+    CHANGES=$((CHANGES + 1))
+  else
+    _gi_rc=0
+    mxtk_gitignore_ensure "$PROJECT_DIR/.gitignore" .claude/loop '' '# Machine-local loop ledgers (lint, dispatch, look, verify) — summaries are committed under docs/' '/.claude/loop/' || _gi_rc=$?
+    case "$_gi_rc" in
+      0) echo "Added: /.claude/loop/ to .gitignore (machine-local loop ledgers)"; CHANGES=$((CHANGES + 1)) ;;
+      1) echo "Note: /.claude/loop/ is already in .gitignore but git does not treat it as ignored — check for a later '!' line or the file's line endings." ;;
+      *) warn "could not write $PROJECT_DIR/.gitignore — add /.claude/loop/ to it yourself." ;;
+    esac
+  fi
+fi
+
 # ── Progress report session cache: machine-local, keep it out of git ─────────────────────
 # It holds absolute session-log paths (user name, session ids). Same shape as doctor.sh's
 # receipt and toolkit.env lines; a project synced from an older toolkit has no such line.
@@ -1788,6 +1824,31 @@ if [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] \
    && git -C "$PROJECT_DIR" ls-files --error-unmatch .claude/progress-report-sessions.txt >/dev/null 2>&1; then
   echo "Note: .claude/progress-report-sessions.txt is already tracked by git; untrack it with: git rm --cached .claude/progress-report-sessions.txt"
 fi
+
+# ── mxcli binary in the project root: per platform, ~100 MB, keep it out of git (#980) ──────
+# doctor.sh --install fetches mxcli.exe (Git Bash) or mxcli; `mxcli init` leaves the Linux build
+# for the Dev Container. A project scaffolded before #980 has no line for either; field case: a
+# `git add -A` committed a 117 MB mxcli.exe. Only a binary that is actually there gets a line.
+for _mx in mxcli.exe mxcli; do
+  [ "$WIRED" -eq 1 ] && [ -e "$PROJECT_DIR/.git" ] && [ -f "$PROJECT_DIR/$_mx" ] || continue
+  git -C "$PROJECT_DIR" check-ignore -q --no-index "$_mx" 2>/dev/null && continue
+  if git -C "$PROJECT_DIR" ls-files --error-unmatch "$_mx" >/dev/null 2>&1; then
+    echo "Note: $_mx is tracked by git (a per-platform ~100 MB binary); untrack it with: git rm --cached $_mx  (then sync again)"
+    continue
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "Would add: /$_mx to .gitignore (the mxcli binary, per platform)"
+    CHANGES=$((CHANGES + 1))
+    continue
+  fi
+  _gi_rc=0
+  mxtk_gitignore_ensure "$PROJECT_DIR/.gitignore" "$_mx" '' '# The mxcli binary (per platform, ~100 MB) — never committed' "/$_mx" || _gi_rc=$?
+  case "$_gi_rc" in
+    0) echo "Added: /$_mx to .gitignore (the mxcli binary, per platform)"; CHANGES=$((CHANGES + 1)) ;;
+    1) echo "Note: /$_mx is already in .gitignore but git does not treat it as ignored — check for a later '!' line or the file's line endings." ;;
+    *) warn "could not write $PROJECT_DIR/.gitignore — add /$_mx to it yourself." ;;
+  esac
+done
 
 # ── Starlark lint rules ──────────────────────────────────────────────────────────────────
 # Gated on WIRED for the same reason as the crash net: a mistyped path must not scatter

@@ -363,9 +363,14 @@ const fp = s => clean(s).slice(0, 80);
 function addItem(it) { if (itemById[it.id]) return; ITEMS.push(it); itemById[it.id] = it; }
 // What the BRD says about one question: its state and the answer, the consent and the options.
 // state: answered | consented (assumed, owner agreed) | assumed (waiting for confirmation) | open.
+// Settled words: the answered subset of bin/brd-report.sh's RESOLVED_STATES (keep the two in step),
+// read from the status's first word as brd-report.sh does. skills/brd-generation.md's own example
+// writes "Resolved"; reading only ANSWERED pinned such questions as phantom open ones (#942).
+const SETTLED = ['ANSWERED', 'RESOLVED', 'CLOSED', 'DONE', 'CONFIRMED'];
 function qFacts(q) {
   const st = clean(q.status).toUpperCase();
-  const state = st === 'ANSWERED' ? 'answered' : st === 'ASSUMED' ? (clean(q.consentBy) ? 'consented' : 'assumed') : 'open';
+  const w0 = st.split(/[\s.,:;\u2014-]/)[0];
+  const state = SETTLED.includes(w0) ? 'answered' : st === 'ASSUMED' ? (clean(q.consentBy) ? 'consented' : 'assumed') : 'open';
   const opts = Array.isArray(q.options) ? q.options.map(clean).filter(Boolean) : [];
   return { state, status: st, answer: clean(q.answer), answeredBy: clean(q.answeredBy), answeredAt: clean(q.answeredAt),
     consentBy: clean(q.consentBy), consentAt: clean(q.consentAt), options: opts, recommendation: clean(q.recommendation) };

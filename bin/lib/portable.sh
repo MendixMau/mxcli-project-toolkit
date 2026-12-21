@@ -113,3 +113,21 @@ portable_md5() {
   [ -n "$_v" ] || return 1
   printf '%s\n' "${_v%% *}"
 }
+
+# --- jq on Windows (#946) ------------------------------------------------------------------
+#
+# A native jq.exe (winget install jqlang.jq) run from Git Bash writes CRLF, so every captured
+# `jq -r` value carries a trailing \r: `[ "$x" = "true" ]` is never true and `[ "$n" -gt 0 ]`
+# errors "integer expression expected", which reads as false — the open-questions gate then
+# reported "every question has been raised" on Windows with questions never put to the user.
+# mxtk_jq is jq with every \r removed from its output. Output is otherwise byte-for-byte jq's
+# (trailing newlines kept, so `while read` loops see the last line) and the exit status is
+# jq's, so `if ! x="$(mxtk_jq ...)"` and `|| echo 0` fallbacks behave exactly as with bare jq.
+# A no-op on Linux/macOS, where jq writes LF. Standalone scripts that cannot source this file
+# (claude-hooks/, project-bin/) pipe their jq reads through `tr -d '\r'` inline instead.
+mxtk_jq() {
+  local _mxtk_jq_out _mxtk_jq_rc
+  _mxtk_jq_out="$(jq "$@"; _r=$?; printf x; exit "$_r")"; _mxtk_jq_rc=$?
+  printf '%s' "${_mxtk_jq_out%x}" | tr -d '\r'
+  return "$_mxtk_jq_rc"
+}

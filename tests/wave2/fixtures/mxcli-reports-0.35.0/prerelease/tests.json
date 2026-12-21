@@ -1,0 +1,89 @@
+{
+  "kind": "tests",
+  "schema": 1,
+  "project": "ExampleApp",
+  "generated": "2026-12-10 08:06",
+  "mxcli": "v0.35.0",
+  "method": [
+    "Microflow test results and per-test assertion counts come from `mxcli test --junit` (the `assertions` property), run by this command with `--run` or read from `--junit`.",
+    "Static reach: the microflows each `.test.mdl`/`.test.md` test calls (`call microflow` and its setups), plus everything those call in turn through the catalog's `call` references.",
+    "Runtime reach: with `--journeys`, every `Microflow \u003cname\u003e` span that starts inside a journey's time window counts as executed by that journey. This is measured, not estimated — the app was running with `run --local --trace-otlp` into the span collector.",
+    "\"Startup or scheduled\" is the after-startup, before-shutdown and health-check microflows and every scheduled event's microflow, with what they call. Those run without a test and are not counted as gaps; the page lists the two apart.",
+    "Gaps by kind: *callable by a role* has a microflow EXECUTE grant; *seed or demo data* is named like it (seed, demo, sample, mock, fixture, dummy); *no reference in the model* has no `CATALOG.REFS` row pointing at it; the rest are *called by other logic*.",
+    "The app is the project's own modules; Marketplace modules, `System` and `MxTest` are outside."
+  ],
+  "limits": [
+    "Static reach overstates: a microflow that a test enters may have branches no test takes. \"Reached\" means entered, not exercised.",
+    "Nanoflows and page logic are not counted. A page whose data source is a database query runs no microflow, so journeys cannot be seen to reach it through spans.",
+    "Microflows called from Java actions are invisible to the call graph (ako/mxcli#1819), so static reach misses them; runtime reach does not.",
+    "Entity event handlers a test triggers by committing are not followed statically.",
+    "Journeys consume seed data. A run on a database earlier runs used can stop on its own precondition; the database state is stated above when the journey log records it."
+  ],
+  "warnings": [
+    "No microflow tests were found (no tests/ beside the project, no --tests, no --junit)."
+  ],
+  "data": {
+    "scope": {
+      "app": [
+        "FailMod",
+        "MyFirstModule",
+        "ExampleMod"
+      ],
+      "outside": [
+        "Administration",
+        "Atlas_Core",
+        "Atlas_Web_Content",
+        "DataWidgets",
+        "FeedbackModule",
+        "NanoflowCommons",
+        "System",
+        "WebActions"
+      ]
+    },
+    "hasResults": false,
+    "hasJourneys": false,
+    "hasSpans": false,
+    "tests": null,
+    "journeys": null,
+    "microflows": 1,
+    "modules": [
+      {
+        "module": "MyFirstModule",
+        "total": 1,
+        "both": 0,
+        "testsOnly": 0,
+        "journeysOnly": 0,
+        "startup": 0,
+        "neither": 1
+      }
+    ],
+    "totals": {
+      "module": "",
+      "total": 1,
+      "both": 0,
+      "testsOnly": 0,
+      "journeysOnly": 0,
+      "startup": 0,
+      "neither": 1
+    },
+    "gaps": [
+      {
+        "module": "MyFirstModule",
+        "microflows": [
+          "MyFirstModule.MyFirstLogic"
+        ]
+      }
+    ],
+    "reach": {
+      "MyFirstModule.MyFirstLogic": "neither"
+    },
+    "gapKinds": [
+      {
+        "kind": "no reference in the model",
+        "microflows": [
+          "MyFirstModule.MyFirstLogic"
+        ]
+      }
+    ]
+  }
+}

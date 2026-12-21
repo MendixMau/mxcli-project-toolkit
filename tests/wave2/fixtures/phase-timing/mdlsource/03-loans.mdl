@@ -1,0 +1,200 @@
+-- rows: 5,6,7
+-- 03-loans.mdl — Loans module: domain, flows, pages
+mdl 1;
+create module Loans;
+
+create enumeration Loans.LoanStatus (
+  Requested 'Requested',
+  Approved 'Approved',
+  Rejected 'Rejected',
+  CheckedOut 'Checked out',
+  Returned 'Returned',
+  Overdue 'Overdue'
+);
+
+create persistent entity Loans.LoanRequest (
+  RequestedFrom: datetime not null,
+  RequestedTo: datetime not null,
+  Status: Loans.LoanStatus default Requested,
+  Reason: string(500)
+);
+
+create association Loans.LoanRequest_Item
+from Loans.LoanRequest to Catalogue.Item
+type reference;
+
+create association Loans.LoanRequest_Account
+from Loans.LoanRequest to Administration.Account
+type reference;
+
+create module role Loans.Borrower description 'Requests items';
+create module role Loans.Steward description 'Approves and checks loans';
+
+grant create, read *, write * on entity Loans.LoanRequest to Loans.Borrower where [Loans.LoanRequest_Account = '[%CurrentUser%]'];
+grant create, delete, read *, write * on entity Loans.LoanRequest to Loans.Steward;
+
+create microflow Loans.ACT_Loan_Submit (
+  $Loan: Loans.LoanRequest
+)
+returns boolean
+begin
+  declare $IsValid boolean = true;
+  if $Loan/Reason = empty then
+    validation feedback $Loan/Reason message 'Reason is required';
+    set $IsValid = false;
+  end if;
+  if $Loan/RequestedTo < $Loan/RequestedFrom then
+    validation feedback $Loan/RequestedTo message 'To date must not be before from date';
+    set $IsValid = false;
+  end if;
+  if $Loan/RequestedTo > addDays($Loan/RequestedFrom, 14) then
+    validation feedback $Loan/RequestedTo message 'Maximum loan length is 14 days';
+    set $IsValid = false;
+  end if;
+  if $IsValid then
+    retrieve $Me from Administration.Account where [id = '[%CurrentUser%]'] first;
+    change $Loan (Status = Loans.LoanStatus.Requested, LoanRequest_Account = $Me);
+    commit $Loan;
+    close page;
+  end if;
+  return $IsValid;
+end;
+
+create microflow Loans.ACT_Loan_Approve (
+  $Loan: Loans.LoanRequest
+)
+returns boolean
+begin
+  change $Loan (Status = Loans.LoanStatus.Approved);
+  commit $Loan;
+  return true;
+end;
+
+create microflow Loans.ACT_Loan_Reject (
+  $Loan: Loans.LoanRequest
+)
+returns boolean
+begin
+  change $Loan (Status = Loans.LoanStatus.Rejected);
+  commit $Loan;
+  return true;
+end;
+
+create microflow Loans.ACT_Loan_CheckOut (
+  $Loan: Loans.LoanRequest
+)
+returns boolean
+begin
+  retrieve $Item from $Loan/Loans.LoanRequest_Item;
+  change $Loan (Status = Loans.LoanStatus.CheckedOut);
+  commit $Loan;
+  change $Item (Available = false);
+  commit $Item;
+  return true;
+end;
+
+create microflow Loans.ACT_Loan_CheckIn (
+  $Loan: Loans.LoanRequest
+)
+returns boolean
+begin
+  retrieve $Item from $Loan/Loans.LoanRequest_Item;
+  change $Loan (Status = Loans.LoanStatus.Returned);
+  commit $Loan;
+  change $Item (Available = true);
+  commit $Item;
+  return true;
+end;
+
+grant execute on microflow Loans.ACT_Loan_Submit to Loans.Borrower, Loans.Steward;
+grant execute on microflow Loans.ACT_Loan_Approve to Loans.Steward;
+grant execute on microflow Loans.ACT_Loan_Reject to Loans.Steward;
+grant execute on microflow Loans.ACT_Loan_CheckOut to Loans.Steward;
+grant execute on microflow Loans.ACT_Loan_CheckIn to Loans.Steward;
+
+create page Loans.Loan_Request
+(
+  params: ( $Loan: Loans.LoanRequest ),
+  title: 'Request an item',
+  layout: Atlas_Core.PopupLayout
+)
+{
+  dataview dv (datasource: $Loan) {
+    combobox cmbItem (label: 'Item', Association: LoanRequest_Item, datasource: database Catalogue.Item where [Available = true], CaptionAttribute: Name)
+    datepicker dpFrom (label: 'From', attribute: RequestedFrom)
+    datepicker dpTo (label: 'To', attribute: RequestedTo)
+    textarea taReason (label: 'Reason', attribute: Reason)
+    footer {
+      actionbutton btnSubmit (caption: 'Submit', action: call microflow Loans.ACT_Loan_Submit(Loan = $Loan), buttonstyle: success)
+      actionbutton btnCancel (caption: 'Cancel', action: cancel changes)
+    }
+  }
+};
+
+create page Loans.Loan_My
+(
+  title: 'My loans',
+  layout: Atlas_Core.Atlas_Default
+)
+{
+  dynamictext heading (content: 'My loans', rendermode: H2)
+  actionbutton btnNew (caption: 'Request an item', action: create object Loans.LoanRequest then show page Loans.Loan_Request, buttonstyle: primary)
+  datagrid MyGrid (
+    datasource: database from Loans.LoanRequest sort by RequestedFrom desc,
+    PagingPosition: bottom
+  ) {
+    column (attribute: LoanRequest_Item/Name, caption: 'Item') { }
+    column (attribute: RequestedFrom, caption: 'From') { }
+    column (attribute: RequestedTo, caption: 'To') { }
+    column (attribute: Status, caption: 'Status') { }
+  }
+};
+
+create page Loans.Loan_Queue
+(
+  title: 'Approval queue',
+  layout: Atlas_Core.Atlas_Default
+)
+{
+  dynamictext heading (content: 'Approval queue', rendermode: H2)
+  datagrid QueueGrid (
+    datasource: database from Loans.LoanRequest where [Status = 'Requested'] sort by RequestedFrom asc,
+    PagingPosition: bottom
+  ) {
+    column (attribute: LoanRequest_Item/Name, caption: 'Item') { }
+    column (attribute: LoanRequest_Account/FullName, caption: 'Borrower') { }
+    column (attribute: RequestedFrom, caption: 'From') { }
+    column (attribute: RequestedTo, caption: 'To') { }
+    column (attribute: Reason, caption: 'Reason') { }
+    column (caption: 'Actions') {
+      actionbutton btnApprove (caption: 'Approve', action: call microflow Loans.ACT_Loan_Approve(Loan = $currentObject), buttonstyle: success)
+      actionbutton btnReject (caption: 'Reject', action: call microflow Loans.ACT_Loan_Reject(Loan = $currentObject), buttonstyle: danger)
+    }
+  }
+};
+
+create page Loans.Loan_Desk
+(
+  title: 'Check-out / check-in',
+  layout: Atlas_Core.Atlas_Default
+)
+{
+  dynamictext heading (content: 'Check-out / check-in', rendermode: H2)
+  datagrid DeskGrid (
+    datasource: database from Loans.LoanRequest where [Status = 'Approved' or Status = 'CheckedOut' or Status = 'Overdue'] sort by RequestedFrom asc,
+    PagingPosition: bottom
+  ) {
+    column (attribute: LoanRequest_Item/Name, caption: 'Item') { }
+    column (attribute: LoanRequest_Account/FullName, caption: 'Borrower') { }
+    column (attribute: Status, caption: 'Status') { }
+    column (caption: 'Actions') {
+      actionbutton btnOut (caption: 'Check out', action: call microflow Loans.ACT_Loan_CheckOut(Loan = $currentObject))
+      actionbutton btnIn (caption: 'Check in', action: call microflow Loans.ACT_Loan_CheckIn(Loan = $currentObject))
+    }
+  }
+};
+
+grant view on page Loans.Loan_Request to Loans.Borrower;
+grant view on page Loans.Loan_My to Loans.Borrower;
+grant view on page Loans.Loan_Queue to Loans.Steward;
+grant view on page Loans.Loan_Desk to Loans.Steward;

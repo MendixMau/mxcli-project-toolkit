@@ -131,8 +131,8 @@ hits=$(scan perl -CSD -ne 'if (/[\x{3040}-\x{30ff}\x{4e00}-\x{9faf}\x{ac00}-\x{d
 hits=$(scan grep -IinE "(ESpace|Entity|Action|WebScreen|Structure|Attribute|SystemRole|RoleReference|Permission):[A-Za-z0-9][A-Za-z0-9+/=_-]{19,}" -- | grep -v "EXAMPLE" || true)
 [ -n "$hits" ] && { report "typed OutSystems GUID found (real module key?):"; echo "$hits"; }
 
-# 4) Local filesystem paths.
-hits=$(scan grep -IilE "/Users/[a-z]|/home/[a-z]" -- | grep -v '^bin/check-no-client-data.sh$' || true)
+# 4) Local filesystem paths. Case-sensitive: GitHub API URLs carry /users/<login>.
+hits=$(scan grep -IlE "/Users/[A-Za-z]|/home/[A-Za-z]" -- | grep -v '^bin/check-no-client-data.sh$' || true)
 [ -n "$hits" ] && { report "local home-directory path found in:"; echo "$hits"; }
 
 # 5) Contact details. Public/vendor addresses are allowed; anything else is a hit.

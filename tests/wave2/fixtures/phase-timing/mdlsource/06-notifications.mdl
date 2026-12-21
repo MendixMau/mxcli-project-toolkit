@@ -1,0 +1,102 @@
+-- rows: 9
+-- 06-notifications.mdl — Notifications module + approve/reject hooks + daily overdue sweep
+mdl 1;
+create module Notifications;
+
+create persistent entity Notifications.Notification (
+  Message: string(500) not null,
+  CreatedOn: datetime,
+  IsRead: boolean default false
+);
+
+create association Notifications.Notification_Account
+from Notifications.Notification to Administration.Account
+type reference;
+
+create module role Notifications.Borrower description 'Reads own notifications';
+create module role Notifications.Steward description 'Sees notifications';
+
+grant read *, write * on entity Notifications.Notification to Notifications.Borrower where [Notifications.Notification_Account = '[%CurrentUser%]'];
+grant read * on entity Notifications.Notification to Notifications.Steward;
+
+create microflow Notifications.SUB_Notify (
+  $Recipient: Administration.Account,
+  $Text: string
+)
+returns boolean
+begin
+  $N = create Notifications.Notification (Message = $Text, CreatedOn = [%CurrentDateTime%]);
+  change $N (Notification_Account = $Recipient);
+  commit $N without events;
+  return true;
+end;
+
+grant execute on microflow Notifications.SUB_Notify to Notifications.Borrower, Notifications.Steward;
+
+create page Notifications.Notification_My
+(
+  title: 'My notifications',
+  layout: Atlas_Core.Atlas_Default
+)
+{
+  dynamictext heading (content: 'My notifications', rendermode: H2)
+  datagrid NotifGrid (
+    datasource: database from Notifications.Notification sort by CreatedOn desc,
+    PagingPosition: bottom
+  ) {
+    column (attribute: CreatedOn, caption: 'When') { }
+    column (attribute: Message, caption: 'Message') { }
+  }
+};
+
+grant view on page Notifications.Notification_My to Notifications.Borrower, Notifications.Steward;
+
+create or modify microflow Loans.ACT_Loan_Approve (
+  $Loan: Loans.LoanRequest
+)
+returns boolean
+begin
+  change $Loan (Status = Loans.LoanStatus.Approved);
+  commit $Loan;
+  retrieve $Who from $Loan/LoanRequest_Account;
+  $Ok = call microflow Notifications.SUB_Notify(Recipient = $Who, Text = 'Your loan request was approved');
+  return true;
+end;
+
+create or modify microflow Loans.ACT_Loan_Reject (
+  $Loan: Loans.LoanRequest
+)
+returns boolean
+begin
+  change $Loan (Status = Loans.LoanStatus.Rejected);
+  commit $Loan;
+  retrieve $Who from $Loan/LoanRequest_Account;
+  $Ok = call microflow Notifications.SUB_Notify(Recipient = $Who, Text = 'Your loan request was rejected');
+  return true;
+end;
+
+create microflow Loans.SE_MarkOverdue ()
+returns boolean
+begin
+  retrieve $Late from Loans.LoanRequest where [Status = 'CheckedOut' and RequestedTo < '[%CurrentDateTime%]'];
+  loop $L in $Late
+  begin
+    change $L (Status = Loans.LoanStatus.Overdue);
+    commit $L;
+    retrieve $Who from $L/LoanRequest_Account;
+    $Ok = call microflow Notifications.SUB_Notify(Recipient = $Who, Text = 'Your loan is overdue');
+  end loop;
+  return true;
+end;
+
+grant execute on microflow Loans.ACT_Loan_Approve to Loans.Steward;
+grant execute on microflow Loans.ACT_Loan_Reject to Loans.Steward;
+
+create scheduled event Loans.SE_MarkOverdueDaily (
+  Microflow: Loans.SE_MarkOverdue,
+  Repeat: Daily,
+  HourOfDay: 2,
+  MinuteOfHour: 0,
+  TimeZone: Server,
+  Enabled: true
+);

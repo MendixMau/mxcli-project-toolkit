@@ -1,0 +1,16 @@
+Sources of the JSON in this directory (kept out of the JSON files themselves).
+
+CAPTURED, verbatim (2026-12-21, PR #1001 capture job, `bin/upstream-watch.sh --capture`):
+  releases-nightly-only.json   gh api repos/mendixlabs/mxcli/releases?per_page=3 (renamed from
+                               releases.json). All three entries are nightly prereleases.
+  releases-stable.json         four whole objects, unedited, taken from the array of
+                               gh api repos/mendixlabs/mxcli/releases?per_page=30 (job on 38c40212):
+                               v0.38.0, v0.37.0, v0.32.0, v0.31.0 (every stable release in that
+                               capture runs v0.38.0 down to v0.29.0). `--reuse-build` appears only in
+                               v0.32.0; `mx check` appears in all four.
+  issue-1061.json issue-1224.json   gh api repos/mendixlabs/mxcli/issues/<n>  (closed, completed)
+  issue-1227.json issue-1229.json   same, pull requests; note `pull_request.merged_at` is null
+                               in this endpoint even for a merged PR.
+
+issue-open.json is a hand-shaped template for an OPEN upstream issue (no open item was captured).
+The test builds its mixed list (nightlies on top of stable) from the two release files.

@@ -6,6 +6,7 @@
 //   node tests/e2e/page-audit.js --static-only      # model-side only, app may be down
 //   node tests/e2e/page-audit.js --page Sales.Order_Detail
 //   node tests/e2e/page-audit.js --positive-control # prove every category can go red
+//   MXTK_MAX_PARALLEL=1 node tests/e2e/page-audit.js  # force the serial sweep (default: N from parallel-budget.js)
 //
 // Output: tests/e2e/artifacts/page-audit.json          (one artifact, per-page sections)
 //         tests/e2e/artifacts/page-audit-control.json  (--positive-control; own file —
@@ -537,8 +538,13 @@ async function liveSweep(pages, perPage) {
   catch (e) { return faultAll(`playwright is not installed: ${e.message}`); }
 
   const nav = navMapFromModel();
+  let PBprobe = null; try { PBprobe = require('./parallel-budget'); } catch (e) { /* serial */ }
+  const availBefore = PBprobe ? PBprobe.readProbes().availMB : NaN;
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const ctx0 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx0.newPage();
+  const extraContexts = [];
+  let storageState = null;
   fs.mkdirSync(ARTIFACTS, { recursive: true });
 
   try {
@@ -558,8 +564,12 @@ async function liveSweep(pages, perPage) {
     await page.fill('#passwordInput, input[name="password"], #password', signInPass).catch(() => {});
     await page.click('#loginButton, button[type="submit"], .login-button').catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+    storageState = await ctx0.storageState().catch(() => null);
 
-    for (const qn of pages) {
+    // One page visit. `page` is any signed-in page of this app; rows go to a per-page array so that
+    // parallel workers cannot interleave them (the caller re-assembles in page order).
+    const visitPage = async (page, qn) => {
+      const out = [];
       const mod = moduleOf(qn);
       const target = nav.map.get(qn);
       const shot = path.join(ARTIFACTS, `page-audit-${qn}.png`);
@@ -602,17 +612,17 @@ async function liveSweep(pages, perPage) {
       }
 
       if (!navigated) {
-        rows.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
+        out.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
           category: 'live', severity: 'P2', title: 'page screenshot captured',
           verdict: 'fault', detail: why,
           remediation: `Give ${qn} a navigation entry point, or record it as a runtime-only entry in .claude/loop/page-scope.json with the microflow that opens it. A page nobody can click to is unreviewable and probably unreachable for users too.` }));
         for (const rule of R.LIVE_RULES) {
-          rows.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+          out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
             category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
             detail: `not measured: ${why}`, cite: rule.cite,
             remediation: 'Restore a clickable route to this page, then re-run.' }));
         }
-        continue;
+        return out;
       }
 
       await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
@@ -624,7 +634,7 @@ async function liveSweep(pages, perPage) {
       const captured = fs.existsSync(shot);
       if (pp && captured) pp.screenshot = path.relative(ROOT, shot);
       if (pp && fs.existsSync(top)) pp.screenshotTop = path.relative(ROOT, top);
-      rows.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
+      out.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
         category: 'live', severity: 'P2', title: 'page screenshot captured',
         verdict: captured ? 'pass' : 'fault',
         detail: captured ? path.relative(ROOT, shot) : 'screenshot call produced no file',
@@ -649,14 +659,14 @@ async function liveSweep(pages, perPage) {
 
       for (const rule of R.LIVE_RULES) {
         if (!probe) {
-          rows.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+          out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
             category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
             detail: `not measured: ${why}`, cite: rule.cite,
             remediation: 'Re-run with the app up.' }));
-          continue;
+          return out;
         }
         const res = runRule(rule, { qn, module: mod, probe });
-        rows.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+        out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
           category: 'live', severity: rule.severity, title: rule.title,
           verdict: res.verdict, detail: res.notApplicable ? `n/a — ${res.detail}` : res.detail,
           cite: rule.cite, findings: res.findings.length ? res.findings : undefined,
@@ -667,7 +677,59 @@ async function liveSweep(pages, perPage) {
             where: res.findings, remediation: res.remediation });
         }
       }
+          return out;
+    };
+
+    // Work queue over N workers. Worker 0 is the signed-in `page`; extra workers are contexts that
+    // reuse its storageState, so extra contexts cost no extra Mendix session. N=1 is the serial
+    // loop this file always ran. Results land by index, so the report order never depends on timing.
+    // Every visit is read-only (navigate by click, screenshot, DOM probe), so sharding is safe.
+    const results = new Array(pages.length);
+    let next = 0;
+    const runWorker = async (pg) => {
+      for (;;) {
+        const i = next++;
+        if (i >= pages.length) return;
+        results[i] = await visitPage(pg, pages[i]);
+      }
+    };
+    let PB = null; try { PB = require('./parallel-budget'); } catch (e) { PB = null; }
+    let d = { n: 1, reason: PB ? 'serial: single page' : 'serial: parallel-budget.js not installed' };
+    let perContextMB;
+    if (PB && pages.length > 1 && !storageState) d = { n: 1, reason: 'serial: no storageState to share' };
+    else if (PB && pages.length > 1) {
+      try {
+        const nowMB = PB.readProbes().availMB;
+        const delta = Number.isFinite(availBefore) && Number.isFinite(nowMB) ? availBefore - nowMB : NaN;
+        perContextMB = delta > 50 ? delta : undefined;       // measured: browser + first context + sign-in
+        let mprAbs = null; try { mprAbs = PROJ.mpr; } catch (e) { /* no .mpr */ }
+        const logs = R.runtimeLogCandidates(ROOT, mprAbs).filter((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } });
+        const licence = PB.parseLicence(logs.length ? fs.readFileSync(logs[0], 'utf8') : '');
+        const inUse = licence.kind === 'trial' ? PB.probeSessionsInUse(MXCLI, mprAbs || MPR, ROOT) : 0;
+        d = PB.decide({ probes: PB.readProbes(), perContextMB, items: pages.length, licence, sessionsInUse: inUse, roles: 1, sessionsPerContext: 0 });
+      } catch (e) { d = { n: 1, reason: `serial: budget error ${String(e.message).slice(0, 80)}` }; }
     }
+    let line = `parallel: N=${d.n} (${d.reason})`;
+    const tLive = Date.now();
+    const workers = [runWorker(page)];
+    for (let started = 1; started < d.n; started++) {
+      try {
+        const ok = PB.canStartMore(PB.readProbes(), perContextMB);
+        if (!ok.ok) { line += `; stopped at ${started} contexts: ${ok.why}`; break; }
+        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState });
+        extraContexts.push(ctx);
+        const pg = await ctx.newPage();
+        workers.push((async () => {
+          await pg.goto(`${app.baseUrl}/index.html`, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+          await settle(pg, { timeout: 20000, fallbackMs: 600 });
+          await runWorker(pg);
+        })());
+      } catch (e) { line += `; stopped at ${started} contexts: ${String(e.message).slice(0, 60)}`; break; }
+    }
+    console.log(line);
+    await Promise.all(workers);
+    console.log(`live sweep: ${pages.length} pages in ${((Date.now() - tLive) / 1000).toFixed(1)} s`);
+    for (const r of results) rows.push(...(r || []));
   } finally {
     // Release the Mendix session before closing: a closed browser does NOT free a seat, and a trial
     // licence caps live sessions (speed experiment E2). Same xas `logout` + CSRF token as
@@ -680,6 +742,7 @@ async function liveSweep(pages, perPage) {
         body: JSON.stringify({ action: 'logout', params: {} }) });
       return r.status === 200;
     }).catch(() => false), new Promise((r) => setTimeout(() => r(false), 5000))]);
+    for (const c of extraContexts) await c.close().catch(() => {});
     await browser.close().catch(() => {});
   }
   return { rows, app, reason: null };

@@ -1,0 +1,181 @@
+Run microflow tests defined in .test.mdl or .test.md files.
+
+Tests use MDL syntax with javadoc-style annotations for expectations:
+
+  /**
+   * @test String concatenation
+   * @expect $result = 'John Doe'
+   */
+  $result = CALL MICROFLOW MyModule.ConcatNames(
+    FirstName = 'John', LastName = 'Doe'
+  );
+  /
+
+An @expect or @verify may run over several lines: its text continues, as a
+javadoc tag's does, to the next @tag or the end of the comment, and all of it
+is the assertion. Put a test's description before its first tag — text after an
+@expect that is not part of the expression makes the assertion an ERROR rather
+than being ignored.
+
+Check a test file without running it with 'mxcli check file.test.mdl -p app.mpr'.
+A test file creates nothing itself: when its tests call what a setup script
+creates, check the two together, setup first ('mxcli check setup.mdl
+file.test.mdl -p app.mpr').
+
+With --local the app runs on mxcli's own runtime instead of a container — the
+same boot as 'mxcli run --local', so no Docker daemon is needed. It uses its own
+ports (8081/8091) and its own '<project>_test' database, so a warm 'run --local'
+loop can keep serving the same project while tests run.
+
+--local also uses a different, better mechanism to run the tests:
+
+  1. Parses test files and extracts test blocks with @test/@expect annotations
+  2. Generates one microflow per test, plus a Java action that registers a
+     token-guarded HTTP endpoint
+  3. Boots the app once — startup registers the endpoint and then runs your own
+     after-startup microflow, so tests see the app as it really boots. No test
+     runs during startup
+  4. Invokes each test by name over HTTP; the verdict comes back in the response
+  5. Restores original project settings
+
+Your after-startup microflow running is what makes a suite behave the same under
+--local and --attach. Pass --skip-app-startup for an empty, deterministic
+baseline instead — the run always prints which of the two it did.
+
+Because each test is its own microflow invoked on its own, a test that throws
+fails only itself instead of ending the run, and results are returned rather
+than recovered from the runtime log.
+
+It also makes @cleanup real. By default (@cleanup rollback) each test runs in a
+transaction the endpoint rolls back afterwards, so its database writes do not
+survive — use @cleanup none when the writes are the point. The Docker path
+always commits: it runs tests inside the after-startup action and has no
+context of its own to roll back.
+
+The endpoint is only reachable from loopback, only with a per-run token passed
+to the runtime through its environment (never written into your project), and
+will only ever invoke the generated MxTest.Test_* microflows. With no token in
+the environment it is not registered at all, so a project that kept the MxTest
+module through a failed cleanup exposes nothing when deployed elsewhere.
+
+--local --watch keeps the runtime and the build server up between runs and
+re-runs the suite on every change — to a test file, or to the project's model.
+The first run pays the cold boot (~30s); each one after it is a warm rebuild
+(~1-4s) plus the tests themselves (milliseconds). Editing a microflow and seeing
+whether it still passes is the loop this exists for. Ctrl-C stops watching and
+restores the project.
+
+--local boots against a scratch PostgreSQL database (<app>_test), provisioning it
+when missing, so a 'run --local' dev loop can keep serving the project while the
+tests run. --db-type hsqldb boots on the runtime's built-in file database instead:
+no database server and no provisioning, so it works where no PostgreSQL is
+available. It is a scratch database too, separate from the one
+'run --local --db-type hsqldb' uses. --db-type applies only to --local.
+
+--attach skips the boot entirely and runs against an app already started with
+'mxcli run --local --test-endpoint'. That app's runtime is already warm, so a run
+costs only the test-microflow injection, a warm rebuild, and the tests: about two
+seconds, with no cold boot at all. It combines with --watch.
+
+The trade is deliberate and worth knowing: the tests run against the running
+app's database, not a scratch one, so they can leave data behind in the app you
+are looking at. An attach only ever adds and removes its own test microflows —
+the endpoint and the after-startup setting belong to the app hosting them. A
+change that needs a runtime restart (a new entity or association) is refused,
+since that runtime belongs to the other process.
+
+Without --local the Docker path is used instead: the suite is compiled into a
+single after-startup microflow, the container is restarted, and results are
+parsed out of its log. Pass --legacy-runner to use that mechanism on a local run
+too, if the endpoint ever misbehaves.
+
+Supports two file formats:
+  .test.mdl  — Pure MDL test blocks separated by /
+  .test.md   — Markdown specification with embedded mdl-test code blocks
+
+Examples:
+  # Run tests from a test file
+  mxcli test tests/microflows.test.mdl -p app.mpr
+
+  # Run all tests in a directory, subfolders included (tests/Sales/*.test.mdl)
+  mxcli test tests/ -p app.mpr
+
+  # Discovery is fully recursive: point at the tests folder, not the project
+  # root (mxcli test . would search deployment/, node_modules/, javasource/ ...).
+  # A symlinked subfolder is not followed; an unreadable one is reported and
+  # the tests in the other folders still run.
+
+  # Folders starting with _ below the one you name are skipped (and listed);
+  # name one to run it, e.g. a positive-control suite
+  mxcli test tests/unit/_control -p app.mpr
+
+  # Output JUnit XML for CI
+  mxcli test tests/ -p app.mpr --junit results.xml
+
+  # Fail the run on any test that asserts nothing
+  mxcli test tests/ -p app.mpr --local --require-assertions
+
+  # List tests without executing
+  mxcli test tests/ -p app.mpr --list
+
+  # Run without Docker, on mxcli's own local runtime
+  mxcli test tests/ -p app.mpr --local
+
+  # ...on the built-in file database, with no PostgreSQL on the machine
+  mxcli test tests/ -p app.mpr --local --db-type hsqldb
+
+  # ...on other ports, when 8081/8091/6544 are taken (e.g. by an editor helper)
+  mxcli test tests/ -p app.mpr --local --app-port 9081 --admin-port 9091 --serve-port 7544
+
+  # Keep the runtime warm and re-run on every change
+  mxcli test tests/ -p app.mpr --local --watch
+
+  # Run against an app already up (mxcli run --local --test-endpoint) — no boot
+  mxcli test tests/ -p app.mpr --attach
+
+  # ...and re-run on every change, still without owning the runtime
+  mxcli test tests/ -p app.mpr --attach --watch
+
+  # Skip build (reuse existing deployment)
+  mxcli test tests/ -p app.mpr --skip-build
+
+  # Verbose output (show all runtime logs)
+  mxcli test tests/ -p app.mpr --verbose
+
+Usage:
+  mxcli test <file|dir> [file|dir...] [flags]
+
+Flags:
+      --admin-port int         With --local, M2EE admin API port for the test app (default 8091)
+      --app-port int           With --local, HTTP port for the test app (default 8081)
+      --attach                 Run against an app already started with 'mxcli run --local --test-endpoint' instead of booting one (tests hit that app's database)
+      --color                  Use colored output
+      --configuration string   With --local, which project configuration's constant values to run the tests with (default: the only one, or "Default") — the same resolution 'mxcli run --local' uses, so a suite sees the same constants either way
+      --constant stringArray   With --local, set a constant for THIS RUN only: Module.Name=value (repeatable). Never written to the project. A literal value is visible in shell history and in ps; Module.Name=@env:VAR reads an environment variable and Module.Name=@file:path reads a file (owner-only permissions, checked on Unix and not on Windows) instead, and @@ starts a literal value with @ — see docs/11-proposals/PROPOSAL_constant_values.md
+      --db-type string         With --local, the database the scratch app boots on: postgresql (default) or hsqldb (the runtime's built-in file database — no server and no provisioning, so it works without PostgreSQL). Either way each run starts the <app>_test database empty. Same values as 'run --local --db-type'
+  -h, --help                   help for test
+  -j, --junit string           Write JUnit XML results to file
+      --legacy-runner          With --local, run tests from the after-startup microflow and parse the log, instead of over the test endpoint
+  -l, --list                   List tests without executing
+      --local                  Run on mxcli's local runtime instead of Docker (no daemon needed)
+      --mxbuild-path string    With --local, the mxbuild to build with, overriding resolution (Studio Pro's bundled mxbuild on macOS/Windows, the cached CDN download on Linux); also settable as MXCLI_MXBUILD_PATH
+      --require-assertions     Report a test that asserts nothing as an ERROR instead of a pass
+      --reuse-build            With --local, skip the injection and the build when the previous run's deployment is the build this run would make (same project files, tests and mxcli); any difference builds as usual
+      --serve-port int         With --local, mxbuild --serve port for the test build (default 6544)
+      --skip-app-startup       With --local, do not run the project's own after-startup microflow during the test run (it runs by default, so tests see the app as it really boots)
+  -s, --skip-build             Skip build step (reuse existing deployment)
+  -t, --timeout string         Timeout for runtime startup and test execution (default "5m")
+  -v, --verbose                Show all runtime log output
+  -w, --watch                  With --local, keep the runtime warm and re-run the suite on every test or model change (Ctrl-C to stop)
+
+Global Flags:
+      --engine string     Deprecated and ignored: there is one model engine. Kept so scripts pinning the old one keep running.
+      --json              Output in JSON format
+      --mcp string        Route model writes to a live Studio Pro MCP server (e.g. http://localhost:7782/mcp); reads come from -p
+      --mcp-check         After the command, run Studio Pro's project-wide error check (ped_check_errors, Studio Pro 11.15+) and print the report
+      --mcp-dial string   Override the TCP address dialed for --mcp (e.g. host.docker.internal:7782 from a devcontainer)
+      --mcp-run           After the command, start the app in Studio Pro (mendix_app handler, Studio Pro 11.16+) and print its URL
+      --mcp-trace         Print each MDL command with the PED tool calls it makes (implies --mcp-verbose; requires --mcp)
+      --mcp-verbose       Print each PED tool call the MCP backend makes (requires --mcp)
+  -p, --project string    Path to Mendix project (.mpr file)
+  -q, --quiet             No warning banner, and no connection or status messages (catalog build progress included)

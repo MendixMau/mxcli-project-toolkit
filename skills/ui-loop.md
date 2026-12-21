@@ -200,7 +200,7 @@ diagnosis rounds spent on "defects" that were a stale runtime (#284, #275, #285)
 
 | Watch applies it (~4 s reload) | Watch does NOT apply it — restart the app |
 |---|---|
-| `ALTER PAGE` / `ALTER SNIPPET` edits to an existing page: widgets, captions, classes, visibility | a microflow created, dropped, or dropped and recreated — the old body keeps serving |
+| `ALTER PAGE` / `ALTER SNIPPET` edits to an existing page: widgets, captions, classes, visibility | a microflow created, dropped, or dropped and recreated — the old body keeps serving (**v0.26 era; mxcli v0.33.1 hot-applies it, see "Hot fix loop"**) |
 | a new or changed snippet | a new attribute (stored or calculated), a new entity |
 | `create or replace page` of a page that already exists | a GRANT / REVOKE, a new module role or user role |
 | | a new page (`create page`), or a page that gets a `Url` — the route table predates it and the deep link lands on Home |
@@ -248,6 +248,35 @@ log's `successfully started` lines with the times first: 7 starts in ~90 min of 
 with the reports (#337). That is a **timing match**; no session table was inspected, and sessions
 do persist in `System.Session` across a container restart (`measured-claims.md`), so the
 mechanism is open.
+
+## Hot fix loop — LOOK rounds and post-release fixes
+
+**Trigger:** a LOOK or review round has produced a list of page or microflow fixes, or a post-release
+fix round is about to start. Do not run exec, rebuild, restart, boot and retest per fix: one
+watched app serves the whole round.
+
+1. Once per round, `./mxcli run --local --watch --detach --db-type hsqldb -p <app>.mpr` (own ports if
+   another app runs; `./mxcli run status -p <app>.mpr` says whether one already does).
+2. Per fix: `./bin/exec.sh <fix>.mdl`, nothing else. exec.sh keeps every guard and its gate runs on a
+   copy while the watcher is paused, so the two do not fight (probed). When the watcher is a detached
+   run, its last line `→ Watch:` is the watcher's own verdict from `mxcli run wait`, not the table's guess:
+   `build #N via reload in Ns` = it is live, screenshot it now; `the watcher already restarted the
+   runtime` = a domain change, it is live, sign in again, **do not also run `app-restart.sh`**;
+   `could NOT apply this` = read the CE it prints, the app still serves the old model.
+3. Re-look at the page you changed, as before (ledger, one LOOK per page). Only a domain change
+   (entity, attribute, association) restarts, and the watcher does that itself.
+
+**Measured** (mxcli v0.33.1, small app, 2026-12-21; edit to applied, watcher alone / through exec.sh):
+page edit 5-9 s / 29 s first run, 13-16 s warm; microflow create, drop, drop-and-recreate 3-5 s /
+13-18 s, and `mxcli test --attach` saw the NEW body; entity added 31-38 s (watcher restarts itself).
+One microflow fix cycle: 62 s (exec 18 s, then the `app-restart.sh` the old table prescribed, 44 s)
+before, 33 s after. The gate, not the app, is now the floor.
+
+**Not proven on a hot-patched runtime.** The hot app is for iterating only. Before the module's
+final LOOK, the final-look pass and the journeys: `./bin/app-restart.sh` (a fresh boot of the model on
+disk; `module-close.sh` already builds in full), then look and journey against that. New page with a
+`Url`, grants, roles and theme SCSS/JS stay on the restart column above: the watcher reported a
+reload for a new routed page in the probe, but no browser confirmed the deep link.
 
 ## When it finds something — which side is actually wrong
 

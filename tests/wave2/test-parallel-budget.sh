@@ -79,6 +79,11 @@ echo "== platforms =="
 eq "Windows / Git Bash: no probe -> serial with a note" 'const p=M.readProbes({platform:"win32"}); out(p.ok+":"+/win32/.test(p.note)+":"+D({probes:p}).n)' "false:true:1"
 eq "Linux probe reads the real capture" 'const p=M.readProbes({platform:"linux",meminfo:MEM,cores:4,load1:0.1}); out(p.ok&&p.availMB>0)' "true"
 eq "Linux probe on garbage meminfo -> not ok, no throw" 'out(M.readProbes({platform:"linux",meminfo:"nonsense"}).ok)' "false"
+# cgroup v2 text is hand-written from the kernel's documented format (no cgroup files on the capture host)
+eq "cgroup cpu.max quota 200000/100000 -> 2 cores" 'const p=M.readProbes({platform:"linux",meminfo:MEM,cores:16,load1:0,cpuMax:"200000 100000\n",memMax:"max\n"}); out(p.cores)' "2"
+eq "cgroup cpu.max 'max' -> host cores" 'out(M.readProbes({platform:"linux",meminfo:MEM,cores:16,load1:0,cpuMax:"max 100000\n",memMax:"max\n"}).cores)' "16"
+eq "cgroup memory.max 1 GiB, 0.4 GiB used -> 614 MB avail" 'out(M.readProbes({platform:"linux",meminfo:MEM,cores:4,load1:0,cpuMax:null,memMax:"1073741824\n",memCurrent:"429496729\n"}).availMB)' "614"
+eq "cgroup memory limit above host free is ignored" 'const h=M.parseMeminfo(MEM).availMB; out(M.readProbes({platform:"linux",meminfo:MEM,cores:4,load1:0,cpuMax:null,memMax:"999999999999\n",memCurrent:"0"}).availMB===h)' "true"
 # hand-written from the documented vm_stat / sysctl format, NOT a capture: unverified on a real Mac
 VM='Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               10000.\nPages inactive:                           30000.\nPages speculative:                         2000.\n'
 eq "macOS vm_stat/sysctl parse (hand-written input, unverified on a Mac)" "const run=(c)=>c==='vm_stat'?'$VM':'vm.swapusage: total = 2048.00M  used = 0.00M  free = 2048.00M  (encrypted)'; const p=M.readProbes({platform:'darwin',cores:8,load1:1,run}); out(p.ok+':'+p.availMB+':'+p.swapUsedMB)" "true:656:0"

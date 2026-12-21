@@ -481,6 +481,123 @@ function appStatus() {
   return { port, ownership, source, baseUrl: `http://localhost:${port}` };
 }
 
+// One page visit. `page` is any signed-in page of this app; rows go to a per-page array so that
+// parallel workers cannot interleave them (the caller re-assembles in page order). Top level and
+// exported so a fixture can drive it with a stub page.
+function makeVisitPage(nav, perPage) {
+  return async (page, qn) => {
+    const out = [];
+    const mod = moduleOf(qn);
+    const target = nav.map.get(qn);
+    const shot = path.join(ARTIFACTS, `page-audit-${qn}.png`);
+    const pp = perPage.find((p) => p.page === qn);
+    let navigated = false; let why = null;
+
+    if (!target) {
+      why = `no navigation route to this page in ${nav.source} — it cannot be reached by clicking, so it was not measured`;
+    } else {
+      try {
+        // Click, never page.goto: an overlay or off-canvas toggle that swallows
+        // clicks is invisible to a direct URL, and that bug has shipped here.
+        if (target.group) {
+          const g = page.locator(`.mx-navigationtree >> text="${target.group}"`).first();
+          if (await g.count()) { await g.click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(400); }
+        }
+        // Try every element carrying the label, not just the first. A layout can render
+        // the same item twice (sidebar tree + top menu bar); with the sidebar collapsed
+        // to its 32 px rail the content placeholder covers it, so .first() timed out on
+        // every page while the menu-bar copy was one click away (field run 2026-10-07,
+        // existing app). A trial click finds the one a user could actually click.
+        const items = page.locator(`text="${target.item}"`);
+        await items.first().waitFor({ state: 'attached', timeout: 10000 });
+        let clicked = false; let lastErr = null;
+        for (let i = 0, n = await items.count(); i < n && !clicked; i++) {
+          try {
+            await items.nth(i).click({ trial: true, timeout: 2000 });
+            await items.nth(i).click({ timeout: 5000 });
+            clicked = true;
+          } catch (err) { lastErr = err; }
+        }
+        if (!clicked) throw lastErr;
+        // Page state, not 'networkidle' (a polling client only ends that by timing out,
+        // up to 20 s per page) plus a fixed 600 ms. settle.js; SETTLE_MODE=fixed = old waits.
+        await settle(page, { timeout: 20000, fallbackMs: 600 });
+        navigated = true;
+      } catch (e) {
+        why = `clicking nav item "${target.item}" failed: ${String(e.message).slice(0, 160)}`;
+      }
+    }
+
+    if (!navigated) {
+      out.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
+        category: 'live', severity: 'P2', title: 'page screenshot captured',
+        verdict: 'fault', detail: why,
+        remediation: `Give ${qn} a navigation entry point, or record it as a runtime-only entry in .claude/loop/page-scope.json with the microflow that opens it. A page nobody can click to is unreviewable and probably unreachable for users too.` }));
+      for (const rule of R.LIVE_RULES) {
+        out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+          category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
+          detail: `not measured: ${why}`, cite: rule.cite,
+          remediation: 'Restore a clickable route to this page, then re-run.' }));
+      }
+      return out;
+    }
+
+    await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
+    // Plus the first screen (1440x900) — the shot an agent should LOOK at. A tall
+    // full-page shot is downscaled to ~1024 px high before a model sees it, which
+    // leaves text unreadable; the viewport shot stays legible at ~1.7k tokens.
+    const top = shot.replace(/\.png$/, '.top.png');
+    await page.screenshot({ path: top, fullPage: false }).catch(() => {});
+    const captured = fs.existsSync(shot);
+    if (pp && captured) pp.screenshot = path.relative(ROOT, shot);
+    if (pp && fs.existsSync(top)) pp.screenshotTop = path.relative(ROOT, top);
+    out.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
+      category: 'live', severity: 'P2', title: 'page screenshot captured',
+      verdict: captured ? 'pass' : 'fault',
+      detail: captured ? path.relative(ROOT, shot) : 'screenshot call produced no file',
+      evidence: captured ? [{ type: 'screenshot', path: path.relative(ROOT, shot) }] : [],
+      remediation: captured ? undefined : 'Re-run with the app up; a page with no screenshot has not satisfied R1.' }));
+
+    let probe = null;
+    try { probe = await page.evaluate(DOM_PROBE); }
+    catch (e) { probe = null; why = `DOM probe threw: ${String(e.message).slice(0, 160)}`; }
+    // Mendix 11.18+: an unexpected error's dialog carries an Error ID that also starts its runtime
+    // log line. Additive only — no ID (pre-11.18, modelled message) leaves the probe as it was.
+    if (probe && probe.errorDialog) {
+      probe.errorId = R.extractErrorId(probe.errorDialogText);
+      if (probe.errorId) {
+        let mprAbs = null; try { mprAbs = PROJ.mpr; } catch (e) { /* no .mpr: logs beside ROOT only */ }
+        probe.errorLog = R.findErrorLogLines(probe.errorId, R.runtimeLogCandidates(ROOT, mprAbs));
+        console.log(`    ! ${qn}: runtime error dialog, Error ID ${probe.errorId}`
+          + (probe.errorLog.length ? '' : ' (no readable runtime log carries it — look it up in the runtime log)'));
+        for (const h of probe.errorLog) console.log(`      ${path.relative(ROOT, h.file) || h.file}: ${h.line}`);
+      }
+    }
+
+    for (const rule of R.LIVE_RULES) {
+      if (!probe) {
+        out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+          category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
+          detail: `not measured: ${why}`, cite: rule.cite,
+          remediation: 'Re-run with the app up.' }));
+        continue;
+      }
+      const res = runRule(rule, { qn, module: mod, probe });
+      out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+        category: 'live', severity: rule.severity, title: rule.title,
+        verdict: res.verdict, detail: res.notApplicable ? `n/a — ${res.detail}` : res.detail,
+        cite: rule.cite, findings: res.findings.length ? res.findings : undefined,
+        remediation: res.remediation || undefined }));
+      if (res.verdict === 'fail' && pp) {
+        pp.findings.push({ ruleId: rule.id, category: 'live', severity: rule.severity,
+          title: rule.title, detail: res.detail, cite: rule.cite,
+          where: res.findings, remediation: res.remediation });
+      }
+    }
+    return out;
+  };
+}
+
 async function liveSweep(pages, perPage) {
   const app = appStatus();
   const rows = [];
@@ -566,119 +683,7 @@ async function liveSweep(pages, perPage) {
     await page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
     storageState = await ctx0.storageState().catch(() => null);
 
-    // One page visit. `page` is any signed-in page of this app; rows go to a per-page array so that
-    // parallel workers cannot interleave them (the caller re-assembles in page order).
-    const visitPage = async (page, qn) => {
-      const out = [];
-      const mod = moduleOf(qn);
-      const target = nav.map.get(qn);
-      const shot = path.join(ARTIFACTS, `page-audit-${qn}.png`);
-      const pp = perPage.find((p) => p.page === qn);
-      let navigated = false; let why = null;
-
-      if (!target) {
-        why = `no navigation route to this page in ${nav.source} — it cannot be reached by clicking, so it was not measured`;
-      } else {
-        try {
-          // Click, never page.goto: an overlay or off-canvas toggle that swallows
-          // clicks is invisible to a direct URL, and that bug has shipped here.
-          if (target.group) {
-            const g = page.locator(`.mx-navigationtree >> text="${target.group}"`).first();
-            if (await g.count()) { await g.click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(400); }
-          }
-          // Try every element carrying the label, not just the first. A layout can render
-          // the same item twice (sidebar tree + top menu bar); with the sidebar collapsed
-          // to its 32 px rail the content placeholder covers it, so .first() timed out on
-          // every page while the menu-bar copy was one click away (field run 2026-10-07,
-          // existing app). A trial click finds the one a user could actually click.
-          const items = page.locator(`text="${target.item}"`);
-          await items.first().waitFor({ state: 'attached', timeout: 10000 });
-          let clicked = false; let lastErr = null;
-          for (let i = 0, n = await items.count(); i < n && !clicked; i++) {
-            try {
-              await items.nth(i).click({ trial: true, timeout: 2000 });
-              await items.nth(i).click({ timeout: 5000 });
-              clicked = true;
-            } catch (err) { lastErr = err; }
-          }
-          if (!clicked) throw lastErr;
-          // Page state, not 'networkidle' (a polling client only ends that by timing out,
-          // up to 20 s per page) plus a fixed 600 ms. settle.js; SETTLE_MODE=fixed = old waits.
-          await settle(page, { timeout: 20000, fallbackMs: 600 });
-          navigated = true;
-        } catch (e) {
-          why = `clicking nav item "${target.item}" failed: ${String(e.message).slice(0, 160)}`;
-        }
-      }
-
-      if (!navigated) {
-        out.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
-          category: 'live', severity: 'P2', title: 'page screenshot captured',
-          verdict: 'fault', detail: why,
-          remediation: `Give ${qn} a navigation entry point, or record it as a runtime-only entry in .claude/loop/page-scope.json with the microflow that opens it. A page nobody can click to is unreviewable and probably unreachable for users too.` }));
-        for (const rule of R.LIVE_RULES) {
-          out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
-            category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
-            detail: `not measured: ${why}`, cite: rule.cite,
-            remediation: 'Restore a clickable route to this page, then re-run.' }));
-        }
-        return out;
-      }
-
-      await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
-      // Plus the first screen (1440x900) — the shot an agent should LOOK at. A tall
-      // full-page shot is downscaled to ~1024 px high before a model sees it, which
-      // leaves text unreadable; the viewport shot stays legible at ~1.7k tokens.
-      const top = shot.replace(/\.png$/, '.top.png');
-      await page.screenshot({ path: top, fullPage: false }).catch(() => {});
-      const captured = fs.existsSync(shot);
-      if (pp && captured) pp.screenshot = path.relative(ROOT, shot);
-      if (pp && fs.existsSync(top)) pp.screenshotTop = path.relative(ROOT, top);
-      out.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
-        category: 'live', severity: 'P2', title: 'page screenshot captured',
-        verdict: captured ? 'pass' : 'fault',
-        detail: captured ? path.relative(ROOT, shot) : 'screenshot call produced no file',
-        evidence: captured ? [{ type: 'screenshot', path: path.relative(ROOT, shot) }] : [],
-        remediation: captured ? undefined : 'Re-run with the app up; a page with no screenshot has not satisfied R1.' }));
-
-      let probe = null;
-      try { probe = await page.evaluate(DOM_PROBE); }
-      catch (e) { probe = null; why = `DOM probe threw: ${String(e.message).slice(0, 160)}`; }
-      // Mendix 11.18+: an unexpected error's dialog carries an Error ID that also starts its runtime
-      // log line. Additive only — no ID (pre-11.18, modelled message) leaves the probe as it was.
-      if (probe && probe.errorDialog) {
-        probe.errorId = R.extractErrorId(probe.errorDialogText);
-        if (probe.errorId) {
-          let mprAbs = null; try { mprAbs = PROJ.mpr; } catch (e) { /* no .mpr: logs beside ROOT only */ }
-          probe.errorLog = R.findErrorLogLines(probe.errorId, R.runtimeLogCandidates(ROOT, mprAbs));
-          console.log(`    ! ${qn}: runtime error dialog, Error ID ${probe.errorId}`
-            + (probe.errorLog.length ? '' : ' (no readable runtime log carries it — look it up in the runtime log)'));
-          for (const h of probe.errorLog) console.log(`      ${path.relative(ROOT, h.file) || h.file}: ${h.line}`);
-        }
-      }
-
-      for (const rule of R.LIVE_RULES) {
-        if (!probe) {
-          out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
-            category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
-            detail: `not measured: ${why}`, cite: rule.cite,
-            remediation: 'Re-run with the app up.' }));
-          return out;
-        }
-        const res = runRule(rule, { qn, module: mod, probe });
-        out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
-          category: 'live', severity: rule.severity, title: rule.title,
-          verdict: res.verdict, detail: res.notApplicable ? `n/a — ${res.detail}` : res.detail,
-          cite: rule.cite, findings: res.findings.length ? res.findings : undefined,
-          remediation: res.remediation || undefined }));
-        if (res.verdict === 'fail' && pp) {
-          pp.findings.push({ ruleId: rule.id, category: 'live', severity: rule.severity,
-            title: rule.title, detail: res.detail, cite: rule.cite,
-            where: res.findings, remediation: res.remediation });
-        }
-      }
-          return out;
-    };
+    const visitPage = makeVisitPage(nav, perPage);
 
     // Work queue over N workers. Worker 0 is the signed-in `page`; extra workers are contexts that
     // reuse its storageState, so extra contexts cost no extra Mendix session. N=1 is the serial
@@ -1134,4 +1139,4 @@ if (require.main === module) {
   } catch (e) { console.error(e.stack); process.exitCode = 2; }
 }
 
-module.exports = { auditPageStatic, readCompleteness, worst, lookOrder, DOM_PROBE, PAGE_WIREFRAME };
+module.exports = { makeVisitPage, auditPageStatic, readCompleteness, worst, lookOrder, DOM_PROBE, PAGE_WIREFRAME };

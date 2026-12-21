@@ -23,7 +23,7 @@
 //   Before each extra context: free RAM and load are re-read (canStartMore); load average
 //   above 1.5 x cores, or swap in use, starts no more.
 //   ANY failed probe, unknown licence or thrown error -> N=1, which is today's behaviour.
-//   Platforms: Linux /proc, macOS sysctl + vm_stat; Windows / Git Bash has no probe here ->
+//   Platforms: Linux /proc (+ cgroup v2 cpu.max / memory.max when present; cgroup v1 is a known gap), macOS sysctl + vm_stat; Windows / Git Bash has no probe here ->
 //   N=1 with a note, never a guess.
 //
 // PRODUCER of what this reads: free RAM, load, swap come from the OS probes below; the licence
@@ -67,6 +67,25 @@ function parseSwapUsage(text) {   // sysctl vm.swapusage: "total = 2048.00M  use
   return m ? Math.floor(Number(m[1])) : NaN;
 }
 
+// cgroup v2 limits (a container / CI runner sees the host's cores and RAM in os.cpus() and
+// /proc/meminfo, not its own quota). cpu.max is "<quota|max> <period>", memory.max is "<bytes|max>".
+// Absent or "max" = no limit. cgroup v1 is a known gap: it is not read, so a v1 container is sized
+// by the host numbers.
+function cgroupLimits(deps = {}) {
+  const rd = (k, f) => { if (deps[k] !== undefined) return deps[k]; try { return fs.readFileSync(f, 'utf8'); } catch (e) { return null; } };
+  const out = {};
+  const cpu = rd('cpuMax', '/sys/fs/cgroup/cpu.max');
+  const cm = cpu && /^(\d+)\s+(\d+)/.exec(cpu.trim());
+  if (cm && Number(cm[2]) > 0) out.cpus = Math.max(1, Math.floor(Number(cm[1]) / Number(cm[2])));
+  const mem = rd('memMax', '/sys/fs/cgroup/memory.max');
+  if (mem && /^\d+$/.test(mem.trim())) {
+    const cur = rd('memCurrent', '/sys/fs/cgroup/memory.current');
+    const used = cur && /^\d+$/.test(cur.trim()) ? Number(cur.trim()) : 0;
+    out.availMB = Math.max(0, Math.floor((Number(mem.trim()) - used) / 1048576));
+  }
+  return out;
+}
+
 // Reads the machine. Never throws: returns { ok:false, note } when it cannot measure.
 function readProbes(deps = {}) {
   const platform = deps.platform || process.platform;
@@ -77,7 +96,9 @@ function readProbes(deps = {}) {
       const t = deps.meminfo != null ? deps.meminfo : fs.readFileSync('/proc/meminfo', 'utf8');
       const m = parseMeminfo(t);
       if (!m) return { ok: false, note: '/proc/meminfo has no MemAvailable/SwapTotal/SwapFree' };
-      return { ok: true, platform, cores, load1, ...m };
+      const cg = cgroupLimits(deps);
+      return { ok: true, platform, cores: cg.cpus ? Math.min(cores, cg.cpus) : cores, load1,
+        ...m, availMB: cg.availMB !== undefined ? Math.min(m.availMB, cg.availMB) : m.availMB };
     }
     if (platform === 'darwin') {
       const run = deps.run || ((c, a) => execFileSync(c, a, { encoding: 'utf8', timeout: 5000 }));
@@ -217,6 +238,6 @@ function cli(argv) {
 
 module.exports = {
   HARD_CAP, DEFAULT_PER_CONTEXT_MB, RAM_FRACTION, LOAD_FACTOR, TRIAL_HEADROOM, SWAP_TOLERANCE_MB,
-  parseMeminfo, parseVmStat, parseSwapUsage, readProbes, parseLicence, probeSessionsInUse, decide, canStartMore,
+  cgroupLimits, parseMeminfo, parseVmStat, parseSwapUsage, readProbes, parseLicence, probeSessionsInUse, decide, canStartMore,
 };
 if (require.main === module) cli(process.argv.slice(2));

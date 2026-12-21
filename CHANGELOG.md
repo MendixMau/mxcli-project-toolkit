@@ -18,6 +18,7 @@ Sections dated before 2026-09-19 predate the cycle and stay as they are. Named m
 `docs/RELEASE-PROCESS.md` §8.
 
 ## Unreleased
+- process(ci): **Windows timing baseline: `.github/workflows/windows-timing.yml` + `tests/perf/windows-timing.sh` time `sync-project.sh` (nothing to update), `gate-check.sh`, `check-page-shell.sh` and `render-routing.sh --check` (median of 3) plus a 100x subshell / exec microbenchmark, on windows-latest (Git Bash) beside ubuntu-latest** — users report the toolkit is slow on Windows, and the per-script costs were only estimated from Linux process counts since #590; this measures them before any optimisation. Measurement only: never fails on slowness, no mxcli / licence / secret, runs on demand or when its own files change; results in the job summary and a TSV artifact — triage desk
 
 - docs(readme): **pointer to the Mendix version-upgrade toolkit (#654)** — README row and `docs/upgrade-toolkit.md` link the now-public companion repo for upgrading an app across Mendix versions; docs only, no routing or baseline change — toolkit maintainers
 ## v2026.12.21

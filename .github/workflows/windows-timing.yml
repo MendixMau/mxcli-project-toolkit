@@ -1,0 +1,47 @@
+# Wall-clock baseline of the toolkit's hot scripts on Windows (Git Bash), with Linux beside it as
+# the comparison column. MEASUREMENT ONLY: it never fails on slowness, needs no mxcli, mxbuild,
+# Mendix licence or secret, and makes no network call beyond the checkout. Results land in the
+# job summary and as a TSV artifact. See tests/perf/windows-timing.sh for what is timed and why.
+#
+# Not on every PR: it runs on demand, and on a PR only when this file or the timing script
+# changes — the Windows job is slow and its numbers are a baseline, not a gate.
+name: windows timing
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows-timing.yml
+      - tests/perf/windows-timing.sh
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # sync-project.sh proves unedited copies against the toolkit's own history and names the
+          # release from tags, as it does in a user's full clone.
+          fetch-depth: 0
+
+      - name: Time sync-project, gate-check, check-page-shell, render-routing, process starts
+        run: bash tests/perf/windows-timing.sh "$RUNNER_TEMP/perf/timing-${{ matrix.os }}.tsv"
+
+      - name: Upload timing TSV and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-timing-${{ matrix.os }}
+          path: ${{ runner.temp }}/perf/
+          if-no-files-found: warn

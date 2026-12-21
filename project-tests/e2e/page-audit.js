@@ -634,6 +634,18 @@ async function liveSweep(pages, perPage) {
       let probe = null;
       try { probe = await page.evaluate(DOM_PROBE); }
       catch (e) { probe = null; why = `DOM probe threw: ${String(e.message).slice(0, 160)}`; }
+      // Mendix 11.18+: an unexpected error's dialog carries an Error ID that also starts its runtime
+      // log line. Additive only — no ID (pre-11.18, modelled message) leaves the probe as it was.
+      if (probe && probe.errorDialog) {
+        probe.errorId = R.extractErrorId(probe.errorDialogText);
+        if (probe.errorId) {
+          let mprAbs = null; try { mprAbs = PROJ.mpr; } catch (e) { /* no .mpr: logs beside ROOT only */ }
+          probe.errorLog = R.findErrorLogLines(probe.errorId, R.runtimeLogCandidates(ROOT, mprAbs));
+          console.log(`    ! ${qn}: runtime error dialog, Error ID ${probe.errorId}`
+            + (probe.errorLog.length ? '' : ' (no readable runtime log carries it — look it up in the runtime log)'));
+          for (const h of probe.errorLog) console.log(`      ${path.relative(ROOT, h.file) || h.file}: ${h.line}`);
+        }
+      }
 
       for (const rule of R.LIVE_RULES) {
         if (!probe) {

@@ -68,6 +68,9 @@ printf '<p>Final LOOK: 1 of 1 pages, 1 of 1 roles</p>\nVALID AT: %s\n%s\n' "$OLD
 l="$(line)"
 case "$l" in *PENDING*) ok "stale final LOOK is PENDING" ;; *) bad "expected PENDING, got: $l" ;; esac
 [ "$(stale)" -gt 0 ] && ok "STALE line names it" || bad "no STALE line for final-look"
+# #995: the STALE line names the commit that made it stale (short sha + subject), not only a count.
+sl="$("$OBCHECK" "$P" 2>&1 | grep -E '^Obligation final-look .*STALE' | head -1)"
+case "$sl" in *"1 model commit(s) since, newest $NEW two)"*) ok "STALE line names the staling commit ($NEW two)" ;; *) bad "STALE line does not name the commit: $sl" ;; esac
 
 echo "== T6: stamped at HEAD, denominator, but no PROOF-OF-LOOK line -> FAULT =="
 printf '<p>Final LOOK: 1 of 1 pages, 1 of 1 roles</p>\nVALID AT: %s\n' "$NEW" > "$REP"

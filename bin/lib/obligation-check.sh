@@ -686,6 +686,16 @@ _ob_stale() {
   return 0
 }
 
+# _ob_stale_by <project-root> <stamp-hash> → ", newest <sha> <subject>" naming the latest model commit
+# past the stamp (what made the mark stale), or nothing. Same pathspec as _ob_stale. Subject is cut
+# to 60 chars and stripped of non-printable characters so it cannot break the one-line verdict.
+_ob_stale_by() {
+  local line
+  line="$(git -C "$1" log -1 --format='%h %s' "${2}..HEAD" -- '*.mpr' mdlsource 2>/dev/null | tr -cd '[:print:]' | cut -c1-60)"
+  [ -n "$line" ] && printf ', newest %s' "$line"
+  return 0
+}
+
 # _ob_proto_sha <project-root> → prints the SHA-256 of the assembled prototype (CR-stripped), or nothing when
 # there is none / no hash tool (unmeasurable, never "expired"). Looked up at design/ then app/design/
 # (the two layouts). Memoized: one hash per run, not one per candidate report.
@@ -1078,7 +1088,7 @@ mxtk_obligations_report() {
       elif stale_at="$(_ob_stale "$root" "$newest")"; then
         # A stamped mark the model has been built past is not a mark — the pass is owed again.
         pending="$pending $u"
-        stale="$stale $u(valid-at ${stale_at%%+*}, ${stale_at##*+} model commit(s) since)"
+        stale="$stale $u(valid-at ${stale_at%%+*}, ${stale_at##*+} model commit(s) since$(_ob_stale_by "$root" "${stale_at%%+*}"))"
       else
         pending="$pending $u"
       fi

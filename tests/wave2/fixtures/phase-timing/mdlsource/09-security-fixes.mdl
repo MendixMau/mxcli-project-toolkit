@@ -1,0 +1,4 @@
+-- no plan row: security-report follow-up (SUB_Notify is internal; no admin demo user)
+mdl 1;
+revoke execute on microflow Notifications.SUB_Notify from Notifications.Borrower, Notifications.Steward;
+drop demo user if exists 'demo_administrator';

@@ -73,20 +73,26 @@ def issue_evidence(d):
     if d.get("state") != "closed":
         return None
     pr = d.get("pull_request") or {}
+    when = (d.get("closed_at") or "")[:10]
     if pr.get("merged_at"):
         return "merged %s" % pr["merged_at"][:10]
-    when = (d.get("closed_at") or "")[:10]
+    if pr:
+        return "PR closed %s (this endpoint does not say merged or not; check the PR)" % when
     if d.get("state_reason") == "not_planned":
         return "closed as not planned %s (check: may be declined, not shipped)" % when
     return "closed %s" % when
 
 
 def cmd_decide(a):
-    rel = [r for r in load(a.releases) if not r.get("draft")]
-    if not rel:
+    raw = load(a.releases)
+    if not raw:
         print("ERROR: no releases in %s" % a.releases, file=sys.stderr)
         sys.exit(2)
-    latest = rel[0].get("tag_name", "")
+    # Upstream publishes daily `nightly*` prereleases that swamp the list; only stable releases
+    # count for the "new release" signal and for probe search.
+    rel = [r for r in raw if not r.get("draft") and not r.get("prerelease")
+           and not (r.get("tag_name") or "").startswith("nightly")]
+    latest = rel[0].get("tag_name", "") if rel else "none"
     tags = [r.get("tag_name", "") for r in rel]
     prev_rel, prev_act = None, set()
     if a.prev_body != "-" and os.path.exists(a.prev_body):
@@ -128,10 +134,10 @@ def cmd_decide(a):
     out = []
     out.append("Weekly check of upstream `%s`. This issue is edited in place by `.github/workflows/mxcli-upstream-watch.yml`; never open a second one." % a.upstream)
     out.append("")
-    out.append("Latest release: **%s**" % latest)
+    out.append("Latest stable release: **%s** (nightly and other prereleases are ignored; %d of the last %d fetched are stable)" % (latest, len(rel), len(raw)))
     out.append("")
     out.append("## New releases since the last run")
-    if prev_rel == latest:
+    if prev_rel == latest or not rel:
         out.append("- none")
     else:
         for x in new_rel:

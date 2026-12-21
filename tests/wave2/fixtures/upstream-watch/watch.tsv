@@ -1,6 +1,9 @@
-# fixture
-1783	--reuse-build	#727	pass --reuse-build through
-9001	-	#1	pr row
-9002	-	#2	open row
--	no-such-flag-xyz	#3	probe never shipped
--	mx check	#4	probe present in two releases
+# fixture: four real captured rows, one open template row, three probes
+1061	-	#1	closed issue (captured)
+1224	-	#2	closed issue (captured)
+1227	-	#3	closed PR (captured)
+1229	-	#4	closed PR (captured)
+9002	-	#5	open row (template)
+-	--reuse-build	#727	probe in one stable release (v0.32.0)
+-	mx check	#6	probe in two stable releases (oldest is v0.37.0)
+-	no-such-flag-xyz	#7	probe never shipped

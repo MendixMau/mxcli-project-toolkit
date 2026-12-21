@@ -53,12 +53,12 @@ ENGINE=("$PY" -I "$HERE/lib/upstream-watch.py")
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/issues"
 
-if ! "$GH" api "repos/$UP/releases?per_page=20" > "$W/releases.json" 2> "$W/err"; then
+if ! "$GH" api "repos/$UP/releases?per_page=30" > "$W/releases.json" 2> "$W/err"; then
   echo "ERROR: could not read releases of $UP: $(head -c 300 "$W/err")" >&2; exit 2
 fi
 
 if [ "$CAPTURE" = 1 ]; then
-  echo "=== BEGIN releases?per_page=3 ==="; "$GH" api "repos/$UP/releases?per_page=3"; echo; echo "=== END releases?per_page=3 ==="
+  echo "=== BEGIN releases?per_page=30 ==="; "$GH" api "repos/$UP/releases?per_page=30"; echo; echo "=== END releases?per_page=30 ==="
   while IFS= read -r n; do
     [ -n "$n" ] || continue
     echo "=== BEGIN issues/$n ==="; "$GH" api "repos/$UP/issues/$n" || echo "(unreadable)"; echo; echo "=== END issues/$n ==="

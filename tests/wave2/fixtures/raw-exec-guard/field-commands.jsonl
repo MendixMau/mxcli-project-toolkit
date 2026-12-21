@@ -76,7 +76,7 @@
 {"expect": "allow", "command": "cd /path/to/project-wt-h\n./mxcli -p App.mpr -c \"DESCRIBE ENTITY System.User\" 2>&1 | head -40"}
 {"expect": "allow", "command": "./mxcli syntax microflow alter 2>&1 | sed -n '1,100p'"}
 {"expect": "allow", "command": "./mxcli -p App.mpr -c \"DESCRIBE PAGE App.Item_New\" 2>&1 | grep -n -i \"page App.Item_New\" "}
-{"expect": "allow", "command": "df -h / 2>&1\ncd /path/to/project-wt-e\n./mxcli run clear-sessions -p App.mpr 2>&1\necho \"Run retry start: $(date -u +%Y-%m-%dT%H:%M:%SZ)\"\ntime python3 ~/Mendix/other-toolkit/bin/runner run 1 2>&1 | tee /tmp/run.log\necho \"Run retry end: $(date -u +%Y-%m-%dT%H:%M:%SZ)\""}
+{"expect": "allow", "command": "df -h / 2>&1\ncd /path/to/project-wt-e\n./mxcli run clear-sessions -p App.mpr 2>&1\necho \"Run retry start: $(date -u +%Y-%m-%dT%H:%M:%SZ)\"\ntime python3 /path/to/tool/bin/runner run 1 2>&1 | tee /tmp/run.log\necho \"Run retry end: $(date -u +%Y-%m-%dT%H:%M:%SZ)\""}
 {"expect": "allow", "command": "./mxcli check mdlsource/script-12.mdl -p App.mpr 2>&1 | tail -60"}
 {"expect": "allow", "command": "./mxcli -p App.mpr -c \"describe entity App.Request\" 2>&1 | head -20"}
 {"expect": "allow", "command": "./mxcli report -p App.mpr 2>&1 | tee docs/wt/a/gates/report.txt | tail -30"}

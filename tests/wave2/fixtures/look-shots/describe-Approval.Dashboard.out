@@ -4,7 +4,7 @@ mdl 1;
  */
 create or modify page Approval.Dashboard folder 'Dashboard' (
   Title: 'Dashboard',
-  Layout: Purchasing.App_Default,
+  Layout: Booking.App_Default,
   Url: 'dashboard'
 ) {
   container pageBody (Class: 'page-column') {
@@ -45,10 +45,10 @@ create or modify page Approval.Dashboard folder 'Dashboard' (
       container decisionRow (Class: 'decision-row') {
         dynamictext txtDecidedAt (Content: '{1}', ContentParams: ({1} = DecidedAt), Class: 'decision-when')
         dataview dvDecidedRequest (
-          DataSource: $currentObject/Approval.ApprovalRecord_PurchaseRequest,
+          DataSource: $currentObject/Approval.ApprovalRecord_BookingRequest,
           ReadOnlyStyle: Control
         ) {
-          -- Context: $currentObject (Purchasing.PurchaseRequest)
+          -- Context: $currentObject (Booking.BookingRequest)
           container decisionLink (
             Class: 'decision-row',
             Action: show page Approval.Approval_Decide(Request = $currentObject)
@@ -59,7 +59,7 @@ create or modify page Approval.Dashboard folder 'Dashboard' (
               Content: '{1}',
               ContentParams: ({1} = Status),
               Class: 'badge-ds',
-              DynamicClasses: if $currentObject/Status = Purchasing.RequestStatus.Approved then 'badge-approved' else 'badge-rejected'
+              DynamicClasses: if $currentObject/Status = Booking.RequestStatus.Approved then 'badge-approved' else 'badge-rejected'
             )
           }
         }

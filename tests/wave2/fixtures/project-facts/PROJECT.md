@@ -11,11 +11,11 @@ Toolkit commit: a088b4e0
 Exec approval: auto
 Permission profile: project
 Unit tests default: no
-Unit modules: Purchasing
+Unit modules: Booking
 Interview mode: auto
 Pipeline mode: balanced
 Entry mode: Requirements-driven
-Size tier: full — 2 modules of equal weight (Purchasing, Approval) exceeds the small-tier bound of 1 (CAC-1, ASSUMED)
+Size tier: full — 2 modules of equal weight (Booking, Approval) exceeds the small-tier bound of 1 (CAC-1, ASSUMED)
 
 <!-- The bold line above is a READOUT: bin/gate-check.sh rewrites it on every full run from the
      verdicts it just produced (first stage neither PASS nor WAIVED). Do not edit it by hand.
@@ -35,11 +35,11 @@ Size tier: full — 2 modules of equal weight (Purchasing, Approval) exceeds the
 | P | Entry mode: Requirements-driven | ASSUMED | Evidence: only sources/requirements.md exists, no legacy code, no .mpr content to change. Rejected: greenfield (specs exist). Cost if wrong: stages 0-4 would be skipped, reversible. (consentBy: auto-mode, consentAt: 2026-10-27) |
 | P | Interview mode auto, exec approval auto, permission profile project, unit tests default no | ASSUMED | User explicitly asked for an unattended A/B test run. Rejected: steering. Reversible. (consentBy: auto-mode, consentAt: 2026-10-27) |
 | 5 | Pipeline mode: balanced (intake Q15) | ASSUMED | Experiment arm for PR #700 run 3 (end-to-end): maintainer asked for two arms high-speed / balanced; this arm is balanced. Rejected: the other mode (it is the other arm). (consentBy: auto-mode, consentAt: 2026-11-09) |
-| 0 | D-1 Scope: whole app in two slices (Purchasing first, Approval second); extraction N/A (text-native corpus) | ASSUMED | Rejected: extract pipeline (nothing to extract). Cost if wrong: low. (consentBy: auto-mode, consentAt: 2026-10-27) |
+| 0 | D-1 Scope: whole app in two slices (Booking first, Approval second); extraction N/A (text-native corpus) | ASSUMED | Rejected: extract pipeline (nothing to extract). Cost if wrong: low. (consentBy: auto-mode, consentAt: 2026-10-27) |
 | 0 | Size tier: full - 2 modules exceeds the small-tier bound of 1 | ASSUMED | Rejected: small tier (module count bound fails). Reversible by declaring small at next gate. (consentBy: auto-mode, consentAt: 2026-10-27) |
 | 1 | D-2 Path B only: KB from requirements.md; Path A N/A, Path C no SME | ASSUMED | Rejected: SME interview (none available). Gaps recorded as ASSUMED. (consentBy: auto-mode, consentAt: 2026-10-27) |
 | 2 | BRD: two BRDs F001/F002, 15 use cases, validated Clean; open questions Q1,Q2 resolved ASSUMED | ASSUMED | Rejected: one BRD for both modules. Cost if wrong: re-split BRD, cheap. (consentBy: auto-mode, consentAt: 2026-10-27) |
-| 3 | D-3 Module boundary: Purchasing + Approval, Approval depends on Purchasing, ApprovalRecord written at decision time (no cycle) | ASSUMED | Rejected: one module with folders; Common supplier module. Cost if wrong: moving entities between modules after build is costly (reversible only before row 3). (consentBy: auto-mode, consentAt: 2026-10-27) |
+| 3 | D-3 Module boundary: Booking + Approval, Approval depends on Booking, ApprovalRecord written at decision time (no cycle) | ASSUMED | Rejected: one module with folders; Common supplier module. Cost if wrong: moving entities between modules after build is costly (reversible only before row 3). (consentBy: auto-mode, consentAt: 2026-10-27) |
 | 3 | D-4 Look: Atlas defaults basis, sidebar nav, design/ds.css; no ideation-library fetch | ASSUMED | Rejected: ui-ux-pro-max directions. Cost if wrong: token swap in ds.css, cheap. (consentBy: auto-mode, consentAt: 2026-10-27) |
 | 3 | D-5 Roles: Requester, Approver, Admin; approver cannot decide own request; >5000 EUR needs approval comment | ASSUMED | Rejected: manager hierarchy. Cost if wrong: grants and microflow changes. (consentBy: auto-mode, consentAt: 2026-10-27) |
 | 3 | Single app, no multi-app split (Architecture Scale Flag: no) | ASSUMED | Triggers did not fire. Cost if wrong: high but unlikely. (consentBy: auto-mode, consentAt: 2026-10-27) |

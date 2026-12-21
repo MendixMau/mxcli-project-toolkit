@@ -2,7 +2,7 @@
   "id": "F004",
   "title": "Ordering and receipt",
   "modules": [
-    "PurchaseRequests"
+    "Booking"
   ],
   "actors": [
     "Finance",
@@ -27,7 +27,7 @@
         "Status Ordered; PO number and supplier mandatory"
       ],
       "screens": [
-        "PurchaseRequest_Order"
+        "BookingRequest_Order"
       ],
       "status": "proposed"
     },
@@ -49,7 +49,7 @@
         "Status Received, received-on set"
       ],
       "screens": [
-        "PurchaseRequest_Detail"
+        "BookingRequest_Detail"
       ],
       "status": "proposed"
     }
@@ -65,20 +65,20 @@
   ],
   "pages": [
     {
-      "name": "PurchaseRequest_Order",
-      "module": "PurchaseRequests",
+      "name": "BookingRequest_Order",
+      "module": "Booking",
       "purpose": "Popup: PO number, supplier, order date"
     }
   ],
   "microflows": [
     {
-      "name": "ACT_PurchaseRequest_Order",
-      "module": "PurchaseRequests",
+      "name": "ACT_BookingRequest_Order",
+      "module": "Booking",
       "purpose": "Guard Approved, validate PO/supplier, set Ordered"
     },
     {
-      "name": "ACT_PurchaseRequest_Receive",
-      "module": "PurchaseRequests",
+      "name": "ACT_BookingRequest_Receive",
+      "module": "Booking",
       "purpose": "Guard Ordered, set Received"
     }
   ],

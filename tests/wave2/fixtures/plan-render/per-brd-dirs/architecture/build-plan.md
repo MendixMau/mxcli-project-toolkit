@@ -1,4 +1,4 @@
-# Build plan — PurchaseRequests
+# Build plan — Booking
 
 Dependency-ordered, grants co-located with the element they protect. Source: BRDs F001–F005, blueprint, fit-gap.
 Granularity: 9 BUILD rows for 14 use cases (0.64 rows per use case, inside 0.5–1.5).
@@ -27,7 +27,7 @@ Denominator: 4 construct kinds in the diagram, 4 rows above, all in row 9; no ha
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
 | 1 | BRIEF | check/create architecture/modules/MasterData/module-brief.md | MasterData brief covering rows 2-5 | — | module-brief.md | built |
-| 2 | BUILD | `init-project.sh --blank PurchaseRequests`; `scripts/02-scaffold.scm` | app PurchaseRequests (11.17), modules MasterData + PurchaseRequests, security Production, user roles Requester/Approver/SeniorApprover/Finance/Administrator + module roles, layout + navigation profile, workflow user entity | 1 | <fork>-idioms.md, <fork>-gotchas.md, security-is-not-a-later-script.md | built |
+| 2 | BUILD | `init-project.sh --blank Booking`; `scripts/02-scaffold.scm` | app Booking (11.17), modules MasterData + Booking, security Production, user roles Requester/Approver/SeniorApprover/Finance/Administrator + module roles, layout + navigation profile, workflow user entity | 1 | <fork>-idioms.md, <fork>-gotchas.md, security-is-not-a-later-script.md | built |
 
 claims:
   F001/actors/0
@@ -59,8 +59,8 @@ claims:
 |---|---|---|---|---|---|---|
 | 4 | RUN | `(start-app! 'keep-data)`, curl `dist/pages/MasterData.CostCenter_Overview.js`, journey T-08, one shot | docs/skeleton-proof.md: N of N skeleton steps proven | 3 | walking-skeleton.md, ui-loop.md | built |
 | 5 | HARNESS | `bin/mendix-gate.sh build MasterData`, then LOOK + CONFIRM per module-review.md | MasterData closed: build PASS, N of N pages reviewed | 4 | module-review.md | built |
-| 6 | BRIEF | check/create architecture/modules/PurchaseRequests/module-brief.md | PurchaseRequests brief covering rows 7-15 | 5 | module-brief.md | built |
-| 7 | BUILD | `scripts/07-pr-domain.scm` | PurchaseRequest, LineItem, ApprovalDecision, RequestCounter, enumerations, associations, access rules per role (BR-10) | 6 | security-is-not-a-later-script.md, <fork>-idioms.md | built |
+| 6 | BRIEF | check/create architecture/modules/Booking/module-brief.md | Booking brief covering rows 7-15 | 5 | module-brief.md | built |
+| 7 | BUILD | `scripts/07-pr-domain.scm` | BookingRequest, LineItem, ApprovalDecision, RequestCounter, enumerations, associations, access rules per role (BR-10) | 6 | security-is-not-a-later-script.md, <fork>-idioms.md | built |
 
 claims:
   F002/domainEntities/0/* (69)
@@ -76,7 +76,7 @@ claims:
 
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
-| 8 | BUILD | `scripts/08-pr-capture.scm` | ACT_PurchaseRequest_New/_Save/_Delete, ACT_LineItem_New/_Save/_Delete, PurchaseRequest_NewEdit, LineItem_NewEdit | 7 | ui-preflight-pages.md, learned-popup-feedback-pattern.md, design-spacing.md | built |
+| 8 | BUILD | `scripts/08-pr-capture.scm` | ACT_BookingRequest_New/_Save/_Delete, ACT_LineItem_New/_Save/_Delete, BookingRequest_NewEdit, LineItem_NewEdit | 7 | ui-preflight-pages.md, learned-popup-feedback-pattern.md, design-spacing.md | built |
 
 claims:
   F002/useCases/0/* (14)
@@ -93,7 +93,7 @@ claims:
 
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
-| 9 | BUILD | `scripts/09-pr-workflow.scm` | ACT_PurchaseRequest_Submit, workflow PR_Approval, WF_Targets_Approver/_Senior/_Finance, WF_SetApproved/_Rejected | 8 | workflow-structure-rules.md, microflow-preflight.md | built |
+| 9 | BUILD | `scripts/09-pr-workflow.scm` | ACT_BookingRequest_Submit, workflow PR_Approval, WF_Targets_Approver/_Senior/_Finance, WF_SetApproved/_Rejected | 8 | workflow-structure-rules.md, microflow-preflight.md | built |
 
 claims:
   F002/useCases/2/* (11)
@@ -107,7 +107,7 @@ claims:
 
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
-| 10 | BUILD | `scripts/10-pr-task.scm` | PurchaseRequest_ApproveTask, ACT_Task_Approve/_Reject, PurchaseRequest_Detail with history | 9 | learned-popup-navigation.md, ui-preflight-pages.md | built |
+| 10 | BUILD | `scripts/10-pr-task.scm` | BookingRequest_ApproveTask, ACT_Task_Approve/_Reject, BookingRequest_Detail with history | 9 | learned-popup-navigation.md, ui-preflight-pages.md | built |
 
 claims:
   F002/pages/2/* (3)
@@ -122,7 +122,7 @@ claims:
 
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
-| 11 | BUILD | `scripts/11-pr-order.scm` | ACT_PurchaseRequest_Order/_Receive, PurchaseRequest_Order popup | 10 | learned-popup-feedback-pattern.md | built |
+| 11 | BUILD | `scripts/11-pr-order.scm` | ACT_BookingRequest_Order/_Receive, BookingRequest_Order popup | 10 | learned-popup-feedback-pattern.md | built |
 
 claims:
   F004/useCases/0/* (10)
@@ -134,7 +134,7 @@ claims:
 
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
-| 12 | BUILD | `scripts/12-pr-overview.scm` | PurchaseRequest_Overview, PurchaseRequest_MyOverview, Dashboard, DS_Dashboard_Stats, task inbox, navigation + role home pages | 10 | ui-preflight-pages.md, design-spacing.md | built |
+| 12 | BUILD | `scripts/12-pr-overview.scm` | BookingRequest_Overview, BookingRequest_MyOverview, Dashboard, DS_Dashboard_Stats, task inbox, navigation + role home pages | 10 | ui-preflight-pages.md, design-spacing.md | built |
 
 claims:
   F005/useCases/0/* (14)
@@ -157,8 +157,8 @@ claims:
 | # | Kind | Step | Produces / Proves | Depends on | Skills | State |
 |---|---|---|---|---|---|---|
 | 14 | RUN | `(start-app! 'keep-data)`; `node tests/journeys.js` T-01..T-12 | journeys J1-J8 green as every actor | 11, 13 | journey-proof.md, unhappy-path-testing.md | built |
-| 15 | HARNESS | `bin/mendix-gate.sh build PurchaseRequests`, then LOOK + CONFIRM per module-review.md | PurchaseRequests closed: build PASS, N of N pages reviewed | 14 | module-review.md, wiring-sweep.md | built |
-| 16 | HARNESS | process-coherence-pass.md on MasterData + PurchaseRequests | cross-module chain J1→J5 over CostCenter | 5, 15 | process-coherence-pass.md | built |
+| 15 | HARNESS | `bin/mendix-gate.sh build Booking`, then LOOK + CONFIRM per module-review.md | Booking closed: build PASS, N of N pages reviewed | 14 | module-review.md, wiring-sweep.md | built |
+| 16 | HARNESS | process-coherence-pass.md on MasterData + Booking | cross-module chain J1→J5 over CostCenter | 5, 15 | process-coherence-pass.md | built |
 | 17 | RUN | `gate-check.sh . 5` | every Stage 5 obligation discharged or waived: 0 PENDING | 16 | none | built |
 
 ## Role-to-access table
@@ -166,7 +166,7 @@ claims:
 | Element | Requester | Approver | SeniorApprover | Finance | Administrator |
 |---|---|---|---|---|---|
 | MasterData.CostCenter | read | read | read | read | CRUD |
-| PurchaseRequest | create; read/write own while Draft; delete own Draft | read all | read all | read all; write order fields | read all |
+| BookingRequest | create; read/write own while Draft; delete own Draft | read all | read all | read all; write order fields | read all |
 | LineItem | CRUD own while parent Draft | read | read | read | read |
 | ApprovalDecision | read own requests | read; create via task | read; create via task | read; create via task | read |
 | RequestCounter | none (microflows only) | none | none | none | none |

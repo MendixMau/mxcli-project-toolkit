@@ -1,8 +1,8 @@
 {
   "id": "F001",
-  "title": "Purchase request approval",
+  "title": "Booking request approval",
   "modules": [
-    "PurchaseRequests"
+    "Booking"
   ],
   "actors": [
     "Requester",
@@ -36,7 +36,7 @@
         "Request_Edit"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -68,7 +68,7 @@
         "LineItem_Edit"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -100,7 +100,7 @@
         "Request_Detail"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -132,7 +132,7 @@
         "Request_Detail"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -164,7 +164,7 @@
         "Decision_Popup"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -196,7 +196,7 @@
         "Decision_Popup"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -228,7 +228,7 @@
         "Request_Detail"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -260,7 +260,7 @@
         "Request_Detail"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -290,7 +290,7 @@
         "Approvals_Inbox"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -321,7 +321,7 @@
         "Request_Overview"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -351,7 +351,7 @@
         "Order_Popup"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -382,7 +382,7 @@
         "Receipt_Popup"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -417,7 +417,7 @@
         "Dashboard"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -447,7 +447,7 @@
         "Request_Edit"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -476,7 +476,7 @@
         "Supplier_Edit"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -505,7 +505,7 @@
         "Department_Edit"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -534,7 +534,7 @@
         "Employee_Edit"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -564,7 +564,7 @@
         "MyRequests"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -595,7 +595,7 @@
         "Decision_Popup"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -625,7 +625,7 @@
         "Request_Detail"
       ],
       "mdlRefs": [
-        "PurchaseRequests"
+        "Booking"
       ],
       "status": "proposed",
       "requirementRefs": [
@@ -636,8 +636,8 @@
   ],
   "domainEntities": [
     {
-      "name": "PurchaseRequest",
-      "module": "PurchaseRequests",
+      "name": "BookingRequest",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -720,28 +720,28 @@
       ],
       "associations": [
         {
-          "name": "PurchaseRequest_Requester",
+          "name": "BookingRequest_Requester",
           "target": "Employee",
           "type": "ManyToOne",
-          "owner": "PurchaseRequest"
+          "owner": "BookingRequest"
         },
         {
-          "name": "PurchaseRequest_Supplier",
+          "name": "BookingRequest_Supplier",
           "target": "Supplier",
           "type": "ManyToOne",
-          "owner": "PurchaseRequest"
+          "owner": "BookingRequest"
         },
         {
-          "name": "PurchaseRequest_Department",
+          "name": "BookingRequest_Department",
           "target": "Department",
           "type": "ManyToOne",
-          "owner": "PurchaseRequest"
+          "owner": "BookingRequest"
         }
       ]
     },
     {
       "name": "LineItem",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -773,8 +773,8 @@
       ],
       "associations": [
         {
-          "name": "LineItem_PurchaseRequest",
-          "target": "PurchaseRequest",
+          "name": "LineItem_BookingRequest",
+          "target": "BookingRequest",
           "type": "ManyToOne",
           "owner": "LineItem"
         }
@@ -782,7 +782,7 @@
     },
     {
       "name": "Supplier",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -818,7 +818,7 @@
     },
     {
       "name": "Department",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -843,7 +843,7 @@
     },
     {
       "name": "Employee",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -887,7 +887,7 @@
     },
     {
       "name": "ApprovalStep",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -924,8 +924,8 @@
       ],
       "associations": [
         {
-          "name": "ApprovalStep_PurchaseRequest",
-          "target": "PurchaseRequest",
+          "name": "ApprovalStep_BookingRequest",
+          "target": "BookingRequest",
           "type": "ManyToOne",
           "owner": "ApprovalStep"
         },
@@ -947,85 +947,85 @@
   "microflows": [
     {
       "name": "ACT_Request_New",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Create Draft for current user's employee, next number (UC-01)",
       "pattern": "create"
     },
     {
       "name": "ACT_Request_SaveDraft",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Validate header lengths, commit (UC-01)",
       "pattern": "validate-then-save"
     },
     {
       "name": "ACT_LineItem_Save",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Validate R-10, compute line total, recalc request total (UC-02)",
       "pattern": "validate-then-save"
     },
     {
       "name": "ACT_LineItem_Delete",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Delete line, recalc total (UC-02)",
       "pattern": "delete"
     },
     {
       "name": "SUB_Request_RecalcTotal",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Sum lines into TotalAmount (R-11)",
       "pattern": "sub"
     },
     {
       "name": "ACT_Request_Submit",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Validate R-09/R-06, set Submitted, create manager step (UC-03)",
       "pattern": "validate-then-save"
     },
     {
       "name": "ACT_Request_Cancel",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Owner cancels Draft/Submitted (UC-04)",
       "pattern": "state-change"
     },
     {
       "name": "ACT_Step_Approve",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Decide pending step, enforce R-05, create director step or approve (UC-05/06)",
       "pattern": "state-change"
     },
     {
       "name": "ACT_Step_Reject",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Decide pending step with reason (UC-07)",
       "pattern": "state-change"
     },
     {
       "name": "ACT_Request_PlaceOrder",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Finance: PO number, Ordered (UC-11)",
       "pattern": "state-change"
     },
     {
       "name": "ACT_Request_RecordReceipt",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Finance: receipt date, Received (UC-12)",
       "pattern": "state-change"
     },
     {
       "name": "ACT_Request_CopyToDraft",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Copy rejected/cancelled into new Draft (UC-14)",
       "pattern": "create"
     },
     {
       "name": "DS_Dashboard_Counts",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Counts per role panel (UC-13)",
       "pattern": "datasource"
     },
     {
-      "name": "ASU_SeedDemoData",
-      "module": "PurchaseRequests",
+      "name": "ASU_SeedSampleData",
+      "module": "Booking",
       "purpose": "After-startup: seed departments, suppliers, employees, requests in every status (demo data)",
       "pattern": "startup"
     }
@@ -1033,57 +1033,57 @@
   "pages": [
     {
       "name": "Dashboard",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S1 per-role panels",
       "layout": "Atlas_Core.Atlas_Default"
     },
     {
       "name": "MyRequests",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S2 own requests",
       "layout": "Atlas_Core.Atlas_Default"
     },
     {
       "name": "Request_Edit",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S3 editor with lines",
       "layout": "Atlas_Core.Atlas_Default"
     },
     {
       "name": "LineItem_Edit",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S4 popup",
       "layout": "Atlas_Core.Atlas_Default"
     },
     {
       "name": "Request_Detail",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S5 read-only detail with history and actions",
       "layout": "Atlas_Core.Atlas_Default"
     },
     {
       "name": "Approvals_Inbox",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S6 pending steps",
       "layout": "Atlas_Core.Atlas_Default"
     },
     {
       "name": "Request_Overview",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S7 all requests with filters",
       "layout": "Atlas_Core.Atlas_Default"
     },
     {
       "name": "Admin_Home",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S8 tabs: suppliers, departments, employees",
       "layout": "Atlas_Core.Atlas_Default"
     },
     {
       "name": "Team_Requests",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "S9 my team's requests (CR-03)",
-      "layout": "PurchaseRequests.App_Layout"
+      "layout": "Booking.App_Layout"
     }
   ],
   "integrations": [],

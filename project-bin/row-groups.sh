@@ -163,7 +163,7 @@ if mine is None and not optin:
     print("row-groups: script has no `-- rows:` header and PROJECT.md does not say `Row groups: on` — not checked")
     sys.exit(3)
 # Opted in, but the script names no BUILD row of the plan: exit 4, a reminder exec.sh prints and
-# lets through. WHY (A/B 2026-10-27, purchase-requests app): with `Row groups: on` every script was
+# lets through. WHY (A/B 2026-10-27, a test app): with `Row groups: on` every script was
 # numbered on its own sequence (052-…, 076-…) and none carried a header, so all 31 read "not
 # checked" and the run never grouped a row; exit 3 said nothing anyone saw.
 OPTIN_HINT = ("row-groups: `Row groups: on`, but this script names no build-plan BUILD row, so it was not "
@@ -191,7 +191,7 @@ for risk, ns in groups:
             problems.append(f"rows {ns[0]}–{ns[-1]} are one low-risk group; this script leaves {left} unbuilt "
                             f"({'; '.join(info[n][2] for n in left)}). Put them in this script")
 # WHY (run 2, arm D): module close was a prompt rule; D closed Audit and StyleGallery but went into
-# slice 2 without closing Procurement. A prompt reaches who reads it; this gate reaches every exec.
+# slice 2 without closing Booking. A prompt reaches who reads it; this gate reaches every exec.
 # WHY content, not presence (PR #581 review): module-close.sh writes the report even when it finds
 # lint findings, and its LOOK table starts empty, so a gate on the file alone passed a module
 # whose pages nobody opened (run 3 arm D: 0 of 44 pages seen).

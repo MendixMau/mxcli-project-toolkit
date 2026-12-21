@@ -19,9 +19,9 @@
     "does not resolve against a real BRD. Point at useCases / pages / security / microflows."
   ],
   "id": "F101",
-  "title": "Purchase requests and supplier catalogue (example domain)",
+  "title": "Booking requests and equipment catalogue (example domain)",
   "modules": [
-    "Procurement"
+    "Booking"
   ],
   "actors": [
     "Requester",
@@ -30,15 +30,15 @@
   "useCases": [
     {
       "id": "UC001",
-      "title": "Submit a purchase request for approval",
+      "title": "Submit a booking request for approval",
       "actors": [
         "Requester"
       ],
       "preconditions": [
-        "At least one active supplier exists"
+        "At least one active equipment exists"
       ],
       "postconditions": [
-        "A PurchaseRequest exists in state Submitted, linked to the chosen supplier",
+        "A BookingRequest exists in state Submitted, linked to the chosen equipment",
         "An ApprovalRecord exists for that request"
       ],
       "mainFlow": [
@@ -47,17 +47,17 @@
         "3. User clicks New request",
         "4. System opens the request form",
         "5. User enters a title",
-        "6. User selects a supplier from the catalogue of active suppliers",
-        "7. User clicks Submit for approval; the system saves the request, links it to the selected supplier, sets state to Submitted, writes an ApprovalRecord and returns the user to the list with a confirmation"
+        "6. User selects an equipment item from the catalogue of active equipment items",
+        "7. User clicks Submit for approval; the system saves the request, links it to the selected equipment, sets state to Submitted, writes an ApprovalRecord and returns the user to the list with a confirmation"
       ],
       "alternateFlows": [
-        "7a. No supplier selected — the system blocks submission and states which field is missing"
+        "7a. No equipment selected — the system blocks submission and states which field is missing"
       ],
       "buildPriority": "slice 1"
     },
     {
       "id": "UC002",
-      "title": "Browse the integrated supplier catalogue",
+      "title": "Browse the integrated equipment catalogue",
       "actors": [
         "Approver"
       ],
@@ -68,7 +68,7 @@
         "No data is written; the path is read-only"
       ],
       "mainFlow": [
-        "1. User navigates to Supplier Catalogue",
+        "1. User navigates to Equipment Catalogue",
         "2. System calls the upstream catalogue read model",
         "3. System renders the catalogue grid",
         "4. User clicks Refresh to re-issue the same read-model call"
@@ -81,8 +81,8 @@
   ],
   "domainEntities": [
     {
-      "name": "PurchaseRequest",
-      "module": "Procurement",
+      "name": "BookingRequest",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         "Title",
@@ -90,18 +90,18 @@
       ]
     },
     {
-      "name": "Supplier",
-      "module": "Procurement",
+      "name": "Equipment",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
-        "SupplierCode",
+        "EquipmentCode",
         "Name",
         "Active"
       ]
     },
     {
       "name": "ApprovalRecord",
-      "module": "Procurement",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         "DecidedAt"
@@ -109,44 +109,44 @@
     },
     {
       "name": "CatalogueEntryReadModel",
-      "module": "Procurement",
+      "module": "Booking",
       "persistent": false,
       "persistenceRationale": "REST-fed read model; never written by this app. This is why J-CAT-01 declares no data or outcome rung."
     }
   ],
   "associations": [
     {
-      "name": "Procurement.PurchaseRequest_Supplier",
-      "from": "Procurement.PurchaseRequest",
-      "to": "Procurement.Supplier",
+      "name": "Booking.BookingRequest_Equipment",
+      "from": "Booking.BookingRequest",
+      "to": "Booking.Equipment",
       "type": "reference"
     },
     {
-      "name": "Procurement.ApprovalRecord_PurchaseRequest",
-      "from": "Procurement.ApprovalRecord",
-      "to": "Procurement.PurchaseRequest",
+      "name": "Booking.ApprovalRecord_BookingRequest",
+      "from": "Booking.ApprovalRecord",
+      "to": "Booking.BookingRequest",
       "type": "reference"
     }
   ],
   "microflows": [
     {
-      "name": "ACT_Supplier_Lookup",
-      "module": "Procurement",
-      "trigger": "supplier combobox datasource"
+      "name": "ACT_Equipment_Lookup",
+      "module": "Booking",
+      "trigger": "equipment combobox datasource"
     },
     {
       "name": "ACT_Request_Save",
-      "module": "Procurement",
+      "module": "Booking",
       "trigger": "btnSubmit, before submit"
     },
     {
       "name": "ACT_Request_Submit",
-      "module": "Procurement",
+      "module": "Booking",
       "trigger": "btnSubmit"
     },
     {
       "name": "ACT_Catalogue_Load",
-      "module": "Procurement",
+      "module": "Booking",
       "trigger": "page load and btnRefreshCatalogue"
     }
   ],
@@ -154,7 +154,7 @@
     {
       "id": "PG-001",
       "name": "Request_List",
-      "module": "Procurement",
+      "module": "Booking",
       "pageType": "list",
       "roles": [
         "MxRole_Requester",
@@ -163,13 +163,13 @@
       "buildComposition": {
         "gridColumns": [
           "title",
-          "supplierName",
+          "equipmentName",
           "status"
         ],
         "actionBar": [
           "New request"
         ],
-        "emptyState": "No purchase requests yet — create one to get started"
+        "emptyState": "No booking requests yet — create one to get started"
       },
       "actions": [
         {
@@ -182,7 +182,7 @@
     {
       "id": "PG-002",
       "name": "Request_Form",
-      "module": "Procurement",
+      "module": "Booking",
       "pageType": "form",
       "roles": [
         "MxRole_Requester"
@@ -190,7 +190,7 @@
       "buildComposition": {
         "fields": [
           "title",
-          "supplier"
+          "equipment"
         ],
         "actionBar": [
           "Cancel",
@@ -208,14 +208,14 @@
           "label": "Submit for approval",
           "type": "Command",
           "confirmation": false,
-          "note": "Must persist the request, set its supplier association, set Status to Submitted and write an ApprovalRecord. This is the pointer J-PR-01's submit step carries."
+          "note": "Must persist the request, set its equipment association, set Status to Submitted and write an ApprovalRecord. This is the pointer J-PR-01's submit step carries."
         }
       ]
     },
     {
       "id": "PG-003",
-      "name": "Supplier_Catalogue",
-      "module": "Procurement",
+      "name": "Equipment_Catalogue",
+      "module": "Booking",
       "pageType": "list",
       "roles": [
         "MxRole_Approver"
@@ -224,7 +224,7 @@
         "actionBar": [
           "Refresh"
         ],
-        "emptyState": "The supplier catalogue returned no entries"
+        "emptyState": "The equipment catalogue returned no entries"
       },
       "actions": [
         {
@@ -247,7 +247,7 @@
         "readOnly": []
       },
       {
-        "page": "Supplier_Catalogue",
+        "page": "Equipment_Catalogue",
         "allow": [
           "MxRole_Approver"
         ],

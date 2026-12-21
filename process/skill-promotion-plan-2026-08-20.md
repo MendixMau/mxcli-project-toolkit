@@ -74,7 +74,7 @@ before."
 |---|---|---|---|
 | `workflow-patterns.md` | MERGE into next row | `skills/learned-workflow-patterns.md` | Same subject as `workflow/SKILL.md` but as a dated append-log; three sections are genuinely newer and must be folded in (see below). |
 | `workflow/SKILL.md` | PROMOTE-WITH-EDIT | `skills/learned-workflow-patterns.md` | The cleaner canonical writeup (11 workflow microflow statements, WF task page wiring, common-errors table) — this is the file that should have landed here already. |
-| `workflow/example.mdl` | PROMOTE-AS-IS | `skills/build/workflow-example.mdl` | Pure syntax reference (purchase-request approval), no client content. |
+| `workflow/example.mdl` | PROMOTE-AS-IS | `skills/build/workflow-example.mdl` | Pure syntax reference (booking-request approval), no client content. |
 | `anonymize-client-app-for-demo.md` | PROMOTE-WITH-EDIT | `skills/anonymize-client-app-for-demo.md` | MPK re-export/rename/verify method is generic; strip the client-app worked example or reduce it to illustration. |
 | `field-run.md` | PROMOTE-AS-IS | `skills/field-run.md` | Already written entirely in terms of this toolkit's own skill names — it was drafted about the shared toolkit, just in the wrong repo. |
 | `toolkit-distribution-design.md` | LOCAL-ONLY, likely stale | — (if still live, `process/toolkit-worklog.md`) | Design note against specific line numbers in `project-bin/exec.sh` / `sync-project.sh` — git status shows those files already modified, so check whether this is already actioned before doing anything with it. |

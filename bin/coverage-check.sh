@@ -245,7 +245,7 @@ brd_is_other() {
 # element (`/microflows/3/* (12)`); a whole section that is not built is a NON-BUILDABLE row
 # with a reason (`/openQuestions/*`), which stays allowed. Only the element sections are judged:
 # a project's `/security/* (7)` or `/actors/* (3)` built by one configuration row is real
-# practice (PurchaseApp field projects, 2026-11-05) and names no element that could get lost.
+# practice (field projects, 2026-11-05) and names no element that could get lost.
 ELEMENT_SECTIONS="domainEntities microflows nanoflows pages useCases workflows integrations"
 expand_claims() {
   local rawfile="$1" outfile="$2" buildable="${3:-0}"

@@ -4,7 +4,7 @@ mdl 1;
  */
 create or modify page Approval.Approval_Inbox folder 'Approvals' (
   Title: 'Approval inbox',
-  Layout: Purchasing.App_Default,
+  Layout: Booking.App_Default,
   Url: 'inbox'
 ) {
   container pageBody (Class: 'page-column') {
@@ -17,7 +17,7 @@ create or modify page Approval.Approval_Inbox folder 'Approvals' (
       showEmptyPlaceholder: 'custom',
       Class: 'spacing-outer-bottom-large'
     ) {
-      -- Context: $currentObject (Purchasing.PurchaseRequest), $dgInbox (selection)
+      -- Context: $currentObject (Booking.BookingRequest), $dgInbox (selection)
       emptyplaceholder {
         dynamictext txtNothing (Content: 'Nothing to approve', Class: 'empty-ds')
       }

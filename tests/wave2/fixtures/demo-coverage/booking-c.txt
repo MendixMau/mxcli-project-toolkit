@@ -1,0 +1,43 @@
+demo-coverage: 29 of 29 menu pages checked as 9 of 9 roles on a fresh demo start; 13 empty of 33 lists. VALID AT 15caaf1
+base: http://localhost:8097 · run: 2026-12-16T05:41:38.966Z
+empty: approver1 Dashboard (home) (recentGrid)
+empty: approver1 My requests (requestGrid)
+empty: approver2 Dashboard (home) (recentGrid)
+empty: approver2 My requests (requestGrid)
+empty: director1 Dashboard (home) (recentGrid, waitingGrid)
+empty: director1 My requests (requestGrid)
+empty: director1 Approvals (inboxGrid)
+empty: director1 My team's requests (teamGrid)
+empty: cfo1 Dashboard (home) (recentGrid, waitingGrid)
+empty: cfo1 My requests (requestGrid)
+empty: cfo1 Approvals (inboxGrid)
+items: requester1 Dashboard (home) recentGrid=4
+items: requester1 My requests requestGrid=4
+items: requester2 Dashboard (home) recentGrid=4
+items: requester2 My requests requestGrid=4
+items: requester3 Dashboard (home) recentGrid=3
+items: requester3 My requests requestGrid=3
+items: approver1 Dashboard (home) recentGrid=0 waitingGrid=2
+items: approver1 My requests requestGrid=0
+items: approver1 Approvals inboxGrid=2
+items: approver1 My team's requests teamGrid=6
+items: approver2 Dashboard (home) recentGrid=0 waitingGrid=1
+items: approver2 My requests requestGrid=0
+items: approver2 Approvals inboxGrid=1
+items: approver2 All requests requestGrid=10
+items: approver2 My team's requests teamGrid=4
+items: director1 Dashboard (home) recentGrid=0 waitingGrid=0
+items: director1 My requests requestGrid=0
+items: director1 Approvals inboxGrid=0
+items: director1 All requests requestGrid=10
+items: director1 My team's requests teamGrid=0
+items: cfo1 Dashboard (home) recentGrid=0 waitingGrid=0
+items: cfo1 My requests requestGrid=0
+items: cfo1 Approvals inboxGrid=0
+items: cfo1 All requests requestGrid=10
+items: finance1 Dashboard (home) toOrderGrid=3 toReceiveGrid=1
+items: finance1 All requests requestGrid=10
+no list: admin1 Dashboard (home)
+items: admin1 All requests requestGrid=10
+items: admin1 Administration supplierDataGrid=7
+RESULT: FAIL — 13 empty list(s): seed them (build loop "Demo data per role") or add a reasoned line to tests/demo-coverage-skip.tsv

@@ -6,7 +6,7 @@
  *     mxcli check example.mdl
  * Substitute your own module for `MyModule` and it will reference-check too.
  *
- * It builds a small 3-step purchase-request approval, end to end:
+ * It builds a small 3-step booking-request approval, end to end:
  *   context entity -> per-step rows -> two REUSABLE task pages -> workflow
  *   -> the microflow that starts it.
  *
@@ -25,7 +25,7 @@
 -- what the process reasons about, not a kitchen sink. Per-step detail goes on
 -- a child entity — that child is what makes one page serve many steps (§2/§3).
 
-CREATE PERSISTENT ENTITY MyModule."PurchaseRequest" (
+CREATE PERSISTENT ENTITY MyModule."BookingRequest" (
   "RequestNumber": String(20),
   "Description": String(200),
   "Amount": Decimal,
@@ -35,7 +35,7 @@ CREATE PERSISTENT ENTITY MyModule."PurchaseRequest" (
 CREATE ENUMERATION MyModule."StepKey" (
   "Manager"  'Manager review',
   "Finance"  'Finance check',
-  "Purchase" 'Purchasing'
+  "Purchase" 'Booking'
 );
 
 CREATE PERSISTENT ENTITY MyModule."StepData" (
@@ -45,14 +45,14 @@ CREATE PERSISTENT ENTITY MyModule."StepData" (
   "CompletedOn": DateTime
 );
 
-CREATE ASSOCIATION MyModule."StepData_PurchaseRequest"
-  FROM MyModule."StepData" TO MyModule."PurchaseRequest"
+CREATE ASSOCIATION MyModule."StepData_BookingRequest"
+  FROM MyModule."StepData" TO MyModule."BookingRequest"
   TYPE Reference OWNER Default;
 
 -- THE IMPORTANT ONE — the back-reference from your data to the instance.
 -- Nothing populates this for you. Populate it in §5 or §2 cannot get home.
-CREATE ASSOCIATION MyModule."PurchaseRequest_Workflow"
-  FROM MyModule."PurchaseRequest" TO System."Workflow"
+CREATE ASSOCIATION MyModule."BookingRequest_Workflow"
+  FROM MyModule."BookingRequest" TO System."Workflow"
   TYPE Reference OWNER Default
   DELETE_BEHAVIOR DELETE_BUT_KEEP_REFERENCES;
 /
@@ -84,13 +84,13 @@ BEGIN
     RETURN empty;
   END IF;
 
-  RETRIEVE $Request FROM MyModule."PurchaseRequest"
-    WHERE MyModule."PurchaseRequest_Workflow" = $Workflow
+  RETRIEVE $Request FROM MyModule."BookingRequest"
+    WHERE MyModule."BookingRequest_Workflow" = $Workflow
     LIMIT 1;
 
   IF $Request = empty THEN
     -- Almost always means §5 never ran: the back-reference was not wired.
-    LOG WARNING NODE 'MyModule' 'SUB_StepData_ForTask: no PurchaseRequest wired to this instance via MyModule."PurchaseRequest_Workflow".';
+    LOG WARNING NODE 'MyModule' 'SUB_StepData_ForTask: no BookingRequest wired to this instance via MyModule."BookingRequest_Workflow".';
     RETURN empty;
   END IF;
 
@@ -105,7 +105,7 @@ BEGIN
   END IF;
 
   RETRIEVE $StepData FROM MyModule."StepData"
-    WHERE MyModule."StepData_PurchaseRequest" = $Request AND "StepKey" = $Key
+    WHERE MyModule."StepData_BookingRequest" = $Request AND "StepKey" = $Key
     LIMIT 1;
 
   RETURN $StepData;
@@ -139,7 +139,7 @@ END;
 CREATE OR REPLACE PAGE MyModule."WF_Task_SingleOutcome" (
   Title: 'Complete step',
   Layout: Atlas_Core.Atlas_Default,
-  Params: { $WorkflowUserTask: System."WorkflowUserTask", $WorkflowContext: MyModule."PurchaseRequest" }
+  Params: { $WorkflowUserTask: System."WorkflowUserTask", $WorkflowContext: MyModule."BookingRequest" }
 ) {
   LAYOUTGRID "mainGrid" {
     ROW "row1" {
@@ -178,7 +178,7 @@ CREATE OR REPLACE PAGE MyModule."WF_Task_SingleOutcome" (
 CREATE OR REPLACE PAGE MyModule."WF_Task_ApproveReject" (
   Title: 'Approve or reject',
   Layout: Atlas_Core.Atlas_Default,
-  Params: { $WorkflowUserTask: System."WorkflowUserTask", $WorkflowContext: MyModule."PurchaseRequest" }
+  Params: { $WorkflowUserTask: System."WorkflowUserTask", $WorkflowContext: MyModule."BookingRequest" }
 ) {
   LAYOUTGRID "mainGrid" {
     ROW "row1" {
@@ -235,8 +235,8 @@ CREATE OR REPLACE PAGE MyModule."WF_Task_ApproveReject" (
 -- The XPath needs all THREE segments. Two-segment forms are rejected CE0161.
 -- Double the inner quotes.
 
-CREATE WORKFLOW MyModule."PurchaseApproval"
-  PARAMETER $Context: MyModule."PurchaseRequest"
+CREATE WORKFLOW MyModule."BookingApproval"
+  PARAMETER $Context: MyModule."BookingRequest"
 BEGIN
 
   USER TASK "Manager" 'Manager review'
@@ -245,8 +245,8 @@ BEGIN
     OUTCOMES
       'Approve' { }
       'Reject' {
-        CALL MICROFLOW MyModule."SUB_PurchaseRequest_Close"
-          WITH (MyModule."SUB_PurchaseRequest_Close"."Request" = '$Context');
+        CALL MICROFLOW MyModule."SUB_BookingRequest_Close"
+          WITH (MyModule."SUB_BookingRequest_Close"."Request" = '$Context');
       };
 
   -- Reached only via the empty 'Approve' block above.
@@ -255,13 +255,13 @@ BEGIN
     TARGETING USERS XPATH '[(System.UserRoles/System.UserRole/Name = ''Finance'') or (System.UserRoles/System.UserRole/Name = ''Administrator'')]'
     OUTCOMES 'Complete' { };
 
-  USER TASK "Purchase" 'Purchasing'
+  USER TASK "Purchase" 'Booking'
     PAGE MyModule."WF_Task_SingleOutcome"
-    TARGETING USERS XPATH '[(System.UserRoles/System.UserRole/Name = ''Purchasing'') or (System.UserRoles/System.UserRole/Name = ''Administrator'')]'
+    TARGETING USERS XPATH '[(System.UserRoles/System.UserRole/Name = ''Booking'') or (System.UserRoles/System.UserRole/Name = ''Administrator'')]'
     OUTCOMES 'Complete' { };
 
-  CALL MICROFLOW MyModule."SUB_PurchaseRequest_Close"
-    WITH (MyModule."SUB_PurchaseRequest_Close"."Request" = '$Context');
+  CALL MICROFLOW MyModule."SUB_BookingRequest_Close"
+    WITH (MyModule."SUB_BookingRequest_Close"."Request" = '$Context');
 
 END WORKFLOW;
 /
@@ -272,8 +272,8 @@ END WORKFLOW;
 -- Note the CALL MICROFLOW parameter form above: fully-qualified param name on
 -- the left, and the value as a QUOTED string ('$Context', or a literal like
 -- 'MyModule.StepKey.Finance').
-CREATE OR MODIFY MICROFLOW MyModule."SUB_PurchaseRequest_Close" (
-  $Request: MyModule."PurchaseRequest"
+CREATE OR MODIFY MICROFLOW MyModule."SUB_BookingRequest_Close" (
+  $Request: MyModule."BookingRequest"
 )
 RETURNS Boolean AS $Done
 BEGIN
@@ -300,8 +300,8 @@ END;
 -- every task page renders blank forever, because §2 cannot get home. This is
 -- the single most common way to lose a day on this pattern.
 
-CREATE OR MODIFY MICROFLOW MyModule."ACT_PurchaseRequest_Submit" (
-  $Request: MyModule."PurchaseRequest"
+CREATE OR MODIFY MICROFLOW MyModule."ACT_BookingRequest_Submit" (
+  $Request: MyModule."BookingRequest"
 )
 RETURNS Boolean AS $Success
 BEGIN
@@ -316,18 +316,18 @@ BEGIN
   -- same reason it cannot hold an object (see the CALL WORKFLOW note below).
   $Steps = CREATE LIST OF MyModule."StepData";
 
-  $S1 = CREATE MyModule."StepData" ("StepKey" = MyModule."StepKey"."Manager",  MyModule."StepData_PurchaseRequest" = $Request);
+  $S1 = CREATE MyModule."StepData" ("StepKey" = MyModule."StepKey"."Manager",  MyModule."StepData_BookingRequest" = $Request);
   ADD $S1 TO $Steps;
-  $S2 = CREATE MyModule."StepData" ("StepKey" = MyModule."StepKey"."Finance",  MyModule."StepData_PurchaseRequest" = $Request);
+  $S2 = CREATE MyModule."StepData" ("StepKey" = MyModule."StepKey"."Finance",  MyModule."StepData_BookingRequest" = $Request);
   ADD $S2 TO $Steps;
-  $S3 = CREATE MyModule."StepData" ("StepKey" = MyModule."StepKey"."Purchase", MyModule."StepData_PurchaseRequest" = $Request);
+  $S3 = CREATE MyModule."StepData" ("StepKey" = MyModule."StepKey"."Purchase", MyModule."StepData_BookingRequest" = $Request);
   ADD $S3 TO $Steps;
 
   COMMIT $Steps WITH EVENTS REFRESH;
 
-  $Workflow = CALL WORKFLOW MyModule."PurchaseApproval" (WorkflowContext = $Request);
+  $Workflow = CALL WORKFLOW MyModule."BookingApproval" (WorkflowContext = $Request);
 
-  CHANGE $Request (MyModule."PurchaseRequest_Workflow" = $Workflow);
+  CHANGE $Request (MyModule."BookingRequest_Workflow" = $Workflow);
   COMMIT $Request;
 
   SET $Success = true;

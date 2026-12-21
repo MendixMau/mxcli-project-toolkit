@@ -4,7 +4,7 @@
 -- (rows 8, 10, 21, 25); page access already hides items a role cannot open.
 alter navigation Responsive {
   drop 'Home'
-  set home page Purchasing.Request_List for Requester
+  set home page Booking.Request_List for Requester
   set home page Approval.Approval_Inbox for Approver
-  set home page Purchasing.Supplier_List for Admin
+  set home page Booking.Supplier_List for Admin
 };

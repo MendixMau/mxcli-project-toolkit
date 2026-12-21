@@ -2,22 +2,22 @@ mdl 1;
 /**
  * Request header form and lines grid. Editable and Save/Add line only while the request is a Draft.
  */
-create or modify page Purchasing.Request_Edit folder 'Requests' (
-  Title: 'Purchase request',
-  Layout: Purchasing.App_Default,
+create or modify page Booking.Request_Edit folder 'Requests' (
+  Title: 'Booking request',
+  Layout: Booking.App_Default,
   Url: 'request/{Request}',
-  Params: ( $Request: Purchasing.PurchaseRequest )
+  Params: ( $Request: Booking.BookingRequest )
 ) {
   container pageBody (Class: 'page-column') {
-    dynamictext titleRequest (Content: 'Purchase request', RenderMode: H1, Class: 'page-title')
+    dynamictext titleRequest (Content: 'Booking request', RenderMode: H1, Class: 'page-title')
     dataview dvState (DataSource: $Request, ReadOnlyStyle: Control) {
-      -- Context: $currentObject (Purchasing.PurchaseRequest)
+      -- Context: $currentObject (Booking.BookingRequest)
       container stateRow (Class: 'actionbar') {
         dynamictext txtState (
           Content: '{1}',
           ContentParams: ({1} = Status),
           Class: 'badge-ds',
-          DynamicClasses: if $currentObject/Status = Purchasing.RequestStatus.Draft then 'badge-draft' else if $currentObject/Status = Purchasing.RequestStatus.Submitted then 'badge-submitted' else if $currentObject/Status = Purchasing.RequestStatus.Approved then 'badge-approved' else 'badge-rejected'
+          DynamicClasses: if $currentObject/Status = Booking.RequestStatus.Draft then 'badge-draft' else if $currentObject/Status = Booking.RequestStatus.Submitted then 'badge-submitted' else if $currentObject/Status = Booking.RequestStatus.Approved then 'badge-approved' else 'badge-rejected'
         )
         dynamictext txtRequestNumber (
           Content: 'Request no. {1}',
@@ -31,43 +31,43 @@ create or modify page Purchasing.Request_Edit folder 'Requests' (
       row {
         column (DesktopWidth: AutoFill) {
           dataview dvRequest (DataSource: $Request, ReadOnlyStyle: Control, Class: 'form-card') {
-            -- Context: $currentObject (Purchasing.PurchaseRequest)
+            -- Context: $currentObject (Booking.BookingRequest)
             textbox tbTitle (
               Label: 'Title',
               Attribute: Title,
-              Editable: $currentObject/Status = Purchasing.RequestStatus.Draft
+              Editable: $currentObject/Status = Booking.RequestStatus.Draft
             )
             textarea taJustification (
               Label: 'Justification',
               Attribute: Justification,
-              Editable: $currentObject/Status = Purchasing.RequestStatus.Draft
+              Editable: $currentObject/Status = Booking.RequestStatus.Draft
             )
             datepicker dpNeededBy (
               Label: 'Needed by',
               Attribute: NeededBy,
-              Editable: $currentObject/Status = Purchasing.RequestStatus.Draft
+              Editable: $currentObject/Status = Booking.RequestStatus.Draft
             )
             combobox cbSupplier (
               Label: 'Supplier',
-              Attribute: PurchaseRequest_Supplier,
-              DataSource: database from Purchasing.Supplier where [IsActive = true] sort by Name asc,
+              Attribute: BookingRequest_Supplier,
+              DataSource: database from Booking.Supplier where [IsActive = true] sort by Name asc,
               CaptionAttribute: Name,
-              Editable: $currentObject/Status = Purchasing.RequestStatus.Draft
+              Editable: $currentObject/Status = Booking.RequestStatus.Draft
             )
             textbox tbTotal (Label: 'Total (EUR)', Attribute: TotalAmount, Editable: Never)
             footer {
               container requestActions (Class: 'actionbar') {
                 actionbutton btnSave (
                   Caption: 'Save',
-                  Action: call microflow Purchasing.ACT_Request_Save(Request = $currentObject),
+                  Action: call microflow Booking.ACT_Request_Save(Request = $currentObject),
                   ButtonStyle: Primary,
-                  Visible: $currentObject/Status = Purchasing.RequestStatus.Draft
+                  Visible: $currentObject/Status = Booking.RequestStatus.Draft
                 )
                 actionbutton btnSubmit (
                   Caption: 'Submit for approval',
-                  Action: call microflow Purchasing.ACT_Request_Submit(Request = $currentObject),
+                  Action: call microflow Booking.ACT_Request_Submit(Request = $currentObject),
                   ButtonStyle: Success,
-                  Visible: $currentObject/Status = Purchasing.RequestStatus.Draft
+                  Visible: $currentObject/Status = Booking.RequestStatus.Draft
                 )
                 actionbutton btnBack (Caption: 'Back to list', Action: close page)
               }
@@ -80,17 +80,17 @@ create or modify page Purchasing.Request_Edit folder 'Requests' (
     container lineActionsBar (Class: 'actionbar') {
       actionbutton btnAddLine (
         Caption: 'Add line',
-        Action: call microflow Purchasing.ACT_Line_New(Request = $Request),
-        Visible: $Request/Status = Purchasing.RequestStatus.Draft
+        Action: call microflow Booking.ACT_Line_New(Request = $Request),
+        Visible: $Request/Status = Booking.RequestStatus.Draft
       )
     }
     datagrid dgLines (
-      DataSource: database from Purchasing.RequestLine where [Purchasing.RequestLine_PurchaseRequest = $Request] sort by Description asc,
-      onClick: call microflow Purchasing.ACT_Line_Open(Line = $currentObject),
+      DataSource: database from Booking.RequestLine where [Booking.RequestLine_BookingRequest = $Request] sort by Description asc,
+      onClick: call microflow Booking.ACT_Line_Open(Line = $currentObject),
       showEmptyPlaceholder: 'custom',
       Class: 'spacing-outer-bottom-large'
     ) {
-      -- Context: $currentObject (Purchasing.RequestLine), $dgLines (selection)
+      -- Context: $currentObject (Booking.RequestLine), $dgLines (selection)
       emptyplaceholder {
         dynamictext txtNoLines (Content: 'No lines yet - add the first one with Add line', Class: 'empty-ds')
       }
@@ -105,16 +105,16 @@ create or modify page Purchasing.Request_Edit folder 'Requests' (
       column (
         Caption: 'Actions',
         ShowContentAs: customContent,
-        DynamicCellClass: if $Request/Status = Purchasing.RequestStatus.Draft then '' else 'cell-hidden',
+        DynamicCellClass: if $Request/Status = Booking.RequestStatus.Draft then '' else 'cell-hidden',
         allowEventPropagation: false
       ) {
         actionbutton btnDeleteLine (
           Caption: 'Delete',
-          Action: call microflow Purchasing.ACT_Line_Delete(Line = $currentObject) with (Confirmation: 'Delete this line?', ProceedCaption: 'Delete', CancelCaption: 'Keep')
+          Action: call microflow Booking.ACT_Line_Delete(Line = $currentObject) with (Confirmation: 'Delete this line?', ProceedCaption: 'Delete', CancelCaption: 'Keep')
         )
       }
     }
   }
 };
 
-grant view on page Purchasing.Request_Edit to Purchasing.Requester;
+grant view on page Booking.Request_Edit to Booking.Requester;

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // demo-coverage.js — on a fresh demo start, does every role see items in every list its menu opens? (#954)
 //
-//   DEMO_PASSWORD=... node tests/e2e/demo-coverage.js [--users anna,mark,hannah] [--out <txt>] [--skip <tsv>]
+//   DEMO_PASSWORD=... node tests/e2e/demo-coverage.js [--users requester1,approver1,cfo1] [--out <txt>] [--skip <tsv>]
 //   node tests/e2e/demo-coverage.js --from docs/progress/demo-coverage.json      re-render a saved run, opens no browser
 //
 // WHY. skills/fixture-seeding.md's "every role's landing page opened once and non-empty (R of R roles)" was a
 // checkbox nothing measured, and journeys seed their own state, so the demo database a role is shown never was.
-// Field (fork build, Dec 2026): a purchase-request build's CFO inbox and dashboard were empty on demo data — no
+// Field (fork build, Dec 2026): a booking-request build's CFO inbox and dashboard were empty on demo data — no
 // request above the CFO threshold was seeded — and an independent app judge rated it the build's only P1.
 //
 // Per role (--users <logins>, the build plan's demo users — brd-to-build-plan.md, with DEMO_PASSWORD in the

@@ -4,7 +4,7 @@
 # usage: test-exec-gate-kind.sh /path/to/exec.sh
 #
 # The mx check outputs under fixtures/mx-check/ are verbatim captures (mx 11.13.0, a real
-# purchase-requests model, clean and with one attribute dropped → 6 × CE1613). The fake `mx`
+# booking-requests model, clean and with one attribute dropped → 6 × CE1613). The fake `mx`
 # below only replays them; the parsing under test is _common.sh's.
 #   K1  mx check JSON → mxbuild problems[] shape (6 Error problems, CE1613, module/document/element)
 #   K2  mxtk_mx_check_error_count on the CE1613 capture: 6, file in mxbuild shape

@@ -18,10 +18,10 @@ per row.
 | `examples/journeys/minimal.journey.json` | The smallest thing the runner will still walk: login, land, one text assertion. Two rungs, and it says so. |
 | `examples/journeys/full.journey.json` | Every field the runner reads, and the only one of the three that supports all seven control mutants. **Copy this one.** |
 | `examples/journeys/no-seed.journey.json` | A screen fed from a mock/REST source: empty `seeds[]` with a `_seedNote` explaining why there is nothing to seed, and rungs 4–5 named as absent instead of faked. |
-| `examples/brd/F101-purchase-requests.brd.json` | A trimmed BRD so the requirement pointers in the journeys actually resolve. |
+| `examples/brd/F101-booking-requests.brd.json` | A trimmed BRD so the requirement pointers in the journeys actually resolve. |
 | `examples/validate-journeys.js` | Static contract checks with no app, no browser, no database. `--selftest` proves each rule can fail. |
 
-The domain is invented (purchase requests and a supplier catalogue). Nothing in it corresponds to
+The domain is invented (booking requests and an equipment catalogue). Nothing in it corresponds to
 any real project.
 
 ```bash
@@ -64,7 +64,7 @@ Three of those are worth knowing before you write anything:
 | Field | Required? | What reads it | If omitted | Worked value |
 |---|---|---|---|---|
 | `id` | no | walk record, control-mutant ids, screenshot filenames, finding name | warns, uses file basename; duplicates refused | `"J-PR-01"` |
-| `title` | no | printed; copied into the walk | blank title in the report | `"Purchase request — pick a supplier, submit for approval"` |
+| `title` | no | printed; copied into the walk | blank title in the report | `"Booking request — pick an equipment item, submit for approval"` |
 | `persona` | no | **printed and copied into the walk only** — never used to log in | the walk shows `cfg.user` instead | `"approver_test_user"` |
 | `requirement[]` | no, but see below | fallback pointer list for every step that declares none; also attached to the seed-failure and outcome findings | findings carry an empty requirement — "23 pass" becomes a claim about the app, not the spec | `["F101#/useCases/0/mainFlow/0"]` |
 | `seeds[]` | no | resolved in array order before the walk | nothing to substitute; the walk still runs | see below |
@@ -96,8 +96,8 @@ none of the fields run exactly as before.
 ### `seeds[]`
 
 ```json
-{ "name": "supplierName",
-  "sql": "SELECT Name AS n FROM Procurement.Supplier WHERE SupplierCode = '{{supplierCode}}' LIMIT 1" }
+{ "name": "equipmentName",
+  "sql": "SELECT Name AS n FROM Booking.Equipment WHERE EquipmentCode = '{{equipmentCode}}' LIMIT 1" }
 ```
 
 | Field | Required? | Behaviour |
@@ -106,9 +106,9 @@ none of the fields run exactly as before.
 | `sql` | yes | run through `helpers.oqlScalar` — **the first SELECT alias of the first row** (never the alphabetically-first key mxcli prints). Every column must be aliased (`AS n`); mxcli rejects an unaliased `SELECT`. |
 
 - Seeds resolve **in array order** and may reference **earlier** seeds. That is the whole reason
-  `supplierName` is keyed off `supplierCode` rather than being a second `LIMIT 1`: two unordered
-  `LIMIT 1` queries can return different rows, and then the journey selects supplier A and asserts
-  about supplier B.
+  `equipmentName` is keyed off `equipmentCode` rather than being a second `LIMIT 1`: two unordered
+  `LIMIT 1` queries can return different rows, and then the journey selects equipment A and asserts
+  about equipment B.
 - A seed returning `null` or `""` **aborts the journey** with a single `INVALID` finding. Not `FAIL`.
   `fixture-seeding.md` lists four causes of that with four different owners — never report it as one.
 - There is **no way to generate a run-unique value**. Seeds read the database; they do not mint. This
@@ -206,7 +206,7 @@ and landing guard, before text/trace/data.
 ### `spans` — rung 3
 
 ```json
-"spans": { "ordered": ["Procurement.ACT_Request_Save", "Procurement.ACT_Request_Submit"],
+"spans": { "ordered": ["Booking.ACT_Request_Save", "Booking.ACT_Request_Submit"],
            "mustNotFire": ["ACT_Request_Delete"] }
 ```
 
@@ -299,7 +299,7 @@ findings file exits 2 ("run the journeys in full first"); an unknown `--only` id
 ## Requirement pointers
 
 Format: `<BRD id>#<RFC 6901 JSON Pointer>`, e.g. `F101#/useCases/0/mainFlow/6`, resolving into
-`F101-*.brd.json`. `examples/brd/F101-purchase-requests.brd.json` is a trimmed BRD in the real
+`F101-*.brd.json`. `examples/brd/F101-booking-requests.brd.json` is a trimmed BRD in the real
 schema so that every pointer in the examples resolves; `validate-journeys.js --brd <dir>` checks them.
 
 **The runner does not resolve them.** It copies the string into every finding it records and never
@@ -382,7 +382,7 @@ Stated so a reader is not surprised, and so whoever owns the spec can decide whi
 ## Honesty note
 
 The three example journeys **have never been executed.** There is no app behind
-`Procurement.PurchaseRequest`. They are validated statically — they parse, and they pass all 16 rules
+`Booking.BookingRequest`. They are validated statically — they parse, and they pass all 16 rules
 in `validate-journeys.js` (19 since #150), whose own `--selftest` shows each of those rules going red on a
 deliberately broken input. Everything stated about runner behaviour was read out of
 `tests/e2e/journey-runner.js`, `helpers.js` and `otel.js`; anything that could not be settled by

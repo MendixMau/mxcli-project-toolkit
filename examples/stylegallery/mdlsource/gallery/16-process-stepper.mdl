@@ -2,14 +2,14 @@
 -- StyleGallery — Process stepper (static containers; purely decorative)
 -- ============================================================================
 -- Purpose:  Horizontal process stepper (design-system .stepper / .step
---           done|active|todo) showing a purchase request moving through its
+--           done|active|todo) showing a booking request moving through its
 --           approval stages. Static: a stepper's state is a fixed snapshot
 --           read from process data, not an interactive widget in itself —
 --           see learned-stylegallery.md's "Static container" case.
 -- Depends on: 00-module.mdl.
 -- ============================================================================
 
-/** Horizontal process stepper (design-system .stepper), purchase request flow. */
+/** Horizontal process stepper (design-system .stepper), booking request flow. */
 create snippet StyleGallery.SNIPPET_Stepper
 {
   container stp (class: 'stepper') {

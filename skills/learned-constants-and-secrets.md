@@ -81,6 +81,11 @@ So a demo or sandbox that must simply work is a deliberate decision to put worki
 the model — and to treat them as burned. Say so on the constant and in the register; do not
 discover it later.
 
+**Ask the platform which tier it is, at architecture time.** One `GET /apps/{id}` on the Deploy
+API returns `licenseType` and `planName`; `free` means channel 1 only, so decide the defaults then,
+not at the first deploy (2026-09-16: the answer had been in hand for days). Hiding a credential is
+entity access, not a constant property: Mendix has **no** "mark as password" setting on a constant.
+
 ---
 
 ## The Mendix PAT — resolve it before you report it missing
@@ -121,6 +126,30 @@ nothing, and told the user the token was gone and would have to be re-provided. 
 `env`, and it never tried `MX_PAT`. The token was in
 the session environment the whole time; one `env | grep` would have returned it. The user's
 correction was four words long. **Absence from the files you happened to grep is not absence.**
+
+### Creating a PAT for Marketplace installs
+
+Asked at kickoff (intake Q14) so that a confirmed Stage 3 "Buy" is not blocked at build time;
+`gate-check.sh <p> build-ready` and `exec.sh` (before a domain-model script) refuse on a
+confirmed Buy missing from the model.
+
+1. **Create it** at `https://user-settings.mendix.com` → Developer Settings → Personal Access
+   Tokens. The host is the one `platform-link.md` uses; the menu path is the text mxcli's own
+   `auth login` prompt prints — UNVERIFIED against the portal itself.
+2. **Scope:** the Marketplace one — scope name UNVERIFIED (no capture in this repo). mxcli checks
+   a token against the Marketplace content API (`marketplace-api.mendix.com`) before storing it
+   and refuses one that is rejected there (mxcli source, not a captured run — UNVERIFIED).
+3. **Give it to mxcli:** run `mxcli auth login` in your own terminal and paste the token at its
+   prompt (no echo) → `~/.mxcli/auth.json` (rung 2 above). Prefer this to
+   `mxcli auth login --token ...`: a token on the command line lands in shell history and the
+   process list. mxcli also reads a `MENDIX_PAT` environment variable directly (mxcli source —
+   UNVERIFIED by a run); note the name differs from this toolkit's `MX_PAT`.
+   `mxcli auth status --offline` should show the stored credential without a network call —
+   UNVERIFIED, which is why `bin/doctor.sh` reports "Marketplace login: not checked" instead of
+   reading it.
+4. **Cannot create one** (policy, no Developer Settings): ask your Mendix admin to enable
+   Developer Settings for you, or to run the install themselves; record who in `PROJECT.md`, and
+   never paste a token into chat.
 
 ### Feeding it to git — `pat` is the username, the token is the password
 
@@ -174,6 +203,11 @@ after-startup account create aborts the boot (`M2EE: Starting Mendix Runtime fai
 
 For `Encryption.EncryptionKey` specifically: **exactly 32 characters**. 31 or 33 fails at
 runtime inside the same misleading error family.
+
+**Validate a secret's shape at ingest, never by whether a tool accepted it.** Node's base64 decoder
+ignores a stray trailing `=` that Mendix's strict decoder rejects with a "copy the correct key from
+the Portal" message (a 1345-character key, `1345 % 4 == 1`). Check length, `length % 4`, a strict
+round trip, and stray whitespace or newline, and print the length and a verdict, never the value.
 
 ---
 

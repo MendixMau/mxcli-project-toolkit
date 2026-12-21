@@ -19,7 +19,7 @@
 #      Write '## BUG-DRAFT-<slug>:' in a PR instead; whoever merges assigns the next free
 #      number at merge time (one queue, one numberer, no collisions).
 #   3. CHANGELOG credit. Every '- kind(area): ...' entry a PR adds to CHANGELOG.md must end
-#      with its credit segment ' — <who or which project>' (a wrapped entry's credit may sit
+#      with its credit segment ' — <source project>' (a wrapped entry's credit may sit
 #      on its last 2-space-indented continuation line). Added 2026-09-21 after a review pass
 #      over 18 open PRs found entries with the headline and no credit — the credit line is
 #      what makes contributing visible (CLAUDE.md → "Changelog and contributions").
@@ -64,11 +64,14 @@ if [ -n "$NEW_BUGS" ]; then
   # v0.20.0 retest PR re-stamped existing entries and this check flagged BUG-97 as "taken".
   # A collision is only: absent at the merge base AND present on the tip — two sessions
   # invented the same number for different bugs in parallel.
+  INVENTED=""
   while IFS= read -r b; do
     [ -n "$b" ] || continue
     if git show "$MB:bug-logs/mxcli-bugs.md" 2>/dev/null | grep -qE "^## $b:"; then
       continue   # existed when the author branched — a restamp, not an invention
     fi
+    INVENTED="$INVENTED$b
+"
     if git show "$BASE:bug-logs/mxcli-bugs.md" 2>/dev/null | grep -qE "^## $b:"; then
       FAIL=1
       echo "FAIL  $b is already taken on $BASE — a parallel PR got there first."
@@ -77,8 +80,10 @@ if [ -n "$NEW_BUGS" ]; then
   done <<EOF
 $NEW_BUGS
 EOF
-  # duplicates within this PR itself
-  DUP="$(printf '%s\n' "$NEW_BUGS" | uniq -d)"
+  # duplicates within this PR itself — only among numbers this PR invents. A heading that
+  # existed at the merge base shows up twice when an archive PR moves the entry to an
+  # archive file and leaves the pointer heading behind (field case, 2026-12-01: BUG-93).
+  DUP="$(printf '%s' "$INVENTED" | sort | uniq -d)"
   if [ -n "$DUP" ]; then
     FAIL=1
     printf 'FAIL  the same number is added twice in this PR: %s\n' "$DUP"
@@ -106,7 +111,7 @@ UNCREDITED="$(git diff "$MB" HEAD -- CHANGELOG.md | awk '
 ' | cut -c1-110)"
 if [ -n "$UNCREDITED" ]; then
   FAIL=1
-  echo "FAIL  CHANGELOG entry added without a credit segment (' — <who or which project>' at the end):"
+  echo "FAIL  CHANGELOG entry added without a credit segment (' — <source project>' at the end):"
   printf '      %s\n' "$UNCREDITED"
   echo "      Fix: end the entry (or its last continuation line) with ' — <credit>'."
 fi

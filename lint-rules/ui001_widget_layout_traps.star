@@ -154,9 +154,9 @@ def check():
         ))
     elif widgets_seen >= VOCAB_MIN_WIDGETS and vocab_hits == 0:
         violations.append(violation(
-            message="UI001 saw {} widgets and not one widget_type matches its Data grid 2, list view or input vocabulary. The vocabulary needs probing; this rule inspected NOTHING.".format(widgets_seen),
+            message="UI001 saw {} widgets in the linted modules and none is a Data grid 2, list view or input: either no page with a data grid, list or form is built yet, or this Mendix version spells them differently. This rule inspected NOTHING.".format(widgets_seen),
             location=location(module="_rule", document_type="Page", document_name="UI001"),
-            suggestion="Probe: sqlite3 .mxcli/catalog.db \"SELECT DISTINCT WidgetType FROM widgets ORDER BY 1;\" and add the spellings to DATAGRID_TYPES / LISTVIEW_TYPES / INPUT_TYPES at the top of this rule.",
+            suggestion="Probe: sqlite3 .mxcli/catalog.db \"SELECT WidgetType, COUNT(*) FROM widgets GROUP BY 1 ORDER BY 1;\" If Data grid 2, list-view or input types are listed (for example in Marketplace modules, whose widgets never reach this rule), the vocabulary is right: no such page is built yet, so build one and lint again. Add spellings to DATAGRID_TYPES / LISTVIEW_TYPES / INPUT_TYPES at the top of this rule only if no such type appears anywhere.",
         ))
     elif grids > 0 and with_parent == 0:
         violations.append(violation(

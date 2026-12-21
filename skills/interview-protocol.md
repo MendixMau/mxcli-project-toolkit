@@ -66,9 +66,16 @@ recorded the same way — `| 3 | <decision> | ASSUMED | consentBy: auto-mode, co
 only, and Stage 7 cutover is `CONFIRMED` only in every mode. The human moves to release, not
 out: every `gate-check.sh` run prints `N ✋ decision(s) assumed by auto-mode — confirm before
 release: <ids>`, and Stage 6 FAILs until a person **confirms or overturns** each — any status, `consentBy` naming
-them; a row still stamped `auto-mode` counts whatever its status says.
+them; a row still stamped `auto-mode` counts whatever its status says. Do it with `bin/register.sh confirm <project> <line-id> --by <person>`, not a hand edit.
 Failure this replaces: an unattended run produced every Stage 3–4 artifact, then FAILed both
 gates by design with nothing saying so (#624).
+
+**No question stays "Not yet asked" under `auto`.** It gets its recommended default, recorded
+`ASSUMED` as above; in `intake.md` the answer line reads `Assumed (auto-mode): <default> — rejected: <alt>`,
+colon right after the parenthesis, e.g. `Assumed (auto-mode): requirements-driven — rejected: migration` (`Assumed (auto) — requirements-driven`, no colon, FAILs Stage P). The intake's Marketplace question defaults to *"use the catalogued Marketplace
+component for each capability (`marketplace-catalogue.md`); Build only with a reason in the
+fit-gap row"*, written to `PROJECT.md`. Failure: an unattended run left it unasked, skipped the
+fit-gap, and hand-wrote in Java an LLM call the GenAI modules provide.
 
 ### Exec approval is a separate knob
 

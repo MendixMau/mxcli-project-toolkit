@@ -280,8 +280,8 @@ in merger) when building a new stack's extractor rather than re-deriving it.
 ### ► CAC-1b Extraction Scope Checkpoint
 
 Run `checkpoints/checkpoint-extraction.md` **now** — after extraction, before a single BRD is
-scaffolded. Nothing blocks on it: Stage 1 is advisory and `gate-check.sh <project> 1` exits 0
-either way. It is here because it is the last cheap moment, not because a script will stop you.
+scaffolded. Nothing blocks on it: no script checks the scope conversation, and Stage 1's own verdict is
+advisory (exit 0 even on FAIL); only the source ledger makes `gate-check.sh <project> 1` exit 1. It is here because it is the last cheap moment, not because a script will stop you.
 
 CAC-1 above already says *"Phase 3 does not start until this triage is confirmed — skipping
 straight from extraction to BRDs produces scaffolds for a scope nobody agreed to."* That was
@@ -307,7 +307,7 @@ needed; neither substitutes for the other.
 **Requires the `source-triage.md` gate confirmed first** — scope subset agreed, coverage checked. Given that, this phase itself needs no *document* input (Path B) to run: once the code extraction pipeline (Phase 2) has produced KB JSONs for the confirmed scope, run the BRD mapper layer to
 auto-generate one structured `{ModuleName}.brd.json` per **business capability** — purely off the code-derived KB, so it's the fastest path to a first reviewable artifact **within that confirmed scope**.
 
-**Capability grouping (Phase 3 built-in, java-angular + node-express-react):** the mapper does NOT emit one BRD per source package. Technical-layer package names (`impl`, `api`, `spi`, `commands`, `events`, `handler`, …) are rolled up into their business capability using each item's own source-path evidence (per-item, because the same leaf name legitimately spans several domains — real incident: 19 package-BRDs for ~6 capabilities, an `impl` bucket holding 113 items from 5 different domains). The applied mapping is written to `brd/grouping-proposal.md` and **confirmed at CAC-2** (`checkpoint-brd.md` Q0); corrections go in `config.json` → `"brdGrouping": { "<rawModule>": "<capability>" }` and Phase 3 re-runs. This fixes BRD granularity only — Mendix module boundaries remain the Stage 3 decision (`modularize-domain.md`). New pipelines must implement the same step (`generators/lib/capability-grouper.js` is the reference; the OutSystems pipeline is exempt because its BRDs are already function-centric):
+**Capability grouping (Phase 3 built-in, java-angular + node-express-react):** the mapper does NOT emit one BRD per source package. Technical-layer package names (`impl`, `api`, `spi`, `commands`, `events`, `handler`, …) are rolled up into their business capability using each item's own source-path evidence (per-item, because the same leaf name legitimately spans several domains — real incident: 19 package-BRDs for ~6 capabilities, an `impl` bucket holding 113 items from 5 different domains). The applied mapping is written to `brd/grouping-proposal.md` and **confirmed at CAC-2** (`checkpoint-brd.md` Q0); corrections go in the pipeline config (`config.json`, or for java-angular the project's own file passed with `--config`) → `"brdGrouping": { "<rawModule>": "<capability>" }` and Phase 3 re-runs. This fixes BRD granularity only — Mendix module boundaries remain the Stage 3 decision (`modularize-domain.md`). New pipelines must implement the same step (`generators/lib/capability-grouper.js` is the reference; the OutSystems pipeline is exempt because its BRDs are already function-centric):
 
 ```bash
 node run.js 3           # generates knowledge-base/brd/*.brd.json

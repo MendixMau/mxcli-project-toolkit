@@ -1,6 +1,6 @@
 # <one-line title of what you found or built>
 
-**From:** <project name or person — this is your credit line>
+**From:** <project or team name, not a person's name — this is your credit line>
 **Date:** <YYYY-MM-DD>
 **Kind:** learning | bug | skill-draft | fix | process
 **Field evidence:** <where it happened and how you know — one sentence; for a bug, paste

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # exec.sh — the guard chain around a model write.
 #
-#   STOP-row scan → concurrent-writer guard → module-brief advisory → mxcli check → snapshot → baseline → exec
+#   position banner + plan rule → STOP-row scan → concurrent-writer guard → module-brief advisory → mxcli check → snapshot → baseline → exec
 #   → model-scope restore (units changed only in whitespace go back to HEAD; model-scope.py)
 #   → mxbuild delta gate → auto-restore only on a NEW error → lint ratchet → SP reopen
 #
@@ -20,7 +20,8 @@
 #        ./bin/exec.sh --subjects <script.mdl>       (advisory: the elements it writes, one per line;
 #                                                     bin/affected-tests.sh reads it; writes nothing)
 #        ./bin/exec.sh --cr CR-07 <script.mdl>        (any mode: tag the run with its change request)
-#        Leading flags (--cr, --commit-first, then --patch) may come in any order.
+#        ./bin/exec.sh --urgent "checkout total wrong, customers blocked" <script.mdl>   (a write with no plan row or CR; logged to docs/URGENT.tsv)
+#        Leading flags (--cr, --urgent, --commit-first, then --patch) may come in any order.
 #
 # Exit codes (#443, #448). This block is the one definition; skills/iterative-build-loop.md
 # repeats the table for agents. Branch on the code, then read the BUILD-LOG row for the detail.
@@ -28,7 +29,9 @@
 #   1  NOT applied, or rolled back: a refusal, a failed pre-exec check, a gate that failed or
 #      could not run, a patch that failed or was not verified. Also a PARTIAL application.
 #      Exception: a LINT ROSE under `Lint gate: hard` (write KEPT; read the last line).
-#   2  usage error (no script, bad argument, missing or unrunnable file); nothing was touched
+#   2  usage error (no script, bad argument, missing or unrunnable file); nothing was touched.
+#      Also `<script> --help|-h` (#820): usage is printed and the script is NOT run.
+#      Only a bare or leading `--help|-h` (no script before it) exits 0, with usage only.
 #   4  applied and the gate passed, but LINT ROSE or LINT BLIND. The write is KEPT: do not
 #      re-apply it. The last line of output reads "gate passed, lint only". Opt-in: with
 #      `Lint gate: hard` in PROJECT.md a LINT ROSE exits 1 instead (write still kept, #496).
@@ -36,6 +39,29 @@
 #   5  applied, but UNVERIFIED: the gate ran and did not check the model (mxbuild exited
 #      non-zero with no model problem), or ALLOW_UNVERIFIED=1 skipped it. The write is kept with
 #      no verification stamp; run ./bin/verify-model.sh before the next exec or commit.
+# MXTK-RESULT (one greppable line, so an orchestrator need not learn each script's exit codes):
+#   MXTK-RESULT exec verdict=<word> applied=<yes|no|partial|unknown> verified=<yes|no|skipped> lint_new=<N|unknown|blind|skipped|na> exit=<code>
+# Printed once on every path that reached a verdict, BEFORE that path's closing human lines, so it
+# is never the last line of output (the last line stays the one documented above). Built by
+# result_line() only. verdict words:
+#   applied              exit 0   kept; gate passed (verified=yes)
+#   applied-lint         exit 4 (1 under `Lint gate: hard`)   kept; gate passed; lint rose or blind
+#   applied-unverified   exit 5   kept; the gate could not check the model (verified=no)
+#   partial              exit 1   mxcli exec failed part-way and the statements before it are live (applied=partial)
+#   restored             exit 1   NOT kept: a failed gate, a failed or refused --patch, rolled back (applied=no)
+#   failed               exit 1   NOT kept as intended but the rollback did not run (applied=unknown): restore by hand
+#   refused              exit 1   a guard stopped it before anything was written (applied=no, verified=skipped)
+# verified: yes = the gate passed; no = it ran or could not run and did not pass; skipped = never reached.
+# lint_new: <N> = findings new this script when lint measured them (0 = clean). Otherwise one word:
+#   unknown  lint rose vs baseline but the rise could not be itemised (no Python / the diff failed)
+#   blind    lint could not run or measure (a blind rule, reverted rules, lint-gate fault, no baseline)
+#   skipped  lint was skipped (SKIP_LINT) or bin/lint-gate.sh is not installed
+#   na       lint never ran on this path (a refusal, a restored write, a --patch)
+# NO LINE: exit 2 (usage error, including `<script> --help`), `exec.sh --help` (exit 0, usage only), a missing .mpr, and any abort under `set -e` before a verdict
+# (for example a failing snapshot step) print no MXTK-RESULT line. Read "no MXTK-RESULT line" as
+# "no verdict reached", never as success. The line goes to STDOUT; some refusal text goes to
+# STDERR, so capture both streams (2>&1) when reading a run.
+# Restore failed (partial or gate path): verdict=failed applied=unknown on BOTH paths.
 # Until 2026-10-20, 4 was 1 and 5 was 0: in one field build 57 of 58 clean builds exited 1 on a
 # lint rise, agents learned to ignore 1, and 10 UNVERIFIED runs exiting 0 read as success.
 # A PARTIAL run, or a --patch script that failed, used to pass the script's own exit code
@@ -105,8 +131,34 @@ _T0=${EPOCHSECONDS:-$(date +%s)}   # EPOCHSECONDS (bash 5): no process per times
 # adds "<name> <s>s" since the previous mark; the run summary and the BUILD-LOG detail print it.
 # The gate mark sits right after the mxbuild run, before any pass/fail branch, so a rolled-back
 # run (the costliest ones) logs its gate seconds too.
-_TLAST=$_T0; STEP_TIMES=""
-step_done() { _tn=${EPOCHSECONDS:-$(date +%s)}; STEP_TIMES="${STEP_TIMES:+$STEP_TIMES }$1 $((_tn - _TLAST))s"; _TLAST=$_tn; }
+_TLAST=$_T0; STEP_TIMES=""; STEP_KV=""; MXTK_THEME_SECS=0
+# STEP_KV is the same seconds as one machine-readable field for the metrics ledger ("lint=1;gate=14";
+# #841). The theme (SCSS) compile runs inside the baseline and the gate; _common.sh
+# mxtk_theme_check adds its seconds to MXTK_THEME_SECS, and the next mark splits them out as their
+# own "theme" step, so a slow compile is not read as a slow mxbuild. Builtins only: no process per step.
+step_done() {
+  _tn=${EPOCHSECONDS:-$(date +%s)}; _sd=$((_tn - _TLAST)); _sth=${MXTK_THEME_SECS:-0}
+  [ "$_sth" -le "$_sd" ] 2>/dev/null || _sth=$_sd
+  _sd=$((_sd - _sth))
+  STEP_TIMES="${STEP_TIMES:+$STEP_TIMES }$1 ${_sd}s"; STEP_KV="${STEP_KV:+$STEP_KV;}$1=$_sd"
+  if [ "$_sth" -gt 0 ]; then STEP_TIMES="$STEP_TIMES theme ${_sth}s"; STEP_KV="$STEP_KV;theme=$_sth"; fi
+  MXTK_THEME_SECS=0; _TLAST=$_tn
+}
+# One timing line pair for every exit that is not the success path (#841): a failed, blocked or
+# rolled-back exec showed no time at all, so "the harness is slow" could not be told from "mxbuild
+# failed slowly". Called from the EXIT trap; the success path prints its own and sets _TIME_SHOWN.
+# Silent under 10 s (a refusal at the first check is not a timing question). MXTK_TIME_SHOW_MIN and
+# MXTK_SLOW_S override the 10 s and 240 s thresholds (tests/wave2/test-exec-timing.sh sets them to 0 and -1).
+_TIME_SHOWN=0; _SLOW_S=${MXTK_SLOW_S:-240}
+exec_time_summary() {
+  [ "$_TIME_SHOWN" = 1 ] && return 0
+  _TIME_SHOWN=1
+  _tn=${EPOCHSECONDS:-$(date +%s)}; _tel=$((_tn - _T0))
+  [ "$_tel" -ge "${MXTK_TIME_SHOW_MIN:-10}" ] || return 0
+  echo "  elapsed: ${_tel}s${STEP_TIMES:+ · steps: $STEP_TIMES}"
+  [ "$_tel" -gt "$_SLOW_S" ] && echo "  ⚠  slower than a healthy run — run doctor.sh --quick $PROJECT_ROOT to see why (spawn speed, path, OneDrive)"
+  return 0
+}
 # MXTK_PROFILE=1 (#584/#585): one trace line per command with a wall-clock stamp, written to
 # .claude/loop/exec-profile-<pid>.log; at exit the slowest lines and the number of commands
 # are printed. Needs bash 4.1+ (BASH_XTRACEFD); bash 5 has EPOCHREALTIME (microseconds), 4.x
@@ -150,6 +202,25 @@ fi
 # A failed script's own exit code becomes 1: passed through, its 2 would read as "nothing
 # touched" and its 4 or 5 as "applied" (see Exit codes above).
 fail_rc() { case "$1" in 0) echo 0 ;; *) echo 1 ;; esac; }
+# MXTK-RESULT (see the header): the one place that builds the line. result_line <verdict> <applied>
+# <verified> <exit>. Printed BEFORE a path's closing human lines, never as the last line of output.
+LINT_NEW=na
+# The time line (#841) follows it on every non-success verdict, so it never lands after a path's
+# documented last line ("gate passed, lint only", the restore hint, ...); the EXIT trap prints it
+# only for exits that reached no verdict. Exit 0 prints its own on the success path.
+result_line() {
+  echo "MXTK-RESULT exec verdict=$1 applied=$2 verified=$3 lint_new=${LINT_NEW:-na} exit=$4"
+  [ -z "${URGENT_ID:-}" ] || echo "Urgent write $URGENT_ID logged; it owes a CR row by the module gate."
+  [ "$4" = 0 ] || exec_time_summary
+}
+# The closing human line of the paths whose verdict needs RESTORED. Three cases, because two of
+# these paths never attempt a restore (a partial run; mxbuild crashed with no baseline, where the
+# write is kept on purpose): telling the reader to "restore" there would contradict the text above.
+restore_close() {
+  if [ "${RESTORED:-0}" -eq 1 ]; then echo "  Rolled back: the model is as it was before this run."
+  elif [ "${RESTORE_TRIED:-0}" -eq 1 ]; then echo "  NOT rolled back: restore the model before the next exec (see above)."
+  else echo "  No rollback was attempted: the model holds what this run wrote (see above)."; fi
+}
 
 # ── Change class (advisory, added 2026-10-13) ────────────────────────────────
 # Tags each run `ui-only` or `logic`, so the run summary can say which TEST LANE applies
@@ -189,9 +260,12 @@ _MXTK_MDL_LEX='
         c = substr(line, i, 1); c2 = substr(line, i, 2)
         if (inblock)   { if (c2 == "*/") { inblock = 0; i += 2 } else i++; continue }
         if (indollar)  { if (c2 == "$$") { indollar = 0; i += 2 } else i++; continue }
+        if (instr)     { if (c == "\047") { instr = 0; clean = clean "\047\047" } i++; continue }
         if (c2 == "/*") { inblock = 1; i += 2; continue }
         if (c2 == "$$") { indollar = 1; i += 2; continue }
         if (c2 == "--" || c2 == "//") break
+        if (c == "\047" && strcarry) { instr = 1; i++; continue }   # watch-compat only (#738): the string
+                                                   # may run over the line break; a doubled quote is close+open
         if (c == "\047") {                        # a string literal: blanked, so a caption that
           i++                                      # says "create microflow" is not a statement
           while (i <= n && substr(line, i, 1) != "\047") i++
@@ -203,7 +277,10 @@ _MXTK_MDL_LEX='
       start_depth = depth
       tmp = clean; o = gsub(/[({]/, "", tmp); tmp = clean; cl = gsub(/[)}]/, "", tmp)
       depth += o - cl; if (depth < 0) depth = 0
-    }'
+    }
+    # For DISPLAY only: a blanked literal reads as "\047…\047", not as an empty string. The text
+    # is never shown — a statement head can carry a password (`demo user ... Password: ...`).
+    function shown(s) { gsub("\047\047", "\047…\047", s); return s }'
 mxtk_change_class() {  # $1 = MDL script; prints "<class>\t<why>"
   awk "$_MXTK_MDL_LEX"'
     function head_class(w1, w2, w4,    obj) {
@@ -229,12 +306,14 @@ mxtk_change_class() {  # $1 = MDL script; prints "<class>\t<why>"
         if (k == "ui") ui++
         else if (k == "logic" && logic == "") {
           h = t; if (length(h) > 60) h = substr(h, 1, 60) "..."
-          logic = "line " NR ": " h
+          logic = "line " NR ": " shown(h)
         }
       }
     }
     END {
-      if (logic != "")  { printf "logic\t%s\n", logic; exit }
+      # A mixed script stays logic for its tests, and says how many page statements it has: the
+      # per-row LOOK keys on those (PR #700 mode experiment: a page with its co-located GRANT is logic).
+      if (logic != "")  { printf "logic\t%s%s\n", logic, (ui ? "; plus " ui " page/snippet/layout statement(s)" : ""); exit }
       if (ui == 0)      { printf "logic\tno page/snippet/layout statement found\n"; exit }
       printf "ui-only\t%d page/snippet/layout statement(s), nothing else\n", ui
     }' "$1"
@@ -281,9 +360,17 @@ mxtk_subjects() {  # $1 = MDL script
 # was only honoured as the FIRST argument, though the usage line documents
 # `[--commit-first] [--cr CR-NN]`; in that order commit-first committed the model and the run
 # went on with "--cr" as its script path.
-CR_ID=""; COMMIT_FIRST="${MXTK_COMMIT_FIRST:-0}"; PATCH_MODE=0; ADVISORY=""
+CR_ID=""; URGENT_REASON=""; ROW_NOTE=""; ROW_URGENT=0; URGENT_ID=""; COMMIT_FIRST="${MXTK_COMMIT_FIRST:-0}"; PATCH_MODE=0; ADVISORY=""
+exec_usage() {  # stdout; --help / -h (#820)
+  echo "Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] [--urgent \"<reason>\"] <script.mdl>"
+  echo "       ./bin/exec.sh [--commit-first] [--cr CR-NN] --patch <script> [args...]"
+  echo "       ./bin/exec.sh --change-class | --watch-compat | --subjects <script.mdl>   (advisory; writes nothing)"
+  echo "Flags go BEFORE the script. Only --patch takes arguments after it (passed to the patch script)."
+  echo "Exit codes and the MXTK-RESULT line: the header of bin/exec.sh."
+}
 while [ $# -gt 0 ]; do
   case "$1" in
+    --help|-h) exec_usage; exit 0 ;;
     --cr)
       CR_ID="${2:-}"
       case "$CR_ID" in
@@ -295,6 +382,11 @@ while [ $# -gt 0 ]; do
         exit 2
       fi
       shift 2 ;;
+    --urgent)
+      # Row identity for a write with no plan row and no CR (project-bin/_rows.sh): the reason is
+      # logged to docs/URGENT.tsv and owes a CR row by the module gate. Warn-only.
+      if [ $# -lt 2 ]; then echo "✗ --urgent takes a reason in quotes: --urgent \"checkout total wrong, customers blocked\"" >&2; exit 2; fi
+      URGENT_REASON="$2"; shift 2 ;;
     --commit-first) COMMIT_FIRST=1; shift ;;
     --patch) PATCH_MODE=1; shift; break ;;
     --change-class|--watch-compat|--subjects) ADVISORY="$1"; shift; break ;;
@@ -302,12 +394,25 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "${1:-}" in
+  --help|-h) exec_usage; exit 0 ;;
   --*)
     echo "✗ Unknown option or misplaced flag '$1' — nothing was committed, snapshotted or executed." >&2
-    echo "  Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] <script.mdl>" >&2
+    echo "  Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] [--urgent \"<reason>\"] <script.mdl>" >&2
     echo "         ./bin/exec.sh [--commit-first] [--cr CR-NN] --patch <script> [args...]" >&2
     exit 2 ;;
 esac
+# Arguments AFTER the script (#820). They used to be ignored, so `exec.sh s.mdl --help` (an agent
+# checking usage) or a flag typed after the script ran a real model write. Only --patch takes
+# trailing args (they go to the patch script, so `--patch s.py --help` still passes --help on).
+# Anywhere else: --help / -h prints usage and exits 2 (exit 0 means "applied, gate passed" when a
+# script was named), anything else is refused — both before the lock, the commit, the snapshot,
+# BUILD-LOG and mxcli. A bare/leading `exec.sh --help` (no script) exits 0.
+if [ "$PATCH_MODE" != "1" ] && [ $# -gt 1 ]; then
+  for _a in "${@:2}"; do case "$_a" in --help|-h) exec_usage; echo "(usage only: the script was NOT run — exit 2)" >&2; exit 2 ;; esac; done
+  echo "✗ unexpected argument after the script: '$2' — nothing was executed." >&2
+  echo "  Flags go before the script: ./bin/exec.sh [--commit-first] [--cr CR-NN] [--urgent \"<reason>\"] <script.mdl> (./bin/exec.sh --help)" >&2
+  exit 2
+fi
 if [ "$ADVISORY" = "--change-class" ]; then
   [ -f "${1:-}" ] || { echo "Usage: ./bin/exec.sh --change-class <script.mdl>" >&2; exit 2; }
   mxtk_change_class "$1"
@@ -342,6 +447,8 @@ fi
 #   a Url property on a page (create header, `set Url = ...`) → page URL (route table)
 # Watch-safe (the ONLY statements reported `watch can apply this`, ui-loop.md's left column):
 #   ALTER PAGE / ALTER SNIPPET, CREATE [OR ...] SNIPPET, CREATE OR REPLACE|MODIFY PAGE (no Url).
+#   ...unless an ALTER PAGE/SNIPPET makes a widget call a microflow/nanoflow (restart) or sets a
+#   microflow/nanoflow data source (unknown) — #738: the runtime registers actions at boot.
 # Read-only heads (SHOW, DESCRIBE, ...) are neutral. Any other statement — CREATE ASSOCIATION,
 # CREATE ENUMERATION, ALTER ENTITY ... MODIFY, a Java action, a constant, navigation, DROP PAGE,
 # UPDATE WIDGETS — is on neither column and prints `unknown — restart if behaviour looks stale`
@@ -364,7 +471,13 @@ mxtk_watch_compat() {  # $1 = MDL script; prints "restart\t<reasons>" | "unknown
       if (!(label in cnt)) { order[++nlab] = label; first[label] = nr }
       cnt[label]++
     }
-    BEGIN { depth = 0; inblock = 0; indollar = 0; cur_page = 0; nlab = 0; maybe = ""; unk = ""; nunk = 0 }
+    BEGIN { depth = 0; inblock = 0; indollar = 0; cur_page = 0; nlab = 0; maybe = ""; unk = ""; nunk = 0
+      cur_ui = 0; ui_unk = 0; strcarry = 1; instr = 0
+      # Only an ALTER that makes a widget CALL a microflow/nanoflow (Action/OnClick/OnChange/... = [call]
+      # microflow|nanoflow; a quoted key such as set (\047action\047: ...) is blanked by the lexer, so
+      # `\047\047` stands for it). close_page, show_page, save_changes... stay watch-safe, as do names.
+      re_act = "((^|[^a-z0-9_])(action|onclick|on_click|onchange|onenter|onleave)|\047\047)[ \t]*[:=][ \t]*(call[ \t]+)?(microflow|nanoflow)([^a-z0-9_]|$)"
+      re_ds  = "(^|[^a-z0-9_])datasource[ \t]*[:=][ \t]*(microflow|nanoflow)([^a-z0-9_]|$)" }
     {
       lex_line($0)
       t = clean; gsub(/^[ \t]+/, "", t)
@@ -375,6 +488,7 @@ mxtk_watch_compat() {  # $1 = MDL script; prints "restart\t<reasons>" | "unknown
           j = 2; if (v == "CREATE" && w[2] == "OR") j = 4
           o1 = w[j]; o2 = w[j+1]; o3 = w[j+2]
           cur_page = ((v == "CREATE" || v == "ALTER") && o1 == "PAGE")
+          cur_ui = (v == "ALTER" && (o1 == "PAGE" || o1 == "SNIPPET")); ui_unk = 0
           attr = 0
           if (v == "ALTER" && o1 == "ENTITY") for (k = 3; k <= n; k++) if (w[k] == "ADD") { attr = 1; break }
           if ((v == "CREATE" || v == "DROP") && o1 == "MICROFLOW")
@@ -391,7 +505,7 @@ mxtk_watch_compat() {  # $1 = MDL script; prints "restart\t<reasons>" | "unknown
           else if (v == "CREATE" && o1 == "PAGE" && j == 2)
             add("new page", NR)
           else if (v == "CREATE" && o1 == "PAGE") {
-            if (maybe == "") maybe = "line " NR ": " substr(t, 1, 60)
+            if (maybe == "") maybe = "line " NR ": " shown(substr(t, 1, 60))
           }
           # The watch-safe list (skills/ui-loop.md "What watch picks up", left column): an
           # ALTER PAGE / ALTER SNIPPET edit, a new or changed snippet. Everything else that is
@@ -405,13 +519,26 @@ mxtk_watch_compat() {  # $1 = MDL script; prints "restart\t<reasons>" | "unknown
             ;
           else if (nunk < 3) {
             h = t; if (length(h) > 50) h = substr(h, 1, 50) "..."
-            unk = unk (nunk++ ? "; " : "") "line " NR ": " h
+            unk = unk (nunk++ ? "; " : "") "line " NR ": " shown(h)
           } else nunk++
         }
       }
       # A Url property on a page: the create header `(..., Url: ...)` or `set Url = ...` in an
       # ALTER PAGE body. The identifier must stand alone, so ImageUrl never matches.
       if (cur_page && clean ~ /(^|[^A-Za-z0-9_])Url[ \t]*[:=]/) add("page URL added or changed (route table)", NR)
+      # ALTER PAGE/SNIPPET only (#738): a widget action set to a microflow/nanoflow is a new runtime
+      # operation, registered at boot (restart); a microflow/nanoflow data source is not on the
+      # ui-loop.md watch column (unknown). CREATE [OR REPLACE] keeps its note: most page scripts
+      # carry action buttons. Strings are blanked by the lexer, so a caption saying "action" never counts.
+      if (cur_ui) {
+        lc = tolower(clean)
+        if (lc ~ re_act) add("widget action changed (the runtime registers actions at boot)", NR)
+        else if (!ui_unk && lc ~ re_ds) {
+          ui_unk = 1
+          if (nunk < 3) { h = t; if (length(h) > 50) h = substr(h, 1, 50) "..."; unk = unk (nunk++ ? "; " : "") "line " NR ": " shown(h) " (microflow/nanoflow data source)" }
+          else nunk++
+        }
+      }
     }
     END {
       if (nlab > 0) {
@@ -421,6 +548,7 @@ mxtk_watch_compat() {  # $1 = MDL script; prints "restart\t<reasons>" | "unknown
         }
         printf "restart\t%s\n", s; exit
       }
+      if (instr) { unk = unk (nunk++ ? "; " : "") "an unterminated string swallowed the rest of the script" }
       if (nunk > 0) { printf "unknown\t%s%s\n", unk, (nunk > 3 ? " (+" (nunk - 3) " more)" : ""); exit }
       if (maybe != "") { printf "watch\tunless the page is new: create or replace/modify page, %s\n", maybe; exit }
       printf "watch\t\n"
@@ -465,12 +593,12 @@ MPR_BASE="${MPR##*/}"
 NAME="${MPR_BASE%.mpr}"
 SCRIPT="${1:-}"
 [ $# -gt 0 ] && shift
-# Remaining args go to the patch script, after the model path. An MDL run takes none.
+# Remaining args go to the patch script, after the model path. An MDL run takes none (refused above, #820).
 LOG_NAME="${SCRIPT##*/}"
 [ "$PATCH_MODE" = "1" ] && LOG_NAME="patch: $LOG_NAME"
 
 if [ -z "$SCRIPT" ]; then
-  echo "Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] <script.mdl>"
+  echo "Usage: ./bin/exec.sh [--commit-first] [--cr CR-NN] [--urgent \"<reason>\"] <script.mdl>"
   echo "       ./bin/exec.sh [--commit-first] [--cr CR-NN] --patch <script> [args...]"
   exit 2
 fi
@@ -494,17 +622,83 @@ elif [ -r "$SCRIPT" ]; then
   _cc="$(mxtk_change_class "$SCRIPT" 2>/dev/null || true)"
   CHANGE_CLASS="${_cc%%	*}"; CHANGE_WHY="${_cc#*	}"
 fi
+# Any page/snippet/layout statement owes the mode's per-row visual check, whatever the class: the
+# toolkit co-locates a page's GRANT with the page, so most page scripts classify as logic (PR #700
+# mode experiment: 8 of 10 page scripts got no per-row LOOK under balanced).
+CHANGE_UI=0
+case "$CHANGE_WHY" in *"page/snippet/layout statement(s)"*) CHANGE_UI=1 ;; esac
+# Per row vs module close, by PROJECT.md `Pipeline mode:` (#686: rows averaged 19 min, mostly
+# per-row journeys and dual-viewport LOOKs that caught nothing a module-close pass missed).
+# _common.sh mxtk_pipeline_mode; no line = balanced. Table: iterative-build-loop.md § Pipeline mode.
+#   high-speed   per row: the exec gate only            unit tests at module close
+#   balanced     per row: + one LOOK at 1280            unit tests at module close
+#   high-quality per row: journeys + LOOK 390 and 1280  unit tests per row (master before #686)
+# Below high-quality, a CONFIRMED `## Test strategy` row "Every change" is honoured column by column:
+# a unit scope other than none keeps unit tests per row, a journeys scope other than none keeps the
+# reached pages' journeys per row (PR #700 review: registers hold `| Every change | affected |
+# affected |`, and moving those to module close would override a recorded decision).
+PIPELINE_MODE="$(mxtk_pipeline_mode "$PROJECT_ROOT")"
+PER_ROW_UNIT=0; PER_ROW_J=0
+[ "$PIPELINE_MODE" = high-quality ] && { PER_ROW_UNIT=1; PER_ROW_J=1; }
+if _first_match "$PROJECT_ROOT/PROJECT.md" '^\|[ *`]*[Ee]very change[^|]*\|([^|]*\|[^|]*)\|'; then
+  _pr="$(printf '%s' "$_FM" | tr 'A-Z' 'a-z' | sed 's/[(,][^|]*//g; s/[ *`]//g')"   # unit|journeys
+  case "${_pr%%|*}" in none|"") ;; *) PER_ROW_UNIT=1 ;; esac
+  case "${_pr#*|}" in none|"") ;; *) PER_ROW_J=1 ;; esac
+fi
+_CLOSE="run once at module close (bin/module-close.sh)"
+case "$PIPELINE_MODE" in
+  high-quality) _UIROW="no .test.mdl." ;;
+  high-speed)   _UIROW="the exec gate only; no LOOK, no .test.mdl." ;;
+  *)            _UIROW="one quick LOOK at 1280 of the page you just changed; no .test.mdl." ;;
+esac
+# balanced runs the journeys that reach a changed page once per page row (~1 min): in the PR #700
+# run-2 experiment only journeys found the functional defects (a save error, a blocking modal).
+if [ "$PIPELINE_MODE" = high-quality ]; then _UIJ="re-run once, + a LOOK at 390 and 1280. Reviewers read the artifacts, they do not re-run"
+elif [ "$PER_ROW_J" = 1 ]; then _UIJ="re-run once per row (PROJECT.md ## Test strategy 'Every change' journeys column); the 390/1280 LOOK $_CLOSE"
+elif [ "$PIPELINE_MODE" = balanced ]; then _UIJ="run once per row (~1 min); the 390/1280 LOOK and the full journey set $_CLOSE"
+else _UIROW="${_UIROW%;*}; no journeys,${_UIROW#*;}"; _UIJ="+ the 390/1280 LOOK $_CLOSE"; fi
+case "$PIPELINE_MODE" in
+  high-quality) _VIS="Pages it writes: the journeys of every page the change reaches + a LOOK at 390 and 1280." ;;
+  high-speed)   _VIS="Pages it writes: no per-row LOOK; the 390/1280 LOOK $_CLOSE." ;;
+  *)            _VIS="Pages it writes: one quick LOOK at 1280 of each page/snippet it changed + one run of the journeys that reach it; the 390/1280 LOOK and the full journey set $_CLOSE." ;;
+esac
 change_lane() {
   case "$CHANGE_CLASS" in
-    ui-only) echo "re-run the journeys of every page the change reaches (embedders of a changed snippet/layout) once + a LOOK. No .test.mdl; reviewers read the artifacts, they do not re-run" ;;
-    logic)   echo "re-run only the tests whose subject this change touched (changed microflows + their SHOW CALLERS, changed pages' journeys). Unit tests only for affected modules with unit on; everything runs once at build complete and before each later deploy, per PROJECT.md ## Test strategy" ;;
+    ui-only) echo "per row: $_UIROW The journeys of every page the change reaches (embedders of a changed snippet/layout) $_UIJ" ;;
+    logic)   _base=""
+             if [ "$PIPELINE_MODE" = high-quality ]; then _base="re-run only the tests whose subject this change touched (changed microflows + their SHOW CALLERS, changed pages' journeys). Unit tests only for affected modules with unit on; everything runs once at build complete and before each later deploy, per PROJECT.md ## Test strategy."
+             elif [ "$PER_ROW_UNIT" = 1 ] || [ "$PER_ROW_J" = 1 ]; then
+               _w=""; [ "$PER_ROW_UNIT" = 1 ] && _w="unit tests whose subject this change touched"
+               [ "$PER_ROW_J" = 1 ] && _w="${_w:+$_w + }the changed pages' journeys"
+               _base="per row: $_w (PROJECT.md ## Test strategy 'Every change' opts in). The rest $_CLOSE."
+             else _base="per row: the exec gate only. Unit tests (modules with unit on, PROJECT.md Unit tests default) and journeys $_CLOSE."; fi
+             if [ "$CHANGE_UI" = 1 ]; then echo "$_base $_VIS"; else echo "$_base"; fi ;;
   esac
 }
+POLISH_NOTE="Screens are polished and checked at module close; mid-module pages may look rough, that's expected."
 [ -n "$CR_ID" ] && echo "→ Change request: $CR_ID (PROJECT.md '## Change log'; cite this run's commit in its Closed-by)"
 if [ -n "$CHANGE_CLASS" ]; then
   echo "→ Change class: $CHANGE_CLASS ($CHANGE_WHY)"
-  echo "  test lane (skills/testing-shape.md §3): $(change_lane)"
-  [ "$PATCH_MODE" = "1" ] || echo "  affected tests: ./bin/affected-tests.sh $SCRIPT"
+  echo "  test lane (skills/testing-shape.md §3; Pipeline mode: $PIPELINE_MODE): $(change_lane)"
+  [ "$PIPELINE_MODE" = high-quality ] || echo "  $POLISH_NOTE"
+  if [ "$PATCH_MODE" != "1" ]; then
+    if [ "$PER_ROW_UNIT" = 1 ] || [ "$PER_ROW_J" = 1 ]; then echo "  affected tests: ./bin/affected-tests.sh $SCRIPT"
+    else
+      [ "$CHANGE_UI" = 1 ] && [ "$PIPELINE_MODE" = balanced ] && echo "  journeys that reach it: ./bin/affected-tests.sh $SCRIPT (its journey rows; unit tests wait for module close)"
+      echo "  tests owed at module close: ./bin/affected-tests.sh --moment module --module <Module>"
+    fi
+  fi
+fi
+
+# Paths taken relative to the CALLER's folder stop resolving at the cd below. `cd apps/Orders &&
+# ../../bin/exec.sh ../../mdlsource/x.mdl` left _XD="../../bin", so the plan-rule guard
+# `[ -f "$_XD/_position.sh" ]` failed in silence and an unattended write went through, while the
+# same call by absolute path was refused (review of #789). The script path was used the same way
+# by every [ -f "$SCRIPT" ] guard after the cd. Both are made absolute HERE, and only when the
+# caller is not already at the project root, so a run from the root prints what it always did.
+if [ "$PWD" != "$PROJECT_ROOT" ]; then
+  case "$_XD" in /*) ;; *) _XD="$(cd "$_XD" && pwd)" ;; esac
+  case "$SCRIPT" in /*) ;; *) [ -f "$SCRIPT" ] && SCRIPT="$(cd "$(dirname "$SCRIPT")" && pwd)/$(basename "$SCRIPT")" ;; esac
 fi
 
 cd "$PROJECT_ROOT"
@@ -522,6 +716,67 @@ GATE_ERRORS="?"        # mxbuild error count behind a pass (0 = clean); recorded
 MXB_WHY=""             # mxbuild's errors[] reason when it exited without checking the model
 MXB_LOG_NOTE=""        # "mxbuild log: <path>" when the gate's full output was saved (BUILD-LOG detail)
 GATE_NOTE=""           # "retry after infra exit" when a gate mxbuild was run twice
+UI_NOTE=""; _UI_SHELL_RAN=0   # "shell: … · no-wireframe:<Page>" on a UI exec's applied row (ui_shell_check)
+
+# ── Page shell, advisory (#858 option 2; the exec half of #860) ──────────────
+# A UI exec (CHANGE_UI=1: any page/snippet/layout statement) runs bin/check-page-shell.sh over
+# its script when its row is written as applied, and the row says what it found:
+#   shell: ok | shell: N violation(s) | shell: NOT RUN (<why>)   + one " · no-wireframe:<Page>"
+#   per page the script creates with no wireframe (check-page-shell.sh "has no wireframe").
+# WHY (field, #858): 30 page scripts over two days, every BUILD-LOG row green, check-page-shell
+# never run once; the client demo found grey buttons, a cramped column and pages that ignored
+# their wireframes. A green row said nothing about visuals, and nothing said so.
+# WARN ONLY: never blocks, never changes the exit code or the MXTK-RESULT line. Runs once per
+# exec, from log_build, only on an applied row (a refused or rolled-back script built nothing).
+# No process start unless the project has design/wireframes/ AND the script creates a page:
+# without either, check-page-shell.sh would exit 2 having inspected nothing, so the row says
+# NOT RUN from a [ -d ] and an in-shell match. Non-UI execs never reach it.
+ui_shell_check() {
+  _UI_SHELL_RAN=1
+  local _wf="$PROJECT_ROOT/design/wireframes" _src="" _out="" _rc=0 _l _p _nw="" _nnw=0 _nv=0 _ci
+  if [ ! -d "$_wf" ]; then
+    UI_NOTE="shell: NOT RUN (no design/wireframes)"
+    echo "  page shell (advisory): NOT RUN — no design/wireframes/, so no page here has a wireframe (ui-preflight-pages.md Step 1)"
+    return 0
+  fi
+  [ -f "$_XD/check-page-shell.sh" ] || { UI_NOTE="shell: NOT RUN (check-page-shell.sh not installed)"; return 0; }
+  IFS= read -r -d '' _src < "$SCRIPT" || true
+  _ci=0; shopt -q nocasematch && _ci=1; shopt -s nocasematch
+  if ! [[ "$_src" =~ create([[:space:]]+or[[:space:]]+(modify|replace))?[[:space:]]+page[[:space:]] ]]; then
+    [ "$_ci" = 1 ] || shopt -u nocasematch
+    UI_NOTE="shell: NOT RUN (no CREATE PAGE)"; return 0
+  fi
+  [ "$_ci" = 1 ] || shopt -u nocasematch
+  _out="$(WF_DIR="$_wf" bash "$_XD/check-page-shell.sh" "$SCRIPT" 2>&1)" || _rc=$?
+  step_done shell   # its own entry in `steps:`, not folded into whatever step comes next
+  # Report lines are "<where>: <message>" at column 0, each followed by an indented hint line.
+  while IFS= read -r _l; do
+    case "$_l" in
+      ''|' '*|check-page-shell:*) continue ;;
+      *": page "*" has no wireframe"*)
+        _p="${_l#*: page }"; _p="${_p%% has no wireframe*}"
+        _nw="$_nw · no-wireframe:$_p"; _nnw=$((_nnw + 1)) ;;
+      *) _nv=$((_nv + 1)) ;;
+    esac
+  done <<< "$_out"
+  case "$_rc" in
+    0) UI_NOTE="shell: ok" ;;
+    1) if [ "$_nv" -gt 0 ]; then UI_NOTE="shell: $_nv violation(s)"; else UI_NOTE="shell: ok"; fi ;;
+    2) if [ "$_nnw" -gt 0 ]; then UI_NOTE="shell: NOT RUN (no page with a wireframe)"; else UI_NOTE="shell: NOT RUN (nothing inspected)"; fi ;;
+    *) UI_NOTE="shell: NOT RUN (check-page-shell exit $_rc)" ;;
+  esac
+  UI_NOTE="$UI_NOTE$_nw"
+  if [ "$_rc" = 0 ]; then
+    echo "  page shell (advisory): ok"
+  else
+    _l="${UI_NOTE#shell: }"; echo "  ⚠ page shell (advisory, never blocks): ${_l// · /; }"
+    while IFS= read -r _l; do
+      case "$_l" in ''|' '*|check-page-shell:*) ;; *) echo "    $_l" ;; esac
+    done <<< "$_out"
+    echo "    details: ./bin/check-page-shell.sh ${SCRIPT#"$PROJECT_ROOT"/}"
+  fi
+  return 0
+}
 
 # ── Exec approval (auto records itself) ──────────────────────────────────────
 # bin/exec-approval.sh decides ask vs auto; the ASKING happens before exec.sh ever runs (in
@@ -553,7 +808,19 @@ for _ea in "${MXTK_ROOT:-}/bin/exec-approval.sh" "$_TKR/bin/exec-approval.sh"; d
   break
 done
 
-log_build() {   # $1=status  $2=detail
+# $3 (refusal, rollback and blocked rows only) names the guard that stopped the write, as a
+# stable token " · guard=<id>" right after the detail text: plan-rule · stop-row-scan ·
+# row-group-gate · lock-studio-pro · commit-first · uncommitted-model · marketplace-gate ·
+# mxcli-check · mxbuild-missing (toolchain absent: environment, not a catch) ·
+# pre-existing-errors (model already broken, not by this script) · mxbuild-crash (gate could
+# not run) · mxbuild-gate (errors this script introduced: the real catches) · hash-verify.
+# patch-exit is NOT a guard: the --patch script itself exited non-zero, and metrics-trend.sh
+# counts it apart, as "script failed". WHY (overengineering audit,
+# 2026-11-20): 13 of 136 field execs were "blocked or refused" and no row said which guard,
+# so nobody could weigh a guard's catches against its false refusals. Counted per guard by
+# project-bin/metrics-trend.sh. Inside the detail cell, so the row keeps its 5 cells and every
+# column reader is unchanged; a parameter expansion, so no process start.
+log_build() {   # $1=status  $2=detail  [$3=guard id]
   [ -d "${BUILD_LOG%/*}" ] || mkdir -p "${BUILD_LOG%/*}"
   [ -f "$BUILD_LOG" ] || cat > "$BUILD_LOG" <<'HDR'
 # Build log — auto-appended by bin/exec.sh
@@ -586,7 +853,10 @@ HDR2
   # The gate cell is read from GATE_STATE rather than passed in, so no caller
   # can omit it — a blank cell in this table reads as "fine", which is the exact
   # false-green the gate exists to prevent.
-  _detail="$2${CHANGE_CLASS:+ · change: $CHANGE_CLASS}${CR_ID:+ · cr: $CR_ID}${SCAN_NOTE:+ · $SCAN_NOTE}${ROWS_NOTE:+ · $ROWS_NOTE}${RESTATE_NOTE:+ · $RESTATE_NOTE}${GATE_NOTE:+ · $GATE_NOTE}${MXB_LOG_NOTE:+ · $MXB_LOG_NOTE}${HV_NOTE:+ · $HV_NOTE}${SCOPE_NOTE:+ · $SCOPE_NOTE}$_EXEC_APPROVAL_SUFFIX${STEP_TIMES:+ · steps: $STEP_TIMES}"
+  # The page-shell tag (ui_shell_check, above) sits before the approval suffix and `steps:`, which
+  # stays last: doctor.sh reads `steps: ` to the end of the cell.
+  case "$1" in *applied*) [ "$CHANGE_UI" = 1 ] && [ "$PATCH_MODE" = 0 ] && [ "$_UI_SHELL_RAN" = 0 ] && { ui_shell_check || true; } ;; esac
+  _detail="$2${3:+ · guard=$3}${CHANGE_CLASS:+ · change: $CHANGE_CLASS}${CR_ID:+ · cr: $CR_ID}${ROW_NOTE:+ · $ROW_NOTE}${POS_NOTE:+ · $POS_NOTE}${SCAN_NOTE:+ · $SCAN_NOTE}${ROWS_NOTE:+ · $ROWS_NOTE}${MKT_NOTE:+ · $MKT_NOTE}${RESTATE_NOTE:+ · $RESTATE_NOTE}${GATE_NOTE:+ · $GATE_NOTE}${MXB_LOG_NOTE:+ · $MXB_LOG_NOTE}${HV_NOTE:+ · $HV_NOTE}${SCOPE_NOTE:+ · $SCOPE_NOTE}${UI_NOTE:+ · $UI_NOTE}$_EXEC_APPROVAL_SUFFIX${STEP_TIMES:+ · steps: $STEP_TIMES}"
   if [ -n "${EPOCHSECONDS:-}" ]; then printf -v _when '%(%Y-%m-%dT%H:%M:%S%z)T' -1; else _when="$(date '+%Y-%m-%dT%H:%M:%S%z')"; fi
   printf '| %s | `%s` | %s | %s | %s |\n' \
     "$_when" "$LOG_NAME" \
@@ -606,7 +876,9 @@ HDR2
 SCORED=0
 record_metrics() {  # $1=status text (as given to log_build)
   [ -x "$PROJECT_ROOT/bin/metrics-ledger.sh" ] || return 0
-  bash "$PROJECT_ROOT/bin/metrics-ledger.sh" exec \
+  # Steps travel in the environment, not as an argument: a metrics-ledger.sh that was not synced
+  # yet would refuse an unknown flag and the row would be lost (the `|| true` below hides that).
+  MXTK_STEP_KV="$STEP_KV" bash "$PROJECT_ROOT/bin/metrics-ledger.sh" exec \
     --script "$LOG_NAME" --gate "${GATE_STATE:-not-run}" --result "$1" \
     --elapsed "$(( ${EPOCHSECONDS:-$(date +%s)} - _T0 ))" --mxbuild-errors "${GATE_ERRORS:-}" \
     --lint-rc "${LINT_RC_FOR_LEDGER:-}" --restored "${RESTORED:-0}" --scored "$SCORED" 2>/dev/null || true
@@ -636,6 +908,113 @@ take_score() {
     echo "  ⚠ ${_sc:-score not taken}"
   fi
 }
+
+# ── Declared position + plan rule (2026-11-17) ──────────────────────────────
+# _position.sh reads PROJECT.md (and intake.md §1) once, in-shell: no process starts.
+#
+# BANNER. No `Entry mode:` and no `Adopted at stage:` → one line on every run and a BUILD-LOG tag,
+# so an unattended run cannot miss it. Two field runs (2026-11, requirements-driven, full spec and
+# prototypes supplied) built ~78 pages with no BRDs, blueprint, wireframes or plan, and the
+# register said nothing about where the project was; every guard stayed silent because the
+# project had declared nothing for it to check against.
+#
+# PLAN RULE — a policy change. The module-brief block below says "exec.sh is not the pipeline's
+# gatekeeper", and for an undeclared or a-la-carte project it still is not. But a project that
+# DECLARED `Entry mode: migration` or `requirements-driven` has said it runs stages 1-4, so its
+# first model write with no plan is refused ONCE (conversion-runbook.md → Entry Modes, "Plan
+# before build"). Cheap to clear, never a wall:
+#   - outside evidence counts (guard rule 6): Adopted at stage 5+, a reasoned `Waived stage 4:`,
+#     gate-check's readout at Stage 5+, or architecture/build-plan.md plus a module brief (root
+#     or apps/<App>/) — see mxtk_plan_evidence;
+#   - the clearing commands are gate-check.sh --adopt/--waive and writing the plan, none of which
+#     goes through here (guard rule 7), and the refusal is ONCE EVER per clone (.mpr-snapshots/
+#     .plan-rule-refused, git-ignored before it is written): every later write goes on, tagged
+#     "no plan" in its BUILD-LOG row, and no second refusal ever comes on that clone;
+#   - under `Interview mode: auto` there is no refuse-once: see the auto branch below;
+#   - never refused: --patch (opaque repair; doctor.sh's recovery path), `Build type: poc`,
+#     change-an-existing-app, a-la-carte, and no declared mode at all (greenfield, retired
+#     2026-11-17, prints its own "run sync" line and is not refused either).
+POS_NOTE=""
+if [ -f "$_XD/_position.sh" ]; then
+  . "$_XD/_position.sh"
+  mxtk_pos_read "$PROJECT_ROOT"
+  # A retired `Entry mode: greenfield` (never synced) says "run sync" — and under Interview mode:
+  # auto it is held to the requirements-driven plan rule below, or an unattended agent could
+  # write that one line, or skip sync, and build with no plan (review of #792). The remedy is
+  # sync-project.sh or the --adopt it performs, neither of which runs through here (guard rule 7).
+  # `Entry mode: poc` with a Build type line naming full (review of #828): a full build that kept its
+  # POC entry line. Read as full, said once per run, and under auto held to the requirements-driven
+  # plan rule like a retired greenfield register, so editing one line cannot drop every pre-build step.
+  if [ "${POS_POC_CONFLICT:-0}" = 1 ]; then
+    if [ "$POS_ENTRY" = poc ]; then
+      echo "⚠ Entry mode: poc but the Build type line names full — read as a full build; make the two lines agree (gate-check.sh prints the same)."
+    else
+      echo "⚠ Build type starts with poc but names full — read as a full build; write Build type: poc or Build type: full (gate-check.sh prints the same)."
+    fi
+    POS_NOTE="poc vs build type full"
+    [ "$POS_AUTO" = 1 ] && [ "$POS_ENTRY" = poc ] && POS_ENTRY=requirements-driven
+  fi
+  if [ "$POS_ENTRY" = greenfield-retired ]; then
+    echo "⚠ ${MXTK_POS_RETIRED/<project>/$PROJECT_ROOT}"
+    POS_NOTE="entry mode greenfield retired, not synced"
+    [ "$POS_AUTO" = 1 ] && POS_ENTRY=requirements-driven
+  fi
+  # UNATTENDED (Interview mode: auto) — the primary case. No refuse-once here: an agent re-runs
+  # what refused it, so every write is refused until the mode's pre-build steps are done, i.e.
+  # `gate-check.sh <p> build-ready` has PASSed (it leaves .mpr-snapshots/.build-ready-pass), or
+  # the register adopts at 5+ / waives Stage 4 — an adoption under auto is recorded as a ✋
+  # human-pending decision that keeps Stage 6 FAILing, and ready.sh NOT READY, until a person
+  # confirms it. A plan on disk alone does not clear it: nobody has checked it. Neither remedy runs
+  # through exec.sh. _plan_auto_hold says whether this write is held; _plan_auto_refuse refuses it.
+  _plan_auto_hold() {
+    [ "$PATCH_MODE" != "1" ] && [ "$POS_BUILD" != poc ] && [ "$POS_AUTO" = 1 ] \
+      && [ ! -f "$PROJECT_ROOT/.mpr-snapshots/.build-ready-pass" ] && [ "$POS_WAIVED4" != 1 ] \
+      && case "$POS_ADOPTED" in 5|6|7) false ;; *) true ;; esac
+  }
+  _plan_auto_refuse() {  # $1 = what the register says, for the message
+    _GC="${MXTK_ROOT:-${_TKR:-<toolkit>}}/bin/gate-check.sh"
+    result_line refused no skipped 1
+    echo "✗ Plan rule (Interview mode: auto): $1, and the pre-build steps are not done — $_GC $PROJECT_ROOT build-ready has not passed. NOTHING was written."
+    echo "  Remedy: run stages 1-4, then $_GC $PROJECT_ROOT build-ready; or $_GC $PROJECT_ROOT --adopt 5 --reason \"...\" — under auto that is a ✋ human-pending decision, and Stage 6 FAILs until a person confirms it."
+    echo "  Already building past Stage 5? One build-ready pass clears it: its record is kept per clone (.mpr-snapshots/), so each fresh clone runs it once."
+    log_build "🚫 blocked" "plan rule (auto): $1, build-ready not passed and no adoption — nothing written" plan-rule
+    exit 1
+  }
+  if [ "$POS_ENTRY" = greenfield-retired ]; then
+    :
+  elif mxtk_pos_undeclared; then
+    echo "⚠ $MXTK_POS_BANNER"
+    POS_NOTE="no entry mode declared"
+    # Unattended with nothing declared is refused like a pipeline mode: the banner alone is what the
+    # field runs scrolled past. Attended keeps the banner only. Declaring `Entry mode: a-la-carte`
+    # (or greenfield's two doors: Build type: poc) is a register line, outside exec.sh.
+    if _plan_auto_hold; then _plan_auto_refuse "no Entry mode declared (declare it at kickoff: intake Q1; a-la-carte for audit or tooling use)"; fi
+  elif { [ "$POS_ENTRY" = migration ] || [ "$POS_ENTRY" = requirements-driven ]; } && _plan_auto_hold; then
+    _plan_auto_refuse "Entry mode $POS_ENTRY"
+  elif [ "$PATCH_MODE" != "1" ] && [ "$POS_BUILD" != poc ] && [ "$POS_AUTO" != 1 ] \
+       && { [ "$POS_ENTRY" = migration ] || [ "$POS_ENTRY" = requirements-driven ]; } \
+       && ! mxtk_plan_evidence "$PROJECT_ROOT"; then
+    _PLAN_STAMP="$PROJECT_ROOT/.mpr-snapshots/.plan-rule-refused"
+    _GC="${MXTK_ROOT:-${_TKR:-<toolkit>}}/bin/gate-check.sh"
+    if [ -f "$_PLAN_STAMP" ]; then
+      echo "⚠ Plan rule: Entry mode $POS_ENTRY and no plan (Stage 4 not passed or adopted) — refused once already, going on; this row is tagged \"no plan\"."
+      POS_NOTE="no plan (Entry mode $POS_ENTRY, before Stage 4)"
+    else
+      [ -d "$PROJECT_ROOT/.mpr-snapshots" ] || mkdir -p "$PROJECT_ROOT/.mpr-snapshots"
+      # Ignore the folder BEFORE the stamp lands in it: on a fresh repo snapshot-mpr.sh has not run
+      # yet, and a committed stamp would make "once per clone" once per repository.
+      mxtk_gitignore_ensure "$PROJECT_ROOT/.gitignore" ".mpr-snapshots" "/.mpr-snapshots/" || true
+      if [ -n "${EPOCHSECONDS:-}" ]; then printf -v _pw '%(%Y-%m-%dT%H:%M:%S%z)T' -1; else _pw="now"; fi
+      printf '%s %s\n' "$_pw" "$SCRIPT" > "$_PLAN_STAMP"
+      result_line refused no skipped 1
+      echo "✗ Plan rule: Entry mode $POS_ENTRY, and Stage 4 has not passed or been adopted — no build plan, no module briefs. NOTHING was written."
+      echo "  Remedy: run stages 1-4 (conversion-runbook.md), or record why not: $_GC $PROJECT_ROOT --adopt 5 --reason \"...\" (it shows in the register)."
+      echo "  This is the one refusal this clone will ever get: every later write goes on, its BUILD-LOG row tagged \"no plan\"."
+      log_build "🚫 blocked" "plan rule: Entry mode $POS_ENTRY, no build plan/briefs and Stage 4 not adopted — refused once, nothing written" plan-rule
+      exit 1
+    fi
+  fi
+fi
 
 # ── STOP-row scan (added 2026-10-14, #349) ───────────────────────────────────
 # The toolkit's bin/mdl-scan.sh greps the script for the STOP rows of learned-mdl-preflight.md
@@ -676,11 +1055,12 @@ if [ "$PATCH_MODE" != "1" ]; then
         echo "$_scan_out"
         case "${MXTK_SCAN_OVERRIDE:-}" in
           ""|1|true|yes)
+            result_line refused no skipped 1
             echo ""
             echo "✗ STOP-row scan: refusing exec on a blocking rule. NOTHING was locked, snapshotted or written."
             echo "  Each line above names its learned-mdl-preflight.md row and the rewrite. Fix the script."
             echo "  Only the user may override, with a reason: MXTK_SCAN_OVERRIDE=\"<why>\" ./bin/exec.sh $SCRIPT"
-            log_build "🚫 blocked" "STOP-row scan: $(printf '%s\n' "$_scan_out" | grep -c ' \[block\]$') blocking hit(s), $(scan_ids block) — nothing written"
+            log_build "🚫 blocked" "STOP-row scan: $(printf '%s\n' "$_scan_out" | grep -c ' \[block\]$') blocking hit(s), $(scan_ids block) — nothing written" stop-row-scan
             exit 1 ;;
           *)
             echo "⚠ STOP-row scan OVERRIDDEN by MXTK_SCAN_OVERRIDE: ${MXTK_SCAN_OVERRIDE}" >&2
@@ -710,9 +1090,10 @@ if [ "$PATCH_MODE" != "1" ] && [ -x "$PROJECT_ROOT/bin/row-groups.sh" ]; then
   if [ "$_rg_rc" = 1 ]; then
     echo "$_rg_out"
     if [ -z "${MXTK_ROWS_OVERRIDE:-}" ]; then
+      result_line refused no skipped 1
       echo "✗ Row-group gate: refusing exec. NOTHING was locked, snapshotted or written."
       echo "  See the groups: bin/row-groups.sh. Override with a reason: MXTK_ROWS_OVERRIDE=\"<why>\" ./bin/exec.sh $SCRIPT"
-      log_build "🚫 blocked" "row-group gate: $(printf '%s' "$_rg_out" | head -1 | tr '|' '/' | cut -c1-200) — nothing written"
+      log_build "🚫 blocked" "row-group gate: $(printf '%s' "$_rg_out" | head -1 | tr '|' '/' | cut -c1-200) — nothing written" row-group-gate
       exit 1
     fi
     echo "⚠ Row-group gate OVERRIDDEN: ${MXTK_ROWS_OVERRIDE}" >&2
@@ -722,6 +1103,19 @@ if [ "$PATCH_MODE" != "1" ] && [ -x "$PROJECT_ROOT/bin/row-groups.sh" ]; then
     echo "⚠ $_rg_out"
     ROWS_NOTE="rows: no -- rows: header (not grouped)"
   fi
+fi
+
+# ── Row identity (plan-enforcement slice 1, WARN-ONLY) ───────────────────────
+# project-bin/_rows.sh: which plan row / CR / urgent reason this write belongs to. Never refuses:
+# an unresolvable write prints one WARN and its BUILD-LOG cell says `no-row`. Exempt = the modes the
+# plan rule spares (poc, a-la-carte); --patch is never checked. Skipped when _rows.sh is not
+# installed (a project that has not run sync-project.sh since this shipped).
+if [ -f "$_XD/_rows.sh" ]; then
+  . "$_XD/_rows.sh"
+  _rows_ex=0
+  case "${POS_ENTRY:-}" in a-la-carte|poc) _rows_ex=1 ;; esac
+  [ "${POS_BUILD:-full}" = poc ] && _rows_ex=1
+  mxtk_rows_resolve "$PROJECT_ROOT" "$SCRIPT" "$CR_ID" "$URGENT_REASON" "$PATCH_MODE" "$_rows_ex" || true
 fi
 
 # ── Concurrent-writer guard ──────────────────────────────────────────────────
@@ -749,6 +1143,7 @@ if [ -f "$MPR.lock" ]; then
   SP_PID=$(grep -oE '"ProcessId":[0-9]+' "$MPR.lock" 2>/dev/null | grep -oE '[0-9]+' || true)
   if [ -n "$SP_PID" ] && kill -0 "$SP_PID" 2>/dev/null; then
     SP_OPEN=1
+    [ "$FORCE" = "1" ] || result_line refused no skipped 1
     echo "✗ Studio Pro has $NAME open (lock PID $SP_PID alive) — refusing exec (split-brain corruption risk)."
     echo "  → Close the project in Studio Pro (or quit SP), then re-run."
     echo "    Override (NOT recommended): FORCE_EXEC=1 ./bin/exec.sh $SCRIPT"
@@ -784,9 +1179,17 @@ exec_lock_live() {  # $1 = pid from the lock; 0 iff that process is alive and pl
 exec_lock_try() { ( set -o noclobber; printf '%s %s %s\n' "$$" "${EPOCHSECONDS:-$(date +%s)}" "$LOG_NAME" > "$LOCK" ) 2>/dev/null; }
 exec_lock_release() {  # the trap: remove the lock only while it is still ours
   _own="$(cat "$LOCK" 2>/dev/null || true)"
+  # The full-build copy's lock (mxtk_build_lock_take, _common.sh), held from the first gate build
+  # to here so the gate's builds take it once: removed in the same rm, only while it is ours.
+  _bl=""; [ -n "${MXTK_BUILD_LOCK:-}" ] && { read -r _bl < "$MXTK_BUILD_LOCK" 2>/dev/null || true; }
+  if [ "${_bl%% *}" = "$$" ]; then
+    if [ "${_own%% *}" = "$$" ]; then rm -f "$LOCK" "$MXTK_BUILD_LOCK"; else rm -f "$MXTK_BUILD_LOCK"; fi
+    return 0
+  fi
   [ "${_own%% *}" = "$$" ] && rm -f "$LOCK"
   return 0
 }
+MXTK_BUILD_LOCK_KEEP=1   # the gate keeps the copy's lock; exec_lock_release drops it
 # Taking over a stale lock is serialised through a second O_EXCL file, $LOCK.takeover. Under
 # it the lock is re-read and removed ONLY if it still holds exactly the stale line judged above;
 # nothing else ever removes a lock that is not its own, so the compare-then-rm cannot hit a
@@ -800,33 +1203,8 @@ exec_lock_release() {  # the trap: remove the lock only while it is still ours
 # stale and a third contender got in: review of #324). It is moved aside, and put back with `ln`
 # (never clobbers; left on disk if that fails) if what was moved is not the one judged stale.
 # The holder removes the takeover file only while it still holds the line it wrote.
-exec_lock_takeover() {  # $1 = the stale lock line; 0 iff it was removed (or already gone)
-  _tk="$LOCK.takeover"; _mine="$$ ${EPOCHSECONDS:-$(date +%s)}"
-  if ! ( set -o noclobber; printf '%s\n' "$_mine" > "$_tk" ) 2>/dev/null; then
-    _t="$(head -1 "$_tk" 2>/dev/null || true)"; _tpid="${_t%% *}"; _tsince="${_t#* }"
-    case "$_tsince" in ''|*[!0-9]*) _tsince=0 ;; esac
-    _tstale=0
-    if [ -n "$_t" ]; then
-      { ! kill -0 "$_tpid" 2>/dev/null || [ $(( ${EPOCHSECONDS:-$(date +%s)} - _tsince )) -gt 10 ]; } && _tstale=1
-    elif [ -n "$(find "$_tk" -mmin +1 2>/dev/null)" ]; then
-      _tstale=1   # empty for over a minute: its creator died between the create and the write
-    fi
-    if [ "$_tstale" = 1 ]; then
-      if mv "$_tk" "$_tk.stale.$$" 2>/dev/null; then
-        # Remove what was moved ONLY if it is what was judged stale; anything else is someone's
-        # live takeover file: put it back (ln never clobbers), and if that fails leave it be.
-        # Same body as test-scratch.sh's take_over() — keep the two in step (PR #322).
-        if [ "$(head -1 "$_tk.stale.$$" 2>/dev/null || true)" = "$_t" ]; then rm -f "$_tk.stale.$$"
-        else ln "$_tk.stale.$$" "$_tk" 2>/dev/null && rm -f "$_tk.stale.$$"; fi
-      fi
-    fi
-    return 1
-  fi
-  _now="$(head -1 "$LOCK" 2>/dev/null || true)"
-  [ "$_now" = "$1" ] && rm -f "$LOCK"
-  [ "$(head -1 "$_tk" 2>/dev/null || true)" = "$_mine" ] && rm -f "$_tk"   # only our own takeover file
-  return 0
-}
+# The protocol lives in _common.sh (mxtk_lock_takeover), shared with the full-build copy's lock.
+exec_lock_takeover() { mxtk_lock_takeover "$LOCK" "$1"; }   # $1 = the stale lock line (_common.sh)
 LOCK_TAKEN=0
 for _try in 1 2 3 4 5 6; do
   if exec_lock_try; then LOCK_TAKEN=1; break; fi
@@ -838,6 +1216,7 @@ for _try in 1 2 3 4 5 6; do
     _age=""
     case "$_hsince" in ''|*[!0-9]*) ;; *) _age=" for $(( ${EPOCHSECONDS:-$(date +%s)} - _hsince ))s" ;; esac
     [ "$_hrest" = "$_held" ] && _hscript="?"
+    result_line refused no skipped 1
     echo "✗ Another session holds this project's exec lock (PID $_hpid, running$_age, script: $_hscript)."
     echo "  → Wait for it to finish, then re-run. Nothing was written."
     echo "    (A dead holder is detected and taken over automatically — no manual rm is ever needed.)"
@@ -850,11 +1229,13 @@ for _try in 1 2 3 4 5 6; do
   fi
 done
 if [ "$LOCK_TAKEN" != 1 ]; then
+  result_line refused no skipped 1
   echo "✗ Could not take the exec lock $LOCK after 6 attempts — another session keeps re-taking it."
   echo "  → Wait for the other exec to finish, then re-run. Nothing was written."
   exit 1
 fi
-trap 'mxtk_resume_watchers; exec_lock_release; [ "$_PROFILING" != 1 ] || _prof_report' EXIT
+EXEC_OUT=""   # never an inherited value: the EXIT trap removes it
+trap 'exec_time_summary; mxtk_resume_watchers; exec_lock_release; [ -z "${EXEC_OUT:-}" ] || rm -f -- "$EXEC_OUT"; [ "$_PROFILING" != 1 ] || _prof_report' EXIT
 mxtk_resume_leftover "$PROJECT_ROOT"   # a watcher an earlier, SIGKILLed exec.sh left stopped
 
 # 3. A raw `mxcli exec` elsewhere on the machine is NOT this project's business. The old guard
@@ -874,10 +1255,11 @@ MODEL_PATHS="$MPR"
 $MODEL_DIR/mprcontents"
 commit_model_first() {
   if [ "$SP_OPEN" = 1 ]; then
+    result_line refused no skipped 1
     echo "✗ --commit-first refused: Studio Pro holds $NAME (PID $SP_PID). Its in-memory model is not"
     echo "  what is on disk, so a commit now would record a state nobody is looking at."
     echo "  → Save and close the project in Studio Pro, then re-run. Nothing was committed or executed."
-    log_build "🚫 blocked" "--commit-first refused: Studio Pro holds the model"
+    log_build "🚫 blocked" "--commit-first refused: Studio Pro holds the model" lock-studio-pro
     return 1
   fi
   echo "→ --commit-first: committing ONLY these model paths (nothing else is staged or committed):"
@@ -891,8 +1273,9 @@ commit_model_first() {
   [ "$_other" -gt 0 ] && echo "  ($_other other staged path(s) stay staged and are NOT part of this commit.)"
   if ! git add -- $MODEL_PATHS; then
     IFS="$_IFS"; set +f
+    result_line refused no skipped 1
     echo "✗ --commit-first: git add of the model paths failed — nothing was committed or executed."
-    log_build "🚫 blocked" "--commit-first: git add failed"
+    log_build "🚫 blocked" "--commit-first: git add failed" commit-first
     return 1
   fi
   if ! _cout="$(git commit -q -m "model: commit pending model changes before exec.sh $LOG_NAME" \
@@ -900,10 +1283,11 @@ commit_model_first() {
         -- $MODEL_PATHS 2>&1)"; then
     IFS="$_IFS"; set +f
     printf '%s\n' "$_cout" | sed 's/^/    /'
+    result_line refused no skipped 1
     echo "✗ --commit-first: git commit was refused — nothing was executed. The model paths are left staged."
     echo "  If the model-stamp hook refused it: ./bin/verify-model.sh (one mxbuild, stamps a clean model),"
     echo "  then re-run with --commit-first."
-    log_build "🚫 blocked" "--commit-first: git commit refused"
+    log_build "🚫 blocked" "--commit-first: git commit refused" commit-first
     return 1
   fi
   IFS="$_IFS"; set +f
@@ -916,6 +1300,7 @@ if [ -n "$MPR_DIRTY" ] && [ "$COMMIT_FIRST" = 1 ]; then
   MPR_DIRTY=$(git status --porcelain "$MPR" "$MODEL_DIR/mprcontents" 2>/dev/null | grep -v "^$" || true)
 fi
 if [ -n "$MPR_DIRTY" ]; then
+  [ "$FORCE" = "1" ] || result_line refused no skipped 1
   echo "✗ Uncommitted model changes — refusing exec to prevent snapshot regression."
   echo ""
   echo "$MPR_DIRTY" | sed 's/^/    /'
@@ -927,7 +1312,7 @@ if [ -n "$MPR_DIRTY" ]; then
     # A refusal here is otherwise invisible in docs/BUILD-LOG.md — nothing runs
     # after this exit, so the row has to be written before it, same shape as
     # every other blocked-exec row this script writes.
-    log_build "🚫 blocked" "uncommitted model changes — refusing exec to prevent snapshot regression"
+    log_build "🚫 blocked" "uncommitted model changes — refusing exec to prevent snapshot regression" uncommitted-model
     exit 1
   fi
   echo "  (FORCE_EXEC set — proceeding despite uncommitted changes)"
@@ -1055,6 +1440,58 @@ if [ -n "$brief_missing" ]; then
   echo ""
 fi
 
+# ── Marketplace install gate (before the first domain-model script) ─────────
+# A confirmed Stage 3 "Buy" (architecture/fit-gap.md) is installed at brd-to-build-plan.md Step 0,
+# before any domain-model script, so MDL can reference the module and `mxcli check --references`
+# can validate it. Confirmed Buys too often never got installed; the toolkit's
+# bin/lib/marketplace-check.sh compares the fit-gap with SHOW MODULES / widgets/<Name>.mpk.
+# Here only its FAIL refuses, and only for a script that defines domain model (entity,
+# association, enumeration) in a project with a build plan — the same opt-in as the brief
+# advisory. PENDING (no mxcli, an unresolved row) is one note, never a refusal.
+# Never blocked (guard rule 7): `mxcli marketplace install` does not go through exec.sh, and
+# neither does `gate-check.sh --waive marketplace/<Name>`; --patch is never checked.
+# Cost: awk over fit-gap.md on every such script; SHOW MODULES only while a confirmed Buy is
+# not yet known to be installed. A PASS for the same confirmed list and waiver lines (written by this check
+# whichever caller ran it — gate-check's full run or build-ready, or this) is remembered in
+# .claude/loop/marketplace-ok.txt, so a passing project pays one read, not one per exec.
+# Override, with a reason that lands in the BUILD-LOG row: MXTK_MKT_OVERRIDE="<why>".
+MKT_NOTE=""
+_MKT_LIB=""
+for _s in "${MXTK_ROOT:-}/bin/lib/marketplace-check.sh" "$_TKR/bin/lib/marketplace-check.sh"; do
+  [ -f "$_s" ] && { _MKT_LIB="$_s"; break; }
+done
+if [ "$PATCH_MODE" != "1" ] && [ -f "$SCRIPT" ] && [ -n "$_MKT_LIB" ] \
+   && [ -f "$PROJECT_ROOT/architecture/build-plan.md" ] && [ -s "$PROJECT_ROOT/architecture/fit-gap.md" ] \
+   && printf '%s\n' "${script_body:-}" | grep -qiE '(create|alter)[[:space:]]+(or[[:space:]]+(modify|replace)[[:space:]]+)?((non-)?persistent[[:space:]]+)?(entity|association|enumeration)[[:space:]]'; then
+  _mkt_out="$( . "$_MKT_LIB" >/dev/null 2>&1 || exit 0
+               _c="$(mxtk_mkt_buys "$PROJECT_ROOT/architecture/fit-gap.md" | awk -F'\t' '$1=="confirmed"{print tolower($2)}' | sort -u | tr '\n' ' ')"
+               [ -n "$_c" ] || exit 0
+               _ok="$PROJECT_ROOT/.claude/loop/marketplace-ok.txt"
+               [ -f "$_ok" ] && [ "$(cat "$_ok" 2>/dev/null)" = "$(mxtk_mkt_cache_key "$PROJECT_ROOT/PROJECT.md" "$_c")" ] && exit 0
+               mxtk_mkt_report "$PROJECT_ROOT" "$PROJECT_ROOT/PROJECT.md" "$PROJECT_ROOT/architecture/fit-gap.md" >/dev/null
+               printf '%s\t%s\n' "${MXTK_MKT_STATUS:-}" "${MXTK_MKT_NOTE:-}" )"
+  _mkt_st="${_mkt_out%%$'\t'*}"; _mkt_nt="${_mkt_out#*$'\t'}"
+  case "$_mkt_st" in
+    FAIL)
+      echo "Marketplace installs: FAIL — $_mkt_nt"
+      if [ -z "${MXTK_MKT_OVERRIDE:-}" ]; then
+        result_line refused no skipped 1
+        echo ""
+        echo "✗ Marketplace install gate: refusing this domain-model script. NOTHING was snapshotted or written."
+        echo "  A confirmed fit-gap Buy is not in the model. Install it first (brd-to-build-plan.md Step 0),"
+        echo "  or record it as deliberately not installed: bin/gate-check.sh --waive marketplace/<Name> --reason \"...\""
+        echo "  The PAT the install needs: skills/learned-constants-and-secrets.md § \"Creating a PAT for Marketplace installs\"."
+        echo "  Override with a reason: MXTK_MKT_OVERRIDE=\"<why>\" ./bin/exec.sh $SCRIPT"
+        log_build "🚫 blocked" "marketplace install gate: $(printf '%s' "$_mkt_nt" | tr '|' '/' | cut -c1-200) — nothing written" marketplace-gate
+        exit 1
+      fi
+      echo "⚠ Marketplace install gate OVERRIDDEN: ${MXTK_MKT_OVERRIDE}" >&2
+      MKT_NOTE="marketplace override: $(printf '%s' "$MXTK_MKT_OVERRIDE" | tr '|' '/')" ;;
+    PENDING)
+      echo "⚠ Marketplace installs: PENDING — $_mkt_nt" >&2 ;;
+  esac
+fi
+
 # (The exec lock is taken in guard 2 above, with its EXIT trap, so it covers the commit-first
 # step and every refusal in between.)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1135,10 +1572,11 @@ run_lint_gate() {
   }
   if [ -n "${SKIP_LINT:-}" ]; then
     LINT_DETAIL="lint SKIPPED (SKIP_LINT=$SKIP_LINT)"
+    LINT_NEW=skipped
     echo "  ⚠ lint ratchet skipped: SKIP_LINT=$SKIP_LINT"; return
   fi
   if [ ! -x "$PROJECT_ROOT/bin/lint-gate.sh" ]; then
-    LINT_RC=2; LINT_DETAIL="lint not installed (bin/lint-gate.sh missing — sync-project.sh installs it)"
+    LINT_RC=2; LINT_NEW=skipped; LINT_DETAIL="lint not installed (bin/lint-gate.sh missing — sync-project.sh installs it)"
     echo "  ⚠ $LINT_DETAIL"; return
   fi
   echo "→ Running lint ratchet (bin/lint-gate.sh, read-only)..."
@@ -1176,6 +1614,10 @@ run_lint_gate() {
   # visible only on a failing run, because the capture above is shown only then. Always echo it.
   [ -z "$_L_SEC014" ] || printf '%s' "$_L_SEC014"
   case "$LINT_RC" in
+    0) LINT_NEW=0 ;;   # a rise sets the real count in its own branch below
+    2|3) LINT_NEW=blind ;;   # could not run / not measured; a blind rise (LINT_RC 1 -> 3) is set below
+  esac
+  case "$LINT_RC" in
     0) LINT_DETAIL="lint unchanged vs baseline"; echo "  ✓ lint: no rule rose vs baseline" ;;
     1) # Rule ids are matched as [A-Z][A-Z0-9-]*[0-9]+, not [A-Z]+[0-9]+: mxcli's built-in
        # rules include hyphenated ids (MDL-FLOW01), and the old pattern dropped them from every
@@ -1184,7 +1626,7 @@ run_lint_gate() {
        if [ "$_L_BLIND_STOCK" = 1 ]; then
          # `mxcli init` re-seeded the toolkit rules (#264): lint-gate did not lint. Logging this
          # as a rise blamed the next script for CONV010 26 -> 169 on flows it never touched.
-         LINT_RC=3
+         LINT_RC=3; LINT_NEW=blind
          LINT_DETAIL="lint BLIND: rules reverted to stock (${_reverted:-see output}) — run sync-project.sh; delta not attributable"
          echo "  ✗ lint: toolkit rules reverted to stock (${_reverted:-see output}) — not linted, not a rise"
          sed -n '/^!! LINT RULES REVERTED TO STOCK/,/^BLIND/p' "$_lo" | head -16 | sed 's/^/    /'
@@ -1192,7 +1634,7 @@ run_lint_gate() {
          # A rule the project edited moved since the baseline (#524): mxcli's session-start
          # refresh re-seeded stock over it, or someone changed it. Not linted, not a rise.
          _projrev="$_L_PROJREV"
-         LINT_RC=3
+         LINT_RC=3; LINT_NEW=blind
          LINT_DETAIL="lint BLIND: project-edited rule(s) changed since the baseline (${_projrev:-see output}) — git checkout, or re-baseline; delta not attributable"
          echo "  ✗ lint: project-edited lint rule(s) changed since the baseline (${_projrev:-see output}) — not linted, not a rise"
          sed -n '/^!! PROJECT-EDITED LINT RULE/,/^BLIND/p' "$_lo" | head -16 | sed 's/^/    /'
@@ -1200,7 +1642,7 @@ run_lint_gate() {
          # lint-gate exits 1 for PASS-BLIND too. Logging that as "ROSE: see output" made a rule
          # that inspected nothing look like a rise with no rule named — 20 such rows in two
          # field apps whose toolkit CONV020 (now MXTK-UX003) shipped unconfigured (#229). It is an instrument fault.
-         LINT_RC=3
+         LINT_RC=3; LINT_NEW=blind
          LINT_DETAIL="lint BLIND: ${_blind:-a rule} inspected nothing (instrument fault, not a rise)"
          echo "  ✗ lint: nothing rose, but ${_blind:-a rule} could not read the model — a clean count means nothing"
          sed -n '/^!! A RULE COULD NOT READ/,/^$/p' "$_lo" | head -12 | sed 's/^/    /'
@@ -1246,6 +1688,7 @@ PY
          _thisnew=$([ -n "$_thispyexe" ] && "$_thispyexe" -c "$_thispy" "$PROJECT_ROOT/.claude/loop")
          _first="${_thisnew%%$'\n'*}"; _thisn="${_first%% *}"; _rest="${_first#* }"; _thisc="${_rest%% *}"
          if [ -z "$_thisnew" ]; then
+           LINT_NEW=unknown
            _noadv=1   # undiffed rise: keep prev-exec as is, or the next exec reads these as old debt
            # No Python, or the diff failed: never read that as "0 new". Report the rise vs baseline.
            LINT_DETAIL="lint rose: ${_rules:-see output} (per-script diff unavailable)"
@@ -1253,10 +1696,12 @@ PY
            sed -n '/^FAIL/,$p' "$_lo" | head -60 | sed 's/^/    /'
          elif [ "${_thisn:-0}" = 0 ]; then
            LINT_RC=0
+           LINT_NEW=0
            LINT_DETAIL="lint: 0 new this script (baseline debt: ${_rules:-see lint-last.json})"
            echo "  ✓ lint: this script added no finding (older debt vs baseline unchanged)"
          else
          # "lint rose" stays the wording, as before this change (metrics and readers key on it).
+         LINT_NEW="$_thisn"
          LINT_DETAIL="lint rose: +${_thisn} new or unfixed (${_thisc:-0} carried from earlier execs): ${_rest#* }"
          echo "  ✗ lint: ${_thisn} finding(s) new this script or still unfixed from an earlier one — read each one:"
          case "$_thisnew" in *$'\n'*) printf '%s\n' "${_thisnew#*$'\n'}" ;; esac
@@ -1313,11 +1758,15 @@ step_done guards
 # Shapes are real mxcli v0.26.0 captures (tests/wave2/fixtures/exec-check-refusal/): an error
 # violation is "✗ <message> [RULE]" after any warnings, in ANSI colour even when piped; a parse
 # failure is "- line N:M ..." under "Syntax errors found:". Rule id first, so truncation keeps it.
+# v0.32 reference errors take two lines under "Reference errors:", a header ending in ":" and the
+# cause as "  - ..." (fixtures/exec-check-refusal/reference-v0.32.0.out); both go in the row,
+# because the header alone ("microflow 'X' has reference errors:") names no cause.
 check_refusal_reason() {  # $1 = captured check output
   _esc="$(printf '\033')"
   tr -d '\r' < "$1" 2>/dev/null | sed "s/${_esc}\[[0-9;]*m//g" | awk '
     /^(Syntax|Reference) errors( found)?:$/ { hdr = 1; next }
-    hdr && h == "" && NF { h = $0 }
+    hd == 1 { hd = 2; if ($0 ~ /^ *- /) { d = $0; sub(/^ *- */, "", d); h = h " " d } }
+    hdr && h == "" && NF { h = $0; if (h ~ /:$/) hd = 1 }
     e == "" && /^ *✗ / && !/ found$/ { e = $0 }
     f == "" && /[Ee]rror/ && !/^WARNING: / { f = $0 }
     END { r = (e != "") ? e : ((h != "") ? h : f); print r }' \
@@ -1342,10 +1791,11 @@ elif [ "${SKIP_CHECK:-0}" != "1" ] && [ -n "$PMXCLI" ]; then
   "$PMXCLI" check "$SCRIPT" -p "$MPR" --references 2>&1 | tee "$_co"; _crc=${PIPESTATUS[0]}
   if [ "$_crc" -ne 0 ]; then
     _why="$(check_refusal_reason "$_co")"; rm -f "$_co"
+    result_line refused no skipped 1
     echo ""
     echo "  ✗ mxcli check failed — refusing to exec. NOTHING was written to the model."
     echo "    Fix the script, or re-run with SKIP_CHECK=1 if you know why the parser is wrong."
-    log_build "🚫 blocked" "mxcli check failed pre-exec — nothing written to the model${_why:+; check: $_why}"
+    log_build "🚫 blocked" "mxcli check failed pre-exec — nothing written to the model${_why:+; check: $_why}" mxcli-check
     exit 1
   fi
   rm -f "$_co"
@@ -1443,6 +1893,7 @@ if [ ! -x "$MXBUILD" ] || [ ! -x "$JAVA_EXE" ]; then
     [ -x "$MXBUILD" ]  || echo "    mxbuild not found/executable: ${MXBUILD:-<none>}   (set MXBUILD_PATH=)" >&2
     [ -x "$JAVA_EXE" ] || echo "    java not found/executable:    ${JAVA_EXE:-<none>}  (set JAVA_HOME=)" >&2
   else
+    result_line refused no skipped 1
     echo "" >&2
     echo "✗ REFUSING to exec: the mxbuild gate cannot run on this machine, so nothing could verify the write." >&2
     [ -x "$MXBUILD" ]  || echo "    mxbuild not found/executable: ${MXBUILD:-<none>}   (MXBUILD_PATH= overrides; bin/doctor.sh --install <project> downloads it)" >&2
@@ -1454,15 +1905,61 @@ if [ ! -x "$MXBUILD" ] || [ ! -x "$JAVA_EXE" ]; then
       echo "  To write anyway, unverified: ALLOW_UNVERIFIED=1 ./bin/exec.sh $SCRIPT  — the commit hook will then" >&2
       echo "  refuse the result until ./bin/verify-model.sh has run the gate over it." >&2
     fi
-    log_build "✗ refused" "mxbuild gate cannot run (mxbuild: $([ -x "$MXBUILD" ] && echo ok || echo missing), java: $([ -x "$JAVA_EXE" ] && echo ok || echo missing)); nothing written"
+    log_build "✗ refused" "mxbuild gate cannot run (mxbuild: $([ -x "$MXBUILD" ] && echo ok || echo missing), java: $([ -x "$JAVA_EXE" ] && echo ok || echo missing)); nothing written" mxbuild-missing
     exit 1
   fi
 fi
 
+# The snapshot holds the .mpr and mprcontents/ only. A module the script creates gets source folders
+# beside the .mpr that the snapshot does not cover: the gate's own `mx check` generates
+# themesource/<module>/ (settings.json, web/*, native/*, public/) for every module that lacks one
+# (mxcli v0.32 + MxBuild 11.8.0, captured in fixtures/exec-rollback-module-dirs/). After a rollback
+# those folders stayed, untracked, for a module the model no longer has. So after a successful restore,
+# the folders of the modules THIS RUN created (`Created module: X`: themesource/<x>, javasource/<x>,
+# javascriptsource/<X> or <x>, the names mxcli's removeModuleSourceDirs uses) are moved into the
+# snapshot (stray-module-dirs/), when they were not there at snapshot time and hold no tracked file.
+# "Creates" is read from mxcli's own exec output (script_created_modules), not from the script text.
+# Nothing else is touched: another session's or the user's new folder in the same window stays put.
+module_dirs() {
+  local d
+  for d in "$MODEL_DIR"/themesource/*/ "$MODEL_DIR"/javasource/*/ "$MODEL_DIR"/javascriptsource/*/; do
+    [ -d "$d" ] && printf '%s\n' "${d%/}"
+  done
+  return 0
+}
+# Modules mxcli actually created in this run, from its exec stdout (captured verbatim, mxcli v0.32:
+# "Created module: X"; an existing module prints "Module 'X' already exists", `if not exists` on an
+# existing one "module X already exists, skipped (if not exists)", a module role "Created module role:
+# M.R" — none of those match). Not the script text: `create or modify module Sales` on an existing
+# module named a folder the gate regenerates, and the move then claimed the script created it.
+# No captured exec output (a --patch run, or no write) = no names = nothing is moved.
+script_created_modules() {
+  [ -n "${EXEC_OUT:-}" ] && [ -f "$EXEC_OUT" ] || return 0
+  tr -d '\r' < "$EXEC_OUT" | sed -n 's/^Created module: \([A-Za-z_][A-Za-z0-9_]*\)$/\1/p' || true
+}
+move_stray_module_dirs() {
+  local m lm d rel dest
+  [ -n "${NEWEST_SNAP:-}" ] || return 0
+  for m in $(script_created_modules); do
+    lm="$(printf '%s' "$m" | tr '[:upper:]' '[:lower:]')"
+    for d in "$MODEL_DIR/themesource/$lm" "$MODEL_DIR/javasource/$lm" \
+             "$MODEL_DIR/javascriptsource/$m" "$MODEL_DIR/javascriptsource/$lm"; do
+      [ -d "$d" ] && [ ! -L "$d" ] || continue
+      printf '%s\n' "$MODDIRS_BEFORE" | grep -qxF -- "$d" && continue
+      rel="${d#"$PROJECT_ROOT"/}"
+      [ -n "$(git -C "$PROJECT_ROOT" ls-files -- "$rel" 2>/dev/null | head -1)" ] && continue
+      dest="${NEWEST_SNAP%/}/stray-module-dirs/$rel"
+      mkdir -p "$(dirname "$dest")" && mv -- "$d" "$dest" \
+        && echo "  → Moved $rel/ (source folder of module $m, which this run created: mxcli printed \"Created module: $m\") to $dest"
+    done
+  done
+}
 step_done check
 echo "→ Snapshotting model..."
 ./bin/snapshot-mpr.sh
 step_done snapshot
+# Module source folders as they stand before the write (see module_dirs / move_stray_module_dirs above).
+MODDIRS_BEFORE="$(module_dirs)"
 # The snapshot just taken. A --patch run hands it to the script as MXPATCH_BACKUP_DIR, so the
 # .bak that bin/mxpatch.py keeps of each unit it rewrites lands beside the snapshot, OUTSIDE
 # the model tree, and is pruned with it. Until 2026-10-15 it was <unit>.mxunit.bak inside
@@ -1494,6 +1991,7 @@ restore_snapshot() {
   elif R_OUT=$(MXTK_RESTORE_SAME_LEDGER=1 bash "$RESTORER" "$NEWEST_SNAP" 2>&1); then
     RESTORED=1
     printf '%s\n' "$R_OUT" | sed 's/^/  → /'
+    [ -n "${MODDIRS_BEFORE+x}" ] && move_stray_module_dirs
     echo "  → Auto-restored from: $NEWEST_SNAP"
   else
     printf '%s\n' "$R_OUT" | sed 's/^/     /'
@@ -1715,19 +2213,30 @@ fi
 #   - javasource/ javascriptsource/ theme/ userlib/ widgets/ changed since the last full build;
 #   - the project has Java actions and this script drops or renames something (a generated
 #     proxy a Java action uses can break);
-#   - no full build recorded yet in this clone, --patch (opaque), or no `mx` beside mxbuild;
+#   - --patch (opaque), or no `mx` beside mxbuild;
 #   - a backstop: MXTK_CHECK_MAX (default 10) check-only passes in a row.
 # The other full builds sit at the work's natural boundaries, as in mxcli's own advice ("mx check
 # after every exec", mxbuild when packaging) and Mendix CI practice (one build per push): the
 # pre-push hook (install-project-hooks.sh) and module-close.sh run bin/verify-model.sh when the
 # stamp says the model was only `mx check`ed, and bin/verify-model.sh closes a batch on demand.
 # State: .claude/loop/gate-kind.state ("checks <n>" and "java <fingerprint>"), machine-local.
+# A clone with NO state file is a fresh start, not a reason to build (field report, a colleague,
+# 2026-11-30: the first apply of a one-page change cost ~400 s, mxbuild once as the baseline and
+# once as the gate, because "no full build recorded yet" forced full; every new user's first try).
+# It runs check-only like any other apply and records the CURRENT Java fingerprint as the starting
+# point, so a later Java/theme/widget change still differs from it and forces the full build. The
+# pre-flight baseline follows the same kind (MXTK_GATE_KIND, mxtk_gate_mxbuild), so it is `mx check`
+# too. Nothing goes unbuilt: that state file is what arms the pre-push hook and module-close.sh,
+# and the hook builds in full when no prepush-build.last exists ("no full build recorded on this
+# machine"). A state file with only one of its two lines is damaged, not fresh: still full.
+# Trade-off: a Java compile error already present in a fresh clone is not seen until the backstop,
+# module close or the push build, because its fingerprint becomes the starting point.
 _GK_STATE="$PROJECT_ROOT/.claude/loop/gate-kind.state"
 gate_kind_decide() {
-  GATE_KIND=full; GATE_KIND_WHY=""
+  GATE_KIND=full; GATE_KIND_WHY=""; _gk_fresh=0
   # javasource/*/proxies/ is excluded: mxbuild regenerates those from the model on every
   # full build, so counting them made each full build look like a Java change (field run).
-  _gk_java_fp() { mxtk_java_fp "$PROJECT_ROOT"; }
+  _gk_java_fp() { mxtk_model_java_fp "$PROJECT_ROOT"; }
   # Same job as _first_match (top of file); nested because the gate-kind fixture extracts this
   # function on its own, so it must not lean on a helper defined elsewhere in exec.sh.
   _gk_first() {  # <file> <ERE from ^, one capture without newlines> -> _FM
@@ -1748,11 +2257,12 @@ gate_kind_decide() {
   if [ "$_gk_mode" = "check" ]; then
     _gk_first "$_GK_STATE" '^checks ([^'$'\n'']*)' || true; _gk_checks="$_FM"
     _gk_first "$_GK_STATE" '^java ([^'$'\n'']*)' || true; _gk_java="$_FM"
+    [ -z "$_gk_checks" ] && [ -z "$_gk_java" ] && { _gk_checks=0; _gk_java=pending; _gk_fresh=1; }   # fresh clone: fingerprint taken only when the state is written, below not compared
     if [ "$PATCH_MODE" = "1" ]; then GATE_KIND_WHY="--patch is opaque"
     elif ! mxtk_find_mx >/dev/null 2>&1; then GATE_KIND_WHY="no mx tool beside $MXBUILD"
-    elif [ -z "$_gk_checks" ] || [ -z "$_gk_java" ]; then GATE_KIND_WHY="no full build recorded yet"
-    elif [ "$_gk_java" != "$(_gk_java_fp)" ]; then GATE_KIND_WHY="Java/JavaScript/theme/widgets changed since the last full build"
-    elif ls "$PROJECT_ROOT"/javasource/*/actions/*.java >/dev/null 2>&1 \
+    elif [ -z "$_gk_checks" ] || [ -z "$_gk_java" ]; then GATE_KIND_WHY="gate-kind state is incomplete (one line missing)"
+    elif [ "${_gk_fresh:-0}" != 1 ] && [ "$_gk_java" != "$(_gk_java_fp)" ]; then GATE_KIND_WHY="Java/JavaScript/theme/widgets changed since the last full build"
+    elif ls "$(find_model_dir 2>/dev/null || echo "$PROJECT_ROOT")"/javasource/*/actions/*.java >/dev/null 2>&1 \
          && grep -Ei '^[[:space:]]*(drop|rename)[[:space:]]|^[[:space:]]*alter[[:space:]].*[[:space:]](drop|rename)[[:space:]]' "$SCRIPT" 2>/dev/null \
             | grep -Eiqv '[[:space:]]if[[:space:]]+exists[[:space:]]'; then
       # `drop … if exists X` is the re-runnable re-create idiom (X is created again below it),
@@ -1764,6 +2274,7 @@ gate_kind_decide() {
   fi
 }
 gate_kind_decide
+export MXTK_THEME_CACHE=1   # theme compile: reuse a pass while no SCSS changed (_common.sh mxtk_theme_check, #837)
 if [ "$GATE_KIND" = "check" ]; then
   export MXTK_GATE_KIND=check
   echo "→ Gate: mx check ($GATE_KIND_WHY; no Java compile)"
@@ -1782,9 +2293,16 @@ BASELINE_SET=""
 BASE_KNOWN=0
 if [ "${SKIP_BASELINE:-0}" != "1" ] && [ -x ./bin/model-stamp.sh ] \
    && ./bin/model-stamp.sh check -q --clean >/dev/null 2>&1; then
-  echo "→ Pre-flight: model unchanged since its last clean mxbuild (verification stamp) — baseline 0, not re-measured"
-  _BC=0; _BCODES=""; BASE_KNOWN=1
-  SKIP_BASELINE=1
+  # The stamp fingerprints the model, never theme/ or themesource/: a theme broken since the stamp
+  # would read as baseline 0 and the gate's CE6093 as this script's own, rolling good work back (#837).
+  _th_rc=0; mxtk_theme_check "" || _th_rc=$?
+  if [ "$_th_rc" -eq 1 ]; then
+    echo "→ Pre-flight: the stamp says clean, but the theme does not compile ($(mxtk_theme_place)) — measuring the baseline"
+  else
+    echo "→ Pre-flight: model unchanged since its last clean mxbuild (verification stamp) — baseline 0, not re-measured"
+    _BC=0; _BCODES=""; BASE_KNOWN=1
+    SKIP_BASELINE=1
+  fi
 fi
 if [ "${SKIP_BASELINE:-0}" != "1" ] && [ -x "$MXBUILD" ] && [ -x "$JAVA_EXE" ]; then
   echo "→ Pre-flight: checking whether the model already has errors..."
@@ -1917,6 +2435,16 @@ if [ "$PATCH_MODE" = "1" ]; then
   fi
 fi
 
+# ── Urgent write log (plan-enforcement slice 1) ──────────────────────────────
+# Only now, past every refusal (lock, snapshot, check): a refused write gets no U-NN and a retry
+# gets one id, not two. project-bin/_rows.sh holds the writer.
+if [ "${ROW_URGENT:-0}" = 1 ] && type mxtk_urgent_log >/dev/null 2>&1; then
+  _rows_mode=attended; [ "${POS_AUTO:-0}" = 1 ] && _rows_mode=auto
+  mxtk_urgent_log "$PROJECT_ROOT" "${SCRIPT##*/}" "$URGENT_REASON" "$_rows_mode" \
+    || echo "⚠ could not write docs/URGENT.tsv; this urgent write is only in the BUILD-LOG" >&2
+  [ -n "$URGENT_ID" ] && ROW_NOTE="$ROW_NOTE ($URGENT_ID)"
+fi
+
 # ── Execute ──────────────────────────────────────────────────────────────────
 # The exit status is CAPTURED, not allowed to trip `set -e`.
 #
@@ -1945,11 +2473,13 @@ if [ "$PATCH_MODE" = "1" ]; then
     restore_snapshot
     if [ -x ./bin/model-stamp.sh ]; then ./bin/model-stamp.sh clear >/dev/null 2>&1 || true; fi
     if [ "$RESTORED" -eq 1 ]; then
-      log_build "❌ patch failed" "script exit $EXEC_STATUS — rolled back, gate not run"
+      log_build "❌ patch failed" "script exit $EXEC_STATUS — rolled back, gate not run" patch-exit
     else
-      log_build "❌ patch failed" "script exit $EXEC_STATUS — NOT rolled back (restore did not run)"
+      log_build "❌ patch failed" "script exit $EXEC_STATUS — NOT rolled back (restore did not run)" patch-exit
     fi
     rm -f "$HV_BASE"
+    if [ "$RESTORED" -eq 1 ]; then result_line restored no skipped 1; else result_line failed unknown skipped 1; fi
+    restore_close
     exit "$(fail_rc "$EXEC_STATUS")"
   fi
   if [ "$HV_ON" = "1" ]; then
@@ -2033,16 +2563,34 @@ EOF_HV
       if [ -x ./bin/model-stamp.sh ]; then ./bin/model-stamp.sh clear >/dev/null 2>&1 || true; fi
       rm -f "$HV_BASE" "$HV_POST"
       if [ "$RESTORED" -eq 1 ]; then
-        log_build "❌ patch refused" "$_hv_detail — rolled back, gate not run"
+        log_build "❌ patch refused" "$_hv_detail — rolled back, gate not run" hash-verify
       else
-        log_build "❌ patch refused" "$_hv_detail — NOT rolled back (restore did not run)"
+        log_build "❌ patch refused" "$_hv_detail — NOT rolled back (restore did not run)" hash-verify
       fi
+      if [ "$RESTORED" -eq 1 ]; then result_line restored no skipped 1; else result_line failed unknown skipped 1; fi
+      restore_close
       exit 1
     fi
     rm -f "$HV_BASE" "$HV_POST"
   fi
 else
-  "${PMXCLI:-./mxcli}" exec "$SCRIPT" -p "$MPR" || EXEC_STATUS=$?
+  # stdout is kept (EXEC_OUT) for move_stray_module_dirs, which reads its "Created module:" lines,
+  # but only when the script can create a module: mktemp + tee are two process starts, a per-row cost
+  # every other exec must not pay (test-exec-process-budget.sh). The test reads the script with the
+  # `read` builtin and a bash pattern (case-insensitive by bracket classes; bash 3.2-safe, no fork).
+  # It may over-match (a comment, `create module role`): that only captures, the moves still need
+  # mxcli's own "Created module:" line. Otherwise exec runs exactly as before the capture existed.
+  # Neither the capture nor tee may stop exec.sh under set -e once mxcli has written: a failed
+  # mktemp leaves EXEC_OUT empty (tee then only passes stdout through, and nothing is moved later),
+  # and a failed tee is swallowed. EXEC_STATUS is mxcli's own exit code either way.
+  _SCRIPT_TXT=""; IFS= read -r -d '' _SCRIPT_TXT < "$SCRIPT" || true
+  if [[ "$_SCRIPT_TXT" == *[Cc][Rr][Ee][Aa][Tt][Ee][[:space:]]*[Mm][Oo][Dd][Uu][Ll][Ee]* ]]; then
+    EXEC_OUT="$(mktemp "${TMPDIR:-/tmp}/exec-out.XXXXXX" 2>/dev/null)" || EXEC_OUT=""
+    { "${PMXCLI:-./mxcli}" exec "$SCRIPT" -p "$MPR" | tee ${EXEC_OUT:+"$EXEC_OUT"}; EXEC_STATUS=${PIPESTATUS[0]}; } || true
+  else
+    "${PMXCLI:-./mxcli}" exec "$SCRIPT" -p "$MPR" || EXEC_STATUS=$?
+  fi
+  unset _SCRIPT_TXT
 fi
 
 if [ "$EXEC_STATUS" -ne 0 ]; then
@@ -2119,6 +2667,10 @@ if [ -x "$MXBUILD" ] && [ -x "$JAVA_EXE" ]; then
   MXBUILD_OUT="$MXTK_MXBUILD_OUT"
   MXB_WHY="${MXTK_MXBUILD_WHY:-}"
   step_done gate
+  # The theme (SCSS) compile, which `mx check` never runs and a deploy build reports without a place
+  # (#837): mxtk_gate_mxbuild has already folded a failure into the errors file as CE6093 with
+  # file:line:col; this is the one visible line, and a check that could not run says so.
+  [ -z "${MXTK_THEME_STATE:-}" ] || mxtk_theme_say
 
   # Keep the gate's full mxbuild output when the gate did not pass. The screen shows only the
   # top lines (the failure detail is often in the tail), and the temp file behind
@@ -2210,6 +2762,14 @@ if [ -x "$MXBUILD" ] && [ -x "$JAVA_EXE" ]; then
       if [ -n "$DELTA_KIND" ]; then
         GATE_STATE="pass"; GATE_ERRORS="$CE_COUNT"
         KEEP_CODES=$(err_codes "$ERRORS_FILE")
+        # A theme that does not compile is the one pre-existing error that never closes a row green:
+        # the app cannot start (CE6093), and nothing in this script could have fixed or caused it
+        # (#837). Kept, but UNVERIFIED: exit 5, no stamp, bin/verify-model.sh fails until it compiles.
+        case ",$KEEP_CODES," in
+          *,CE6093,*)
+            GATE_STATE="unverified"
+            MXB_WHY="the theme does not compile (CE6093)${MXTK_THEME_FILE:+: $(mxtk_theme_place) $MXTK_THEME_MSG} — fix it, then bin/verify-model.sh" ;;
+        esac
         if [ "$DELTA_KIND" = "subset" ]; then
           echo "  ⚠  mxbuild: $CE_COUNT error(s) — a STRICT SUBSET of the $_BC pre-flight baseline error(s), no new ones."
           echo "     Pre-existing [$KEEP_CODES] remain; this script reduced the error count. KEEPING the changes."
@@ -2255,13 +2815,14 @@ EOF
         err_report print "$ERRORS_FILE" || true
         cp "$ERRORS_FILE" "$LAST_ERRS"
         echo "  → Full error detail: .mpr-snapshots/last-mxbuild-errors.json"
+        case ",$CE_CODES," in *,CE6093,*) echo "  → CE6093 is the theme (theme/ or themesource/ SCSS), not this script's MDL: fix the file:line above (bin/theme-check.sh re-checks in under a second), then re-run." ;; esac
 
         if [ "$RESTORED" -ne 1 ]; then
           # Nothing was rolled back, so rebuilding now would measure the script's own
           # output and call its error PRE-EXISTING. Say what happened instead.
           echo ""
           echo "  ✗ The model still holds this script's changes and fails with [$CE_CODES]."
-          log_build "❌ gate failed" "$CE_COUNT error(s): $CE_CODES — NOT rolled back (restore did not run)"
+          log_build "❌ gate failed" "$CE_COUNT error(s): $CE_CODES — NOT rolled back (restore did not run)" mxbuild-gate
         else
           # ── Whose error is it? ───────────────────────────────────────────────
           # The model is now back at its pre-exec state. If it STILL fails, the
@@ -2289,7 +2850,7 @@ EOF
             echo "  → Undone: this script added $NEW_COUNT new error(s) [$NEW_CODES]. Fix those and re-run."
             echo "     The model is back to its $BASE_COUNT earlier error(s) [$BASE_CODES]. Those did not cause this; a script"
             echo "     that adds nothing new is kept even while they remain."
-            log_build "❌ gate failed" "$NEW_COUNT new error(s): $NEW_CODES — script rolled back; $BASE_COUNT pre-existing remain"
+            log_build "❌ gate failed" "$NEW_COUNT new error(s): $NEW_CODES — script rolled back; $BASE_COUNT pre-existing remain" mxbuild-gate
           elif [ "$BASE_COUNT" != "0" ] && [ "$BASE_COUNT" != "?" ]; then
             echo "  ⚠  PRE-EXISTING: the restored model already fails with $BASE_COUNT error(s) [$BASE_CODES]."
             echo "     This script is NOT the cause. Nothing will exec until that is cleared."
@@ -2299,13 +2860,13 @@ EOF
                 echo "       CE0066  security overview → update entity access"
                 echo "       CE0463  right-click a widget → Update all widgets" ;;
             esac
-            log_build "🚫 blocked" "PRE-EXISTING $BASE_CODES — not caused by this script; needs Studio Pro"
+            log_build "🚫 blocked" "PRE-EXISTING $BASE_CODES — not caused by this script; needs Studio Pro" pre-existing-errors
           elif [ "$BASE_COUNT" = "?" ]; then
             echo "  → The restored model could not be measured, so whose error it is stays open: [$CE_CODES]."
-            log_build "❌ gate failed" "$CE_COUNT error(s): $CE_CODES — script rolled back; restored model not measured"
+            log_build "❌ gate failed" "$CE_COUNT error(s): $CE_CODES — script rolled back; restored model not measured" mxbuild-gate
           else
             echo "  → The restored model builds clean, so this script introduced [$CE_CODES]."
-            log_build "❌ gate failed" "$CE_COUNT error(s): $CE_CODES — script rolled back"
+            log_build "❌ gate failed" "$CE_COUNT error(s): $CE_CODES — script rolled back" mxbuild-gate
           fi
         fi
         rm -f "$ERRORS_FILE"
@@ -2328,15 +2889,15 @@ EOF
       echo "  ✗ mxbuild ran on this model before the write and crashed after it — rolling the write back."
       restore_snapshot
       if [ "$RESTORED" -eq 1 ]; then
-        log_build "❌ gate could not run" "mxbuild exit $MXBUILD_EXIT on the written model (ran on the baseline) — script rolled back${MXB_WHY:+; mxbuild: $MXB_WHY}"
+        log_build "❌ gate could not run" "mxbuild exit $MXBUILD_EXIT on the written model (ran on the baseline) — script rolled back${MXB_WHY:+; mxbuild: $MXB_WHY}" mxbuild-crash
       else
         echo "  STOP: the model may not load. Restore it before the next exec: ./bin/restore-mpr.sh <newest .mpr-snapshots/ dir>"
-        log_build "❌ gate could not run" "mxbuild exit $MXBUILD_EXIT on the written model — NOT rolled back (restore did not run)"
+        log_build "❌ gate could not run" "mxbuild exit $MXBUILD_EXIT on the written model — NOT rolled back (restore did not run)" mxbuild-crash
       fi
     else
       echo "  → Snapshot preserved. Open in SP to verify manually before proceeding."
       # --patch logs its own row below, after rolling back; one row per run.
-      [ "$PATCH_MODE" = "1" ] || log_build "❌ gate could not run" "mxbuild exit $MXBUILD_EXIT"
+      [ "$PATCH_MODE" = "1" ] || log_build "❌ gate could not run" "mxbuild exit $MXBUILD_EXIT" mxbuild-crash
     fi
   else
     GATE_STATE="pass"; GATE_ERRORS=0
@@ -2366,11 +2927,22 @@ if [ "$PATCH_MODE" = "1" ] && [ "$GATE_STATE" != "pass" ] && [ "$RESTORE_TRIED" 
   echo "  ✗ --patch: gate $GATE_STATE — nothing verified the patch, so it is rolled back."
   restore_snapshot
   if [ -x ./bin/model-stamp.sh ]; then ./bin/model-stamp.sh clear >/dev/null 2>&1 || true; fi
+  # Not a catch (review of #813): this branch only sees a gate that never ran (skipped ->
+  # mxbuild-missing) or ran and could not verify (fail = a crash, unverified -> mxbuild-crash).
+  # Never mxbuild-gate. Literal ids, so the static guard-name check can read them.
   if [ "$RESTORED" -eq 1 ]; then
-    log_build "↩ patch rolled back" "gate $GATE_STATE${MXB_WHY:+ (mxbuild: $MXB_WHY)} — an unverified patch is not kept"
+    if [ "$GATE_STATE" = "skipped" ]; then
+      log_build "↩ patch rolled back" "gate $GATE_STATE — an unverified patch is not kept" mxbuild-missing
+    else
+      log_build "↩ patch rolled back" "gate $GATE_STATE${MXB_WHY:+ (mxbuild: $MXB_WHY)} — an unverified patch is not kept" mxbuild-crash
+    fi
+  elif [ "$GATE_STATE" = "skipped" ]; then
+    log_build "❌ patch unverified" "gate $GATE_STATE — NOT rolled back (restore did not run)" mxbuild-missing
   else
-    log_build "❌ patch unverified" "gate $GATE_STATE — NOT rolled back (restore did not run)"
+    log_build "❌ patch unverified" "gate $GATE_STATE — NOT rolled back (restore did not run)" mxbuild-crash
   fi
+  if [ "$RESTORED" -eq 1 ]; then result_line restored no no 1; else result_line failed unknown no 1; fi
+  restore_close
   exit 1
 fi
 
@@ -2441,6 +3013,11 @@ if [ "$EXEC_STATUS" -ne 0 ]; then
   if [ -x ./bin/model-stamp.sh ]; then
     ./bin/model-stamp.sh clear >/dev/null 2>&1 || true
   fi
+  _pv=no; [ "$GATE_STATE" != pass ] || _pv=yes
+  if [ "$RESTORED" -eq 1 ]; then result_line restored no "$_pv" "$(fail_rc "$EXEC_STATUS")"
+  elif [ "$RESTORE_TRIED" -eq 1 ]; then result_line failed unknown "$_pv" "$(fail_rc "$EXEC_STATUS")"   # same as the gate-fail path
+  else result_line partial partial "$_pv" "$(fail_rc "$EXEC_STATUS")"; fi
+  restore_close
   exit "$(fail_rc "$EXEC_STATUS")"
 fi
 
@@ -2468,12 +3045,15 @@ if [ "$GATE_STATE" = "pass" ] && [ "${_gk_mode:-}" = "check" ]; then
   if [ "$GATE_KIND" = "full" ]; then
     printf 'checks 0\njava %s\n' "$(_gk_java_fp)" > "$_GK_STATE" 2>/dev/null || true
     touch "$PROJECT_ROOT/.claude/loop/mxbuild-warm" 2>/dev/null || true
-  elif [ -f "$_GK_STATE" ]; then
+  else   # check-only; on a fresh clone this creates the state file, which arms the pre-push hook
+    [ "${_gk_fresh:-0}" = 1 ] && _gk_java="$(_gk_java_fp)"   # deferred from gate_kind_decide: no extra starts on paths that never get here
     printf 'checks %s\njava %s\n' "$(( ${_gk_checks:-0} + 1 ))" "$_gk_java" > "$_GK_STATE" 2>/dev/null || true
   fi
 fi
 
 if [ "$GATE_STATE" = "fail" ]; then
+  if [ "$RESTORED" -eq 1 ]; then result_line restored no no 1; else result_line failed unknown no 1; fi
+  restore_close
   exit 1
 fi
 
@@ -2482,8 +3062,29 @@ fi
 # built every page and opened no screenshot of any). Written here, after the restore branch,
 # because a restored script built nothing. Never blocks this exec or the next one — only
 # gate-check.sh's Stage 5 "done" claim reads it. Not for --patch: a patch is opaque.
+# A UI exec also prints the running total, "LOOK owed: N of M built page(s)" (#858: 64 owed rows
+# piled up over 30 green page scripts because nothing printed the number). MXTK_LOOK_COUNT=1 asks
+# look-ledger.sh owe for it: one awk inside a call that already runs; a non-UI exec passes 0.
+# First page row of a module (PR #700 run-2 experiment: a 390 LOOK at a module's first page row
+# caught a phone-layout defect at row 8 instead of at module close). Every mode but high-speed. A
+# module is "new" when owed.tsv held no page of it before this script's rows; builtins only (the
+# process budget, #687).
+FIRST_PAGE_MODS=""
+_owed="$PROJECT_ROOT/.claude/loop/look/owed.tsv"; _owed_n0=0; _owed_mods=" "
+if [ "$PATCH_MODE" = 0 ] && [ "$CHANGE_UI" = 1 ] && [ "$PIPELINE_MODE" != high-speed ] && [ -f "$_owed" ]; then
+  while IFS=$'\t' read -r _e _i _pg _s; do _owed_n0=$((_owed_n0 + 1)); _owed_mods="$_owed_mods${_pg%%.*} "; done < "$_owed"
+fi
 if [ "$PATCH_MODE" = 0 ] && [ -f "$_XD/look-ledger.sh" ]; then
-  bash "$_XD/look-ledger.sh" owe "$SCRIPT" || true
+  MXTK_LOOK_COUNT="$CHANGE_UI" bash "$_XD/look-ledger.sh" owe "$SCRIPT" || true
+fi
+if [ "$PATCH_MODE" = 0 ] && [ "$CHANGE_UI" = 1 ] && [ "$PIPELINE_MODE" != high-speed ] && [ -f "$_owed" ]; then
+  _k=0
+  while IFS=$'\t' read -r _e _i _pg _s; do
+    _k=$((_k + 1)); [ "$_k" -le "$_owed_n0" ] && continue
+    _m="${_pg%%.*}"; [ -n "$_m" ] || continue
+    case "$_owed_mods" in *" $_m "*) continue ;; esac
+    case " $FIRST_PAGE_MODS " in *" $_m "*) ;; *) FIRST_PAGE_MODS="${FIRST_PAGE_MODS:+$FIRST_PAGE_MODS }$_m" ;; esac
+  done < "$_owed"
 fi
 # Last writer of each document this script names (script-owners.sh ledger), so a later check can
 # tell a replay that reverts nothing from one that does. Same place and reason as LOOK owed: a
@@ -2529,6 +3130,49 @@ watch_theme_changes() {  # prints up to 3 theme files newer than the run --local
       -newer "$_hs" -print 2>/dev/null
   done | head -3 | sed "s|^$MODEL_DIR/||"
 }
+# An exec that changed nothing in the model needs no restart for itself (#686): the second run of
+# "exec every change twice", or a re-applied idempotent GRANT, printed "restart needed" every time,
+# and each one cost a 40 s+ restart. The evidence is model-scope.py's count above (units vs HEAD,
+# the model having been committed when this exec started): 0 real changes. Without that count
+# (v1 single-file model, MXTK_NO_SCOPE, an uncommitted start) nothing changes here.
+# Never "same" for a --patch script (opaque), nor when this exec wrote Java/JavaScript actions,
+# theme, userlib or widgets beside the model (#721 review: those need a restart with 0 units
+# changed). Evidence for the second: a file there newer than this exec's pre-write snapshot
+# (javasource/*/proxies/ excluded: a build regenerates them). One `find`, only on this path.
+_model_same() {
+  [ "$PATCH_MODE" = 1 ] && return 1
+  case "${SCOPE_NOTE:-}" in "scope: "[0-9]*" unit file(s) changed, 0 real"*) ;; *) return 1 ;; esac
+  [ -n "${SNAP_NOW:-}" ] && [ -d "$SNAP_NOW" ] || return 1
+  # An array, quoted at the call: a MODEL_DIR holding a space must not split into two find roots
+  # (find would fail silently and call the model "same" — #721 review). bash 3.2-safe.
+  _side=()
+  for _sd in javasource javascriptsource theme themesource userlib widgets; do
+    [ -d "$MODEL_DIR/$_sd" ] && _side[${#_side[@]}]="$MODEL_DIR/$_sd"
+  done
+  [ "${#_side[@]}" = 0 ] && return 0
+  [ -z "$(find "${_side[@]}" -path '*/javasource/*/proxies' -prune -o -type f -newer "$SNAP_NOW" -print 2>/dev/null | head -1)" ]
+}
+_hs_present() { [ -f "$(cd "${MPR%/*}" && pwd)/.mxcli/run-local.json" ] || [ -f "$MODEL_DIR/.mxcli/run-local.json" ]; }
+# After a full build into deployment/, a running `run --local --watch` serves no web client
+# (/dist/index.js 404, PR #700 run-2) until it is restarted. The gate builds a copy
+# (mxtk_build_tree, _common.sh), so this is the rare case: MXTK_GATE_IN_PLACE=1, no Python, or
+# a copy that failed. Then, when an app is recorded, check it:
+# still served → nothing; gone → app-restart.sh restarts it if the toolkit started it, or prints
+# the hint (exit 6). No record → the one-line note, as before. CLIENT_RESTARTED=1 when it restarted.
+CLIENT_RESTARTED=0
+after_full_build() {
+  if [ "${MXTK_BUILD_PLACE:-}" = copy ]; then
+    echo "  full build ran in .mxtk/build/ — the running app's deployment/ was not touched"; return 0
+  fi
+  [ -n "${MXTK_BUILD_NOTE:-}" ] && echo "  full build ran in place (${MXTK_BUILD_NOTE}): deployment/ was rewritten"
+  if _hs_present && [ -f "$_XD/app-restart.sh" ]; then
+    _ar_out="$(bash "$_XD/app-restart.sh" --if-client-gone 2>&1)"; _ar_rc=$?
+    printf '%s\n' "$_ar_out" | sed 's/^/  /'
+    [ "$_ar_rc" = 0 ] && case "$_ar_out" in *"restarts it now"*) CLIENT_RESTARTED=1 ;; esac
+  else
+    echo "  $MXTK_WATCH_NOTE"
+  fi
+}
 print_watch_compat() {
   if [ "$PATCH_MODE" = 1 ]; then
     _wc="restart	--patch script (opaque to the classifier — assume it needs one)"
@@ -2537,13 +3181,23 @@ print_watch_compat() {
   fi
   _why="${_wc#*	}"
   _theme="$(watch_theme_changes 2>/dev/null | tr '\n' ' ' || true)"
+  if _model_same && [ "${_wc%%	*}" != watch ]; then
+    _wc="same	"
+  fi
   if [ -n "$_theme" ]; then
     [ "${_wc%%	*}" = restart ] && _why="$_why; " || _why=""
     _wc="restart"; _why="${_why}theme SCSS/JS changed since the app booted: ${_theme% }"
   fi
   echo ""
   case "${_wc%%	*}" in
+    same)
+      echo "→ Watch: no restart for this exec — it changed nothing in the model (${SCOPE_NOTE#scope: })."
+      echo "  A restart an earlier exec asked for still stands." ;;
     restart)
+      if [ "$CLIENT_RESTARTED" = 1 ]; then
+        echo "→ Watch: restart needed: $_why — done: the app was restarted after the full build (above)"
+        return 0
+      fi
       echo "→ Watch: restart needed: $_why"
       echo "  run --local --watch keeps serving the OLD model for these. Restart this app only:"
       echo "  ./bin/app-restart.sh   (stale-runtime symptoms + what watch covers: toolkit skills/ui-loop.md)" ;;
@@ -2556,6 +3210,7 @@ print_watch_compat() {
       else echo "→ Watch: watch can apply this"; fi ;;
   esac
 }
+[ "${GATE_KIND:-}" = full ] && [ "$GATE_STATE" = pass ] && { echo ""; after_full_build || true; }
 print_watch_compat || true
 
 if [ "$GATE_STATE" != "pass" ]; then
@@ -2564,12 +3219,14 @@ if [ "$GATE_STATE" != "pass" ]; then
   echo "    Nothing has verified the model, and it carries no verification stamp: the commit"
   echo "    hook will refuse it until ./bin/verify-model.sh has run the gate over it."
   log_build "⚠️ applied, UNVERIFIED" "gate $GATE_STATE${MXB_WHY:+ (mxbuild exit ${MXBUILD_EXIT:-?}: $MXB_WHY)} — model not verified"
+  result_line applied-unverified yes no 5
   echo "applied, UNVERIFIED (exit 5): run ./bin/verify-model.sh before the next exec; do not re-apply this script"
   exit 5
 fi
 
 # Lint only: the write is kept and the gate passed, so the code is 4, never 1 (see Exit codes).
 if [ "$LINT_RC" -eq 3 ]; then
+  result_line applied-lint yes yes 4
   echo ""
   echo "✗ Script applied and mxbuild is clean, but a LINT RULE IS BLIND — this is not a pass."
   echo "  $LINT_DETAIL"
@@ -2596,24 +3253,31 @@ if [ "$LINT_RC" -eq 1 ]; then
   esac
   case "$_lgm" in hard|soft|default|"") ;; *) echo "note: 'Lint gate: $_lgm' not recognised (hard | default)" ;; esac
   if [ "$_lgm" = hard ]; then
+    result_line applied-lint yes yes 1
     echo "gate passed, LINT ROSE under 'Lint gate: hard' (exit 1: write kept, do not re-apply)"
     exit 1
   fi
+  result_line applied-lint yes yes 4
   echo "gate passed, lint only (exit 4: LINT ROSE; write kept, do not re-apply)"
   exit 4
 fi
 
 echo ""
+result_line applied yes yes 0
 echo "✓ Script applied to $MPR_BASE."
+# Row identity -> commit trailers (#969). A string only, no process start (exec budget): the agent runs it.
+case "$ROW_NOTE" in "row: "*) _rt="${ROW_NOTE#row: }"; echo "  commit trailers: git commit -m \"Row ${_rt%%,*}: <what>\" -m \"\$(./bin/row-trailers.sh ${_rt%% *})\" -- <paths>" ;; esac
 echo ""
 _EL=$(( ${EPOCHSECONDS:-$(date +%s)} - _T0 ))
+_TIME_SHOWN=1
 echo "  elapsed: ${_EL}s (check + snapshot + exec + mxbuild gate)"
 if [ -n "$STEP_TIMES" ]; then echo "  steps: $STEP_TIMES"; fi
 [ -n "$CHANGE_CLASS" ] && echo "  change class: $CHANGE_CLASS — test lane: $(change_lane)"
+[ -n "$FIRST_PAGE_MODS" ] && echo "  first page row of $FIRST_PAGE_MODS: also a LOOK at 390 (phone layout) of the page(s) it wrote, on top of this mode's per-row check"
 # A budget, not a gate: a normal run is 30-90 s on a healthy machine. Past 4 minutes the
 # usual cause is the machine (Defender scanning every fork, OneDrive, a slow disk), and
 # doctor --quick names which — the reader should not have to guess "is it me or the toolkit".
-[ "$_EL" -gt 240 ] && echo "  ⚠  slower than a healthy run — run doctor.sh --quick $PROJECT_ROOT to see why (spawn speed, path, OneDrive)"
+[ "$_EL" -gt "$_SLOW_S" ] && echo "  ⚠  slower than a healthy run — run doctor.sh --quick $PROJECT_ROOT to see why (spawn speed, path, OneDrive)"
 echo "  Gate passed (mxbuild-clean). If the happy path / coverage checklist is ALSO"
 echo "  verified for this script, rename it now: git mv <path> <path>/done-<name>"
 echo "  (skills/iterative-build-loop.md — a clean gate is necessary, not sufficient)"

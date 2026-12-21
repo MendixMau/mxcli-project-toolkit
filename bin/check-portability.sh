@@ -27,7 +27,10 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [ "$#" -gt 0 ]; then TARGETS="$*"; else TARGETS="$ROOT/bin $ROOT/project-bin $ROOT/claude-hooks $ROOT/tests"; fi
+# TARGET_ARGS is what find walks (an array: a path holding a space must stay one argument, #927);
+# TARGETS is the same list joined, for messages only.
+if [ "$#" -gt 0 ]; then TARGET_ARGS=("$@"); else TARGET_ARGS=("$ROOT/bin" "$ROOT/project-bin" "$ROOT/claude-hooks" "$ROOT/tests"); fi
+TARGETS="${TARGET_ARGS[*]}"
 
 VIOLATIONS=0
 SCANNED=0
@@ -82,6 +85,21 @@ while IFS= read -r f; do
       'Brace the name: ${NAME}. A single-byte locale (and bash 3.2) reads the first byte as part of the name; set -u then aborts.'
   done <<EOF
 $(code_lines "$f" | LC_ALL=C grep -E '^[0-9]+:.*\$[A-Za-z_][A-Za-z0-9_]*[^[:print:][:cntrl:]]')
+EOF
+
+  # 3. A case pattern with no leading "(" inside a $( ... ) command substitution. bash 3.2
+  # (macOS /bin/bash) reads the pattern's unmatched ")" as the end of the substitution, and
+  # bash -n cannot see it because 3.2 parses the substitution only when it runs (#552
+  # script-owners.sh, #763 marketplace-check.sh: every exec of a domain-model script stopped).
+  # Multi-line, so it is a whole-file scan (bin/lib/case-in-subst.awk), not a per-line match.
+  # No file is exempt. Fix: the POSIX form, case "$x" in (pat) ... ;; esac.
+  while IFS= read -r ln; do
+    [ -n "$ln" ] || continue
+    case "$(sed -n "${ln}p" "$f")" in (*portability-ok:*) continue ;; esac
+    report "$f" "$ln" "case pattern without a leading ( inside \$(...) — breaks the substitution on bash 3.2" \
+      'Write the pattern in the POSIX form with a leading paren: case "$x" in (pat) ... ;; esac.'
+  done <<EOF
+$(awk -f "$ROOT/bin/lib/case-in-subst.awk" "$f")
 EOF
 
   is_meta "$f" && continue
@@ -217,7 +235,7 @@ EOF
 $(code_lines "$f")
 EOF
 done <<EOF
-$(find $TARGETS -name '*.sh' -type f 2>/dev/null | sort)
+$(find "${TARGET_ARGS[@]}" -name '*.sh' -type f 2>/dev/null | sort)
 EOF
 
 # A checker that inspected nothing must not report a pass. Found 2026-08-18 by a parallel

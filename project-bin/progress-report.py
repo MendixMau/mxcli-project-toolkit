@@ -31,10 +31,23 @@ GIT_BURST_GAP_S = 4 * 3600   # commits to one stage's artifacts less than this a
 IDLE_GAP_S = 600          # a gap longer than this between two events counts as waiting for the user
 CACHE_TTL_S = 300         # prompt cache time to live assumed for the cache rewrite observation
 ACTIVE_S = 600            # a build counts as active when its last session or exec event is younger than this
-# Placeholder list prices in USD per million tokens: glob, input, cache write, cache read, output.
-# These are ASSUMED rates, not read from any source. Override with --rates FILE (same 5 columns).
-DEFAULT_RATES = [("*opus*", 5.0, 6.25, 0.50, 25.0), ("*sonnet*", 3.0, 3.75, 0.30, 15.0),
-                 ("*haiku*", 1.0, 1.25, 0.10, 5.0)]
+STALE_S = 300             # the page says "No update for N" once it is older than this: the page changes only when a build step ends
+# Anthropic API list prices in USD per million tokens, copied from platform.claude.com/docs/en/about-claude/pricing on
+# RATES_AS_OF: glob, input, 5-minute cache write, cache read, output, 1-hour cache write. First match wins, so a
+# specific model comes before its family. Not priced: fast mode, inference_geo "us" (1.1x), batch, and Haiku 5.5 prompts
+# over 100k tokens (priced here at its up-to-100k rate). A model that matches no glob shows "n/a".
+# Override with --rates FILE (5 columns, no 1-hour column: a 1-hour write is then priced at 2x the file's input price,
+# which is the published 1-hour rate of every model on that page).
+RATES_AS_OF = "2026-12-18"
+DEFAULT_RATES = [("*fable-5-2*", 8.0, 10.0, 0.20, 40.0, 16.0), ("*mythos-5-2*", 8.0, 10.0, 0.20, 40.0, 16.0),
+                 ("*fable-5-1*", 10.0, 12.5, 0.25, 50.0, 20.0), ("*mythos-5-1*", 10.0, 12.5, 0.25, 50.0, 20.0),
+                 ("*fable-5*", 10.0, 12.5, 1.0, 50.0, 20.0), ("*mythos-5*", 10.0, 12.5, 1.0, 50.0, 20.0),
+                 ("*opus-5-5*", 4.0, 5.0, 0.20, 20.0, 8.0),
+                 ("*opus-4-1*", 15.0, 18.75, 1.50, 75.0, 30.0), ("*opus-4-2025*", 15.0, 18.75, 1.50, 75.0, 30.0),
+                 ("*opus*", 5.0, 6.25, 0.50, 25.0, 10.0),                    # Opus 5, 4.8, 4.7, 4.6, 4.5
+                 ("*sonnet-5-5*", 2.0, 2.5, 0.10, 10.0, 4.0), ("*sonnet-5*", 2.0, 2.5, 0.20, 10.0, 4.0),
+                 ("*sonnet*", 3.0, 3.75, 0.30, 15.0, 6.0),                   # Sonnet 4.6, 4.5, 4
+                 ("*haiku-5-5*", 0.10, 0.125, 0.01, 0.50, 0.20), ("*haiku*", 1.0, 1.25, 0.10, 5.0, 2.0)]
 # Sub-agent description -> stage override (first match wins); otherwise the time window decides.
 PHASE_LEAD_S = 1800
 AGENT_STAGE_RULES = [(r"Stage\s*(\d)", None), (r"inventory", "0"), (r"extractor|Path [AB]\b|extraction", "1"),
@@ -196,7 +209,7 @@ def load_project(proj):
                     "status": st.group(0).lower() if st else "unknown", "status_txt": c[7], "closed": c[8] if len(c) > 8 else ""})
     m = re.search(r"Entry mode:\s*\**\s*(\w[\w-]*)", md)
     em = (m.group(1).lower() if m else "migration")
-    info["entry_mode"] = "requirements" if em.startswith("requirements") else "existing-app-change" if em.startswith("existing") else em
+    info["entry_mode"] = "requirements" if em.startswith(("requirements", "greenfield")) else "existing-app-change" if em.startswith("existing") else em
     info["waived"] = set(re.findall(r"Waived artifact\s+([\w-]+)\s*:", md))
     info["waived_stages"] = set(re.findall(r"(?im)^[\s>*_-]*Waived stage\s+([P0-7])\s*\**\s*:", md))
     for agg in re.findall(r"(?im)^[\s>*_-]*Waived stages\s*\**\s*:\s*([^\n]*)", md):
@@ -246,7 +259,7 @@ def load_bugs(proj, tk):
         try: d = json.loads(line)
         except ValueError: continue
         if isinstance(d, dict) and d.get("id"): out["rows"].append(d)
-    if not any(r.get("status", "open") == "open" for r in out["rows"]): return out
+    if not any(r.get("status", "open") in ("open", "bundled") for r in out["rows"]): return out
     dirs = [tk, os.environ.get("MXTK_TOOLKIT_DIR", "")]   # file-bugs.py ships in the toolkit only, never in a project's bin/
     for f in (os.path.join(proj, ".claude", "toolkit.env"), os.path.join(os.path.expanduser("~"), ".mxcli-toolkit.env")):
         m = re.search(r"^\s*(?:export\s+)?(?:MXTK_TOOLKIT_DIR|TOOLKIT_DIR|MXCLI_TOOLKIT)\s*=\s*[\"']?([^\"'\n]+)", read(f), re.M)
@@ -278,7 +291,7 @@ def render_bugs(w, bugs):
     if not rows:
         w("<div class=card>No bugs logged in this project. When a session hits or works around a bug in mxcli or the toolkit, log it first, then file it from here.</div></div>"); return
     n = collections.Counter(r.get("status", "open") for r in rows)
-    w("<div class=card><div class=hd><b>%d bug(s): %d open, %d filed, %d fixed</b></div>" % (len(rows), n["open"], n["filed"], n["fixed"]))
+    w("<div class=card><div class=hd><b>%d bug(s): %d open, %d bundled, %d filed, %d fixed</b></div>" % (len(rows), n["open"], n["bundled"], n["filed"], n["fixed"]))
     if bugs["note"]: w("<p class='note stale'>No file buttons: %s</p>" % esc(bugs["note"]))
     w("</div><div class='card' style='margin-top:10px'><div class=tw><table class=crs><tr><th>Bug</th><th>For</th><th>Title</th><th>Status</th><th>Action</th></tr>")
     for r in rows:
@@ -293,10 +306,10 @@ def render_bugs(w, bugs):
             # a finding that is really both is two submissions, one per repo (skills/upstream-feedback.md section 1)
             cmds = [(base, "File to " + label, "")] + [(base + " --to " + k, "also to " + BUG_REPO[k][0], " alt") for k in BUG_REPO if k != tgt and tgt in BUG_REPO]
             act = "".join("<button type=button class='filebtn%s' data-cmd='%s' title='Copies the command; paste it in your terminal, or in Claude Code after !'>%s</button> " % (c_, esc(cmd), esc(lab_)) for cmd, lab_, c_ in cmds)
-            act += "<div class=sub><code>%s</code></div>" % esc(base)
+            act += "<div class=sub><code class=cmd>%s</code></div>" % esc(base)
         else: act = "<span class=sub>no button (see note above)</span>"
         w("<tr><td><b>%s</b><div class=sub>%s</div></td><td>%s</td><td>%s</td><td><span class='crst cr-%s'>%s</span></td><td>%s</td></tr>" % (
-            esc(r.get("id", "")), esc(r.get("date", "")), esc(label), esc(r.get("title", "")), {"open": "waiting", "filed": "built", "fixed": "proven"}.get(st, "closed"), esc(st), act))
+            esc(r.get("id", "")), esc(r.get("date", "")), esc(label), esc(r.get("title", "")), {"open": "waiting", "bundled": "waiting", "filed": "built", "fixed": "proven"}.get(st, "closed"), esc(st), act))
     w("</table></div></div></div>")
 
 def decision_time(txt):
@@ -346,7 +359,12 @@ def load_manifest(toolkit, mode):
             rows.append({"id": c[0], "stage": c[1], "paths": c[2].split("|"), "absence": c[6].strip()})
     return rows
 
+BRIEF_SECTION_RE = re.compile(r"^#+[ \t]+Module brief[ \t]+(—|–|-|:)[ \t]*[A-Za-z0-9_]", re.M)
 def resolve(proj, pattern):
+    if pattern == "${PLAN_BRIEF_SECTION}":   # a `## Module brief — <M>` section in the plan (#950; artifact-check.sh _art_find)
+        for f in [os.path.join(proj, "architecture", "build-plan.md")] + sorted(glob.glob(os.path.join(proj, "analysis", "*", "architecture", "build-plan.md"))):
+            if os.path.isfile(f) and BRIEF_SECTION_RE.search(read(f).replace("\r", "")): return [f]
+        return []
     pattern = pattern.replace("${JOURNEY_DIR}", "journeys")
     hits = sorted(glob.glob(os.path.join(proj, pattern)))
     if not hits:
@@ -441,8 +459,9 @@ def render_pages(proj, outdir, skip=()):
 
 # ----------------------------------------------------------------- session
 def rate_for(model, rates):
-    for g, i, cw, cr, o in rates:
-        if fnmatch.fnmatch(model or "", g): return (i, cw, cr, o)
+    """(input, 5-minute write, read, output, 1-hour write); a 5-column rates file has no 1-hour price: 2 x input."""
+    for r in rates:
+        if fnmatch.fnmatch(model or "", r[0]): return (r[1], r[2], r[3], r[4], r[5] if len(r) > 5 else 2 * r[1])
     return None
 def load_rates(path):
     if not path: return DEFAULT_RATES
@@ -457,11 +476,12 @@ def load_rates(path):
 def cost_of(u, model, rates):
     r = rate_for(model, rates)
     if not r: return None
-    return (u["in"] * r[0] + u["cw"] * r[1] + u["cr"] * r[2] + u["out"] * r[3]) / 1e6
+    cw1h = min(u.get("cw1h", 0), u["cw"])   # 1-hour writes at their own rate; the rest (and logs without the split) at 5-minute
+    return (u["in"] * r[0] + (u["cw"] - cw1h) * r[1] + cw1h * r[4] + u["cr"] * r[2] + u["out"] * r[3]) / 1e6
 
 def scan_transcript(path, is_main=False, clip=None):
     """Returns messages (dedup by message.id, max of each counter), event times, compactions, prompts, tool events."""
-    flag_1m = False; msgs = {}; times = []; compacts = []; prompts = 0; tools = []; gate = []; calls = {}
+    flag_1m = False; msgs = {}; times = []; compacts = []; prompts = 0; tools = []; gate = []; calls = {}; pids = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try: o = json.loads(line)
@@ -476,8 +496,8 @@ def scan_transcript(path, is_main=False, clip=None):
                 cm = o["compactMetadata"]; compacts.append({"t": ts, "pre": cm.get("preTokens"), "post": cm.get("postTokens"), "trig": cm.get("trigger") or "auto"})
             if t == "user" and is_main and not o.get("isMeta") and not o.get("isCompactSummary"):
                 c = o.get("message", {}).get("content")
-                if isinstance(c, str) and not c.lstrip().startswith("<"): prompts += 1
-                elif isinstance(c, list) and any(b.get("type") == "text" for b in c) and not any(b.get("type") == "tool_result" for b in c): prompts += 1
+                if (isinstance(c, str) and not c.lstrip().startswith("<")) or (isinstance(c, list) and any(b.get("type") == "text" for b in c) and not any(b.get("type") == "tool_result" for b in c)):
+                    prompts += 1; pids.append(o.get("uuid") or (path, prompts))
             if t == "user" and isinstance(o.get("message", {}).get("content"), list):
                 for b in o["message"]["content"]:
                     if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
@@ -492,9 +512,11 @@ def scan_transcript(path, is_main=False, clip=None):
             m = o.get("message", {}); u = m.get("usage") or {}; mid = m.get("id") or o.get("uuid")
             if m.get("model") in (None, "<synthetic>"): continue
             if "[1m]" in str(m.get("model")): flag_1m = True
-            cur = msgs.setdefault(mid, {"t": ts, "model": m["model"], "in": 0, "out": 0, "cr": 0, "cw": 0})
+            cur = msgs.setdefault(mid, {"t": ts, "model": m["model"], "in": 0, "out": 0, "cr": 0, "cw": 0, "cw1h": 0})
             for k, uk in (("in", "input_tokens"), ("out", "output_tokens"), ("cr", "cache_read_input_tokens"), ("cw", "cache_creation_input_tokens")):
                 cur[k] = max(cur[k], u.get(uk) or 0)
+            cc = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
+            cur["cw1h"] = max(cur["cw1h"], cc.get("ephemeral_1h_input_tokens") or 0)
             for b in m.get("content", []):
                 if b.get("type") == "tool_use" and b.get("id") and ts:
                     i = b.get("input") or {}; n = b.get("name"); cmd = i.get("command") or "" if n == "Bash" else ""
@@ -502,7 +524,7 @@ def scan_transcript(path, is_main=False, clip=None):
                     word = re.match(r"\s*(?:\w+=\S+\s+)*([A-Za-z0-9_.-]{1,30})", cmd.split("&&")[-1] if "&&" in cmd else cmd) if cmd and not sm else None
                     arg = re.search(r"gate-check\.sh\s+\S+\s+(P|[0-6]|build-ready)\b", cmd) if cmd else None
                     f_ = i.get("file_path") or i.get("notebook_path") or ""
-                    calls[b["id"]] = {"t0": ts, "t1": None, "name": n, "script": (sm.group(1) if sm else word.group(1) if word else ""),
+                    calls[b["id"]] = {"id": b["id"], "t0": ts, "t1": None, "name": n, "script": (sm.group(1) if sm else word.group(1) if word else ""),
                                       "variant": arg.group(1) if arg else "", "file": f_ if n in ("Write", "Edit", "MultiEdit", "NotebookEdit") else "",
                                       "bg": bool(i.get("run_in_background")), "waity": bool(WAITY_RE.search(cmd)) or n == "Monitor",
                                       "killed": n in ("TaskStop", "KillShell", "KillBash"), "timeout": False, "err": False, "rchars": 0, "who": "main" if is_main else "agent"}
@@ -510,13 +532,13 @@ def scan_transcript(path, is_main=False, clip=None):
                 for b in m.get("content", []):
                     if b.get("type") == "tool_use":
                         i = b.get("input", {}); n = b.get("name")
-                        ev = {"t": ts, "name": n}
+                        ev = {"t": ts, "name": n, "id": b.get("id")}
                         if n == "Bash": ev["cmd"] = (i.get("command") or "")[:400]
                         elif n in ("Write", "Edit"): ev["file"] = i.get("file_path", "")
                         elif n in ("Agent", "Task"): ev["desc"] = i.get("description", "")
                         elif n == "Skill": ev["skill"] = i.get("skill", "")
                         tools.append(ev)
-    return {"flag_1m": flag_1m, "msgs": list(msgs.values()), "times": times, "compacts": compacts, "prompts": prompts, "tools": tools, "calls": list(calls.values())}
+    return {"flag_1m": flag_1m, "msgs": [dict(v, id=k) for k, v in msgs.items()], "times": times, "compacts": compacts, "prompts": prompts, "prompt_ids": pids, "tools": tools, "calls": list(calls.values())}
 
 IS_WIN = os.name == "nt"
 _MSYS_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
@@ -788,6 +810,31 @@ def session_in_project(path, proj, win=None):
     except Exception: pass
     return False
 
+def merge_mains(mains, extra_calls=()):
+    """One main thread from every main log. A forked or resumed session leaves logs that share history, so each response
+    (message id), tool call (tool_use id), prompt (uuid), compaction and event time counts once across them, as
+    bin/token-burn.sh does (#877). Within one log nothing changes: counters take the maximum, as scan_transcript does."""
+    msgs = {}; calls = {}; tools = {}; pids = set(); times = collections.Counter(); comp = collections.Counter(); first = {}
+    for m in mains:
+        for r in m["msgs"]:
+            cur = msgs.setdefault(r["id"], dict(r))
+            for k, v in r.items():
+                if k not in ("id", "t") and isinstance(v, (int, float)): cur[k] = max(cur.get(k) or 0, v)
+        for i, e in enumerate(m["tools"]): tools.setdefault(e.get("id") or (id(m), i), e)
+        pids.update(m["prompt_ids"])
+        # no id on these: a value counts as often as the log that holds it most often
+        for k, n in collections.Counter(m["times"]).items(): times[k] = max(times[k], n)
+        cc = collections.Counter()
+        for c in m["compacts"]:
+            key = (c["t"], c["pre"], c["post"], c["trig"]); cc[key] += 1; first.setdefault(key, c)
+        for k, n in cc.items(): comp[k] = max(comp[k], n)
+    for c in [c for m in mains for c in m["calls"]] + list(extra_calls):
+        if c["id"] not in calls or (calls[c["id"]]["t1"] is None and c["t1"] is not None): calls[c["id"]] = c
+    seen = collections.Counter(r["id"] for m in mains for r in m["msgs"])   # ids are unique within one log
+    return {"msgs": list(msgs.values()), "times": list(times.elements()), "compacts": [first[k] for k in comp for _ in range(comp[k])],
+            "prompts": len(pids), "tools": list(tools.values()), "calls": list(calls.values()), "shared_msgs": sum(1 for n in seen.values() if n > 1),
+            "flag_1m": any(m["flag_1m"] for m in mains)}
+
 def load_sessions(paths):
     mains = []; agents = []; extra_calls = []
     for session in paths:
@@ -805,11 +852,7 @@ def load_sessions(paths):
             agents.append({"desc": str(meta.get("description") or meta.get("label") or "sub-agent")[:80], "model": model, "wf": wf,
                            "wf_id": os.path.basename(os.path.dirname(f)) if wf else None, "phase": meta.get("phase"),
                            "t0": min(d["times"]), "t1": max(d["times"]), "times": d["times"], "turns": len(d["msgs"]), "msgs": d["msgs"]})
-    main = {"msgs": [], "times": [], "compacts": [], "prompts": 0, "tools": [], "calls": [], "flag_1m": any(m["flag_1m"] for m in mains)}
-    for m in mains:
-        for k in ("msgs", "times", "compacts", "tools", "calls"): main[k] += m[k]
-        main["prompts"] += m["prompts"]
-    main["calls"] += extra_calls
+    main = merge_mains(mains, extra_calls)
     main["msgs"].sort(key=lambda m: m["t"] or 0); main["tools"].sort(key=lambda e: e["t"] or 0); main["times"].sort()
     return main, agents
 
@@ -1127,13 +1170,22 @@ def agent_stage(a, wins):
 # ----------------------------------------------------------------- build plan
 PHASE_RE = re.compile(r"^#{1,6}\s+(?:Phase|Slice)\s+(\d[0-9A-Za-z.]*)\s*(?:[\u2014\u2013\u00b7:-]\s*|\s+)(.*?)\s*$")
 def classify_state(raw):
-    """Row status by prefix, 'not built' checked before 'built'. built | partial | todo | skip."""
+    """Row status by prefix, 'not built' checked before 'built'. built | partial | todo | skip | unread.
+    unread = a State word this table does not define (gate-pass, ASSUMED, INCOMPLETE ...): never counted as todo,
+    shown by name (#653). A blank cell stays todo: nothing was written, so there is no word to report."""
     l = (raw or "").strip().lower().replace("**", "")
     if l.startswith(("not built", "not done", "not started", "planned", "to do", "todo", "open", "pending", "blocked", "failed")): return "todo"
     if l.startswith(("not needed", "n/a", "dropped", "skipped", "waived", "deferred")): return "skip"
     if l.startswith(("built", "done", "complete", "verified", "proven", "passed")): return "built"
     if l.startswith(("partial", "in progress", "started", "wip")): return "partial"
-    return "todo"
+    # a cell holding only an empty-cell marker says "nothing here" like a blank one: not a state word, so not flagged (n/a is skip above)
+    if not l or l in ("-", "\u2014", "\u2013", "[ ]", "tbd"): return "todo"
+    return "unread"
+
+def state_word(raw):
+    """The first word of a State cell, for the 'unrecognised state: <word>' note."""
+    m = re.match(r"[^\s:;,()]+", (raw or "").strip().replace("**", ""))
+    return m.group(0) if m else ""
 
 # HARNESS rows that run `verify-module.sh <Module>` (the module-close row, brd-to-build-plan.md
 # Step 5): Pass = the module's summary is clean AND its LOOK + CONFIRM is done. The agent that ran
@@ -1297,7 +1349,7 @@ def finish_plan(phases, proj, generated, source):
     """Counts per phase and for the plan. HARNESS rows are not build rows (MendixMau decision
     2026-10-21): they are out of every 'x of y built' count, and a verify-module.sh row is shown as
     its module's sign-off status on the phase card instead (the last such row per module)."""
-    out = []; kinds = collections.Counter(); tot = collections.Counter()
+    out = []; kinds = collections.Counter(); tot = collections.Counter(); unread_rows = []
     by_n = {str(x.get("number")): x for _p, _n, st in phases for x in st}; logs = None
     last = {}
     for pi, (_pid, _name, steps) in enumerate(phases):
@@ -1323,13 +1375,14 @@ def finish_plan(phases, proj, generated, source):
             cl = classify_state(x.get("state")); c[cl] += 1
             if cl != "skip": kinds[x.get("kind") or "-"] += 1
             rows.append({"n": x.get("number"), "kind": x.get("kind"), "step": (x.get("step") or "")[:140], "state": x.get("state") or "", "cls": cl})
+            if cl == "unread": unread_rows.append({"phase": pid, "n": x.get("number"), "word": state_word(x.get("state")), "step": (x.get("step") or "")[:80]})
         tot.update(c); signoffs.extend(mods_here)
         mods = os.path.join(proj, "architecture", "modules", name)
-        out.append({"id": pid, "name": name, "n": c["built"] + c["partial"] + c["todo"], "built": c["built"], "partial": c["partial"], "todo": c["todo"], "skip": c["skip"], "kinds": dict(kd),
+        out.append({"id": pid, "name": name, "n": c["built"] + c["partial"] + c["todo"] + c["unread"], "built": c["built"], "partial": c["partial"], "todo": c["todo"], "unread": c["unread"], "skip": c["skip"], "kinds": dict(kd),
                     "harness": harness, "signoffs": mods_here,
                     "brief": os.path.isfile(os.path.join(mods, "module-brief.md")), "ledger": os.path.isfile(os.path.join(mods, "coverage-ledger.md")),
                     "def": os.path.isfile(os.path.join(mods, "definition.md")), "steps": rows})
-    return {"phases": out, "kinds": dict(kinds), "built": tot["built"], "partial": tot["partial"], "todo": tot["todo"], "skip": tot["skip"],
+    return {"phases": out, "kinds": dict(kinds), "built": tot["built"], "partial": tot["partial"], "todo": tot["todo"], "unread": tot["unread"], "unread_rows": unread_rows, "skip": tot["skip"],
             "total": sum(tot.values()) - tot["skip"], "harness": sum(p["harness"] for p in out), "signoffs": signoffs,
             "generated": generated, "source": source, "note": ""}
 
@@ -1622,7 +1675,7 @@ def advisory(info, an, main, agents, rates, tot, peak):
     reqs = sorted(main["msgs"], key=lambda m: m["t"] or 0); rew = 0; rewtok = 0; rewcost = 0.0
     for a, b in zip(reqs, reqs[1:]):
         if b["t"] and a["t"] and b["t"] - a["t"] > CACHE_TTL_S and b["cw"] > 50_000:
-            rew += 1; rewtok += b["cw"]; rt = rate_for(b["model"], rates); rewcost += b["cw"] * rt[1] / 1e6 if rt else 0
+            rew += 1; rewtok += b["cw"]; rewcost += cost_of({"in": 0, "out": 0, "cr": 0, "cw": b["cw"], "cw1h": b.get("cw1h", 0)}, b["model"], rates) or 0
     rule(rew / ADV["cache_rewrites"], "tokens", "Cache rewrites after waiting",
          "%d resumptions after more than %d minutes rewrote %s tokens of cache (about $%.0f at cache write price)." % (rew, CACHE_TTL_S // 60, fmt_tok(rewtok), rewcost),
          "A cache that expired while the session waited is paid for again in full on the next request.",
@@ -1806,7 +1859,7 @@ svg text{fill:var(--ink);font-size:11px}svg .m{fill:var(--mut)}
 .ph b{font-size:13px}.ph .k{font-size:11px;color:var(--mut);margin-top:4px}
 .stack3{display:flex;height:8px;border-radius:5px;overflow:hidden;background:var(--idle)}.stack3>i{display:block;height:100%}.stack3 .b{background:var(--ok)}.stack3 .p{background:var(--warn)}
 .ph.now{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.nowtag{font-size:11px;color:var(--accent);font-weight:600;margin-left:4px}
-.stale{color:var(--warn)}.r-partial td:last-child{color:var(--warn)}.r-built td:last-child{color:var(--ok)}
+.stale{color:var(--warn)}.r-partial td:last-child{color:var(--warn)}.r-built td:last-child{color:var(--ok)}.r-unread td:last-child{color:var(--bad)}.st-unrec{color:var(--bad);font-weight:600}
 .stack{display:flex;height:16px;border-radius:5px;overflow:hidden;background:var(--idle)}.stack>i{display:block;height:100%}
 .note{font-size:12px;color:var(--mut);margin:4px 0}
 html{scroll-behavior:smooth}[id^=stage-],[id^=agents-],[id^=phase-],#stages,#build-detail,#tips,#pages{scroll-margin-top:56px}
@@ -1821,7 +1874,7 @@ button.filebtn{font:inherit;font-size:13px;cursor:pointer;border:1px solid var(-
 .advi{border-left:4px solid var(--warn)}.advi.hi{border-left-color:var(--bad)}.advi .rk{font-size:12px;color:var(--mut)}.advi h3{margin:2px 0 6px}.advi p{margin:4px 0;font-size:13px}.advi .why{color:var(--mut);font-size:12px}
 details.ph>summary{list-style:none;cursor:pointer;color:var(--ink)}details.ph>summary::-webkit-details-marker{display:none}
 details.ph[open]{grid-column:1/-1;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--soft)}.steps td{font-size:12px;padding:3px 6px}
-.nolog{margin:10px 0;font-size:13px}.note-card{margin-top:14px;border-left:4px solid var(--warn)}.live{font-size:12px;color:var(--muted)}.live a{color:inherit}details.how{margin:10px 0;font-size:13px;color:var(--muted)}details.how summary{cursor:pointer}
+.statusrow{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:6px}.statusrow .updated{margin-top:0}.statusrow .sub,.statusrow .live{white-space:nowrap}#fresh{margin:6px 0;font-size:13px}.gloss{margin:10px 0;font-size:13px;color:var(--mut)}.gloss summary{cursor:pointer}.gloss dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:8px 0}.gloss dt{font-weight:600;color:var(--ink)}.gloss dd{margin:0}.nolog{margin:10px 0;font-size:13px}.note-card{margin-top:14px;border-left:4px solid var(--warn)}.live{font-size:12px;color:var(--muted)}.live a{color:inherit}details.how{margin:10px 0;font-size:13px;color:var(--muted)}details.how summary{cursor:pointer}
 .frag h2{font-size:16px;margin:24px 0 4px}.frag h3{margin:14px 0 2px}.frag .scroll{overflow-x:auto}
 .frag .lede{font-size:14px}.frag .empty{color:var(--mut)}.frag code{font-size:12px}
 .frag .st-built,.ph .st-built,.frag .done,.frag .CLEAN{color:var(--ok)}.frag .st-progress,.ph .st-progress,.frag .in-progress,.frag .INCOMPLETE{color:var(--warn)}
@@ -1831,7 +1884,7 @@ details.ph[open]{grid-column:1/-1;border-color:var(--accent);box-shadow:0 0 0 1p
 .pages .tree{margin-top:6px;font-size:13px}.pg{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,1fr);gap:2px 12px;padding:5px 0;border-bottom:1px solid var(--line)}.pg:last-child{border-bottom:0}
 .pg .dir{font-weight:600;overflow-wrap:anywhere}.pg ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:3px 14px}.pg li{overflow-wrap:anywhere}.pg details{margin:0}.pg details ul{margin-top:4px}
 footer{margin-top:36px;font-size:13px;color:var(--mut)}footer li{margin:3px 0}
-@media(max-width:520px){code,pre,.stage dd,.stage dt{overflow-wrap:anywhere;min-width:0}.stage dl{grid-template-columns:minmax(0,1fr)}.stage dd{text-align:left}.hd .sub{white-space:normal;flex:1 1 100%}.snav{padding:6px 12px;flex-wrap:nowrap;overflow-x:auto;max-width:100%}.snav a{flex:0 0 auto}.updated{max-width:100%;overflow-wrap:anywhere}.advl{grid-template-columns:minmax(0,1fr)}.pg{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rail{grid-template-columns:minmax(0,1fr)}main{padding:12px}h1{font-size:20px}.kpi .v{font-size:19px}}
+@media(max-width:520px){code,pre,.stage dd,.stage dt{overflow-wrap:anywhere;min-width:0}.stage dl{grid-template-columns:minmax(0,1fr)}.stage dd{text-align:left}.hd .sub{white-space:normal;flex:1 1 100%}.snav{padding:6px 12px;flex-wrap:nowrap;overflow-x:auto;max-width:100%}.snav a{flex:0 0 auto}.updated{max-width:100%;overflow-wrap:anywhere}.statusrow .sub,.statusrow .live{white-space:normal}.gloss dl{grid-template-columns:minmax(0,1fr)}.gloss dd{margin-bottom:6px}.advl{grid-template-columns:minmax(0,1fr)}.pg{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rail{grid-template-columns:minmax(0,1fr)}main{padding:12px}h1{font-size:20px}.kpi .v{font-size:19px}}
 """
 KC = {"BRIEF": "#8b5cf6", "BUILD": "#2f6fed", "PROVE": "#1f9d63", "HARNESS": "#d98a0b", "RUN": "#c93c3c"}
 
@@ -1848,7 +1901,6 @@ def skip_reason(s, info, gate):
     if s in info.get("waived_stages", ()) or gate["rows"].get(s, {}).get("status") == "WAIVED": return "waived in the decision register"
     ad = info.get("adopted_at")
     if ad and s != "P" and STAGES.index(s) < STAGES.index(ad): return "this project joined the toolkit at stage %s, so it happened before" % ad
-    if info.get("entry_mode") == "greenfield" and s in "1234": return "greenfield entry mode collapses stages 1 to 4 into the plan the user already has"
     return ""
 
 def ago(t):
@@ -1888,7 +1940,7 @@ def phase_bar(p, runs):
     """The phase card's bar and count; a phase of HARNESS rows only has no build rows to count."""
     if not p["n"] and p.get("harness"): return "<div class=sub>Sign-off phase: no build rows</div>"
     return "<div class='stack3' style='margin:6px 0'><i class=b style='width:%.0f%%'></i><i class=p style='width:%.0f%%'></i></div><div class=sub>%d of %d rows built%s%s</div>" % (
-        pct(p["built"], p["n"]), pct(p["partial"], p["n"]), p["built"], p["n"], (", %d partial" % p["partial"]) if p["partial"] else "", (" &middot; %d runs" % runs) if runs else "")
+        pct(p["built"], p["n"]), pct(p["partial"], p["n"]), p["built"], p["n"], (", %d partial" % p["partial"]) if p["partial"] else "", ((" &middot; %d unrecognised state" % p["unread"]) if p.get("unread") else "") + ((" &middot; %d runs" % runs) if runs else ""))
 
 def signoff_rollup(bp):
     """One line under the plan counts: module sign-offs and other HARNESS rows, never counted as built rows."""
@@ -1899,6 +1951,82 @@ def signoff_rollup(bp):
     txt = ("Module sign-offs: %d of %d module%s verified, each shown on its phase card." % (v, len(so), "" if len(so) == 1 else "s")) if so else ""
     if other: txt += (" " if txt else "") + "%d other HARNESS row%s listed in %s phase, not counted." % (other, "" if other == 1 else "s", "its" if other == 1 else "their")
     return "<div class=note id=signoffs>%s HARNESS rows are a module's sign-off or a harness pass, not build rows, so the counts above leave them out.</div>" % txt
+
+# ── Paths: none absolute on the page ─────────────────────────────────────────
+# The page is written to be shared and opened from disk. Gate text, session-log hints, error text and the footer carry
+# whatever path the tool that wrote them saw, so one pass over the finished page turns exactly three known prefixes
+# into short forms: this project's root (relative, or "."), the running user's own home ("~/...") and the toolkit
+# folder. A path that merely looks like a home (an app route /Users/123/orders, /home/456/reports) is content and is
+# never touched, and neither is an href or src value. Left alone on purpose: the copy-paste "File to ..." command (data-cmd and its code line): a command
+# that runs in a terminal anywhere needs the real path, and its home paths are already "~/".
+_KEEP_RE = re.compile(r"(data-cmd='[^']*'|<code class=cmd>.*?</code>|\b(?:href|src)=(?:'[^']*'|\"[^\"]*\"))", re.S)
+def _slug(p_): return re.sub(r"[^A-Za-z0-9]", "-", p_)
+def scrub_paths(text, proj, toolkit=None):
+    """Only literal, known prefixes are rewritten: this project's root, the home folder of the user running this, and
+    the toolkit's folder. An app route such as /Users/123/orders or /home/456/reports is content and stays as written."""
+    def spell(p_):
+        out = []
+        for r in ((os.path.abspath(p_), os.path.realpath(p_)) if os.path.isabs(p_) else (p_,)):
+            for v in (r, r.replace("\\", "/"), r.replace("/", "\\")):
+                if len(v) > 1 and v not in out: out.append(v)
+        return out
+    roots = spell(proj); homes = spell(os.path.expanduser("~")); tks = spell(toolkit) if toolkit else []
+    def sub_prefix(t, pre, to_dir, to_exact):
+        pat = r"(?<![\w.~/\\-])" + re.escape(pre)
+        t = re.sub(pat + r"[/\\]+", to_dir, t)
+        return re.sub(pat + r"(?![\w.\-/\\])", to_exact, t)
+    def one(t):
+        for r in sorted(roots, key=len, reverse=True): t = sub_prefix(t, r, "", ".")
+        for r in sorted(tks, key=len, reverse=True): t = sub_prefix(t, r, "<toolkit>/", "<toolkit>")
+        for h in sorted(homes, key=len, reverse=True): t = sub_prefix(t, h, "~/", "~")
+        # Claude Code names a session-log folder after the path it belongs to ("-home-user-proj"): the user name rides in it
+        for pre, to in [(_slug(r), "-project") for r in roots] + [(_slug(r), "-toolkit") for r in tks] + [(_slug(h), "-~") for h in homes]:
+            if len(pre) > 2: t = re.sub(r"(?<![A-Za-z0-9])" + re.escape(pre) + r"(?![A-Za-z0-9])", to, t)
+        return t
+    parts = _KEEP_RE.split(text)
+    return "".join(p_ if i % 2 else one(p_) for i, p_ in enumerate(parts))
+
+# ── Words the page uses, explained once ──────────────────────────────────────
+# (shown-as, regex that decides whether the page uses the word at all, plain definition, where the definition comes from)
+# A term the page never prints is not listed. Each definition is the toolkit's own text, shortened; "generator" means the
+# rule is this page's own and is stated in this file.
+GLOSSARY = [
+    ("Gate", r"\bgates?\b", "The check that closes a stage. Its decisions are confirmed and bin/gate-check.sh passes; the next stage does not start before that. (conversion-runbook.md, stages are sequential)"),
+    ("Row", r"\brows?\b", "One step in architecture/build-plan.md. Every row has a kind and a state: built, partial, not built or blocked. (brd-to-build-plan.md, row schema)"),
+    ("Kind: BRIEF, BUILD, PROVE", r"\b(?:BRIEF|BUILD|PROVE)\b", "BRIEF writes no model: it checks the module brief exists. BUILD writes the model, one use case or one shared foundation. PROVE is a headless mechanical test in the middle of a phase (mxcli test, a curl, a DESCRIBE read-back). (brd-to-build-plan.md)"),
+    ("Slice", r"\bslices?\b", "In the speed figures, one exec.sh run: one script applied to the model. A plan heading called Slice is a phase of the build plan. (generator)"),
+    ("Owed and missing", r"owed and missing", "A file this stage promised (bin/lib/artifact-manifest.tsv lists them per stage) that is not on disk yet."),
+    ("Bar capped at 95%", r"capped at 95%", "Until a stage's gate passes, its bar stops at 95% even when every promised file is present: the gate completes a stage, the file count does not. (generator)"),
+    ("Boundary not detected", r"boundary not detected", "Nothing marks when this stage started (a gate-check call, the sign-off time in PROJECT.md, a commit of the stage's files), so the page shows no time for it rather than guess. (generator)"),
+    ("Confirmed, assumed, raised", r"\b(?:confirmed|assumed|raised)\b", "Decision marks in PROJECT.md. CONFIRMED: the user agreed. ASSUMED: the agent took a position and the user consented to it. RAISED: asked in chat, still waiting for the answer. (interview-protocol.md)"),
+    ("Waived", r"\bwaived\b", "A gate verdict meaning the stage was declared out of scope in the register, with a reason, instead of passing."),
+    ("Compaction", r"\bcompactions?\b", "Claude Code replaces a long conversation with a summary to free room: the story is kept and the specifics are dropped. (close-the-loop.md)"),
+    ("Cache read", r"[Cc]ache reads?", "Input tokens served from the prompt cache instead of being read in full again; they are billed at a fraction of the normal price. (generator)"),
+    ("KB", r"\bKBs?\b", "Knowledge Base: a structured English markdown summary of one source document or domain area. (kb-generation.md)"),
+    ("BRD", r"\bBRDs?\b", "Business Requirements Document: a structured, machine-readable summary of one feature area, the handoff from analysis to building. (brd-generation.md)"),
+    ("Workflow run", r"workflow run", "Sub-agents started together as one batch, for example parallel inventory batches; shown as one group. (generator)"),
+]
+def glossary_html(page_html):
+    body = re.sub(r"(?s)<(script|style)[^>]*>.*?</\1>", " ", page_html)
+    body = html.unescape(re.sub(r"<[^>]+>", " ", body))
+    used = [(t, d) for t, rx, d in GLOSSARY if re.search(rx, body)]
+    if not used: return ""
+    return ("<details class=gloss id=gloss><summary>What do these words mean?</summary><dl>%s</dl></details>"
+            % "".join("<dt>%s</dt><dd>%s</dd>" % (esc(t), esc(d)) for t, d in used))
+
+# ── Freshness: a relative age, ticking in the browser ────────────────────────
+# data-t on the stamp is the moment this page was written, data-act the last build activity it knew of. The text the
+# server writes ("Last updated <clock>") is what shows without JavaScript; the script swaps it for "Updated 4 min ago",
+# keeps the clock in the title, and says plainly when the page has not changed for STALE_S. It states only what is
+# known: that the page is this old. It never says a step is running, because nothing here proves one is.
+AGE_JS = ("(function(){var s=document.getElementById('stamp'),f=document.getElementById('fresh'),lv=document.getElementById('livetxt');"
+  "if(!s)return;var t=+s.getAttribute('data-t'),act=+s.getAttribute('data-act')||0;if(!t)return;var clock=s.getAttribute('data-clock')||'';\n"
+  "function dur(x){if(x<60)return x+' s';var m=Math.floor(x/60);if(m<60)return m+' min';var h=Math.floor(m/60);if(h<48)return h+' h'+(h<6&&m%%60?' '+m%%60+' min':'');return Math.floor(h/24)+' days'}\n"
+  "function paint(){var n=Date.now()/1000,x=Math.max(0,Math.floor(n-t));s.textContent=x<45?'Updated just now':'Updated '+dur(x)+' ago';s.title='Page written '+clock;\n"
+  " if(f){if(x>%(stale)d){f.textContent='No update for '+dur(x)+'. The page changes only when a build step ends, so a long step or the assistant thinking looks the same as a stopped session. ';\n"
+  "  var a=document.createElement('a');a.href='#';a.textContent='Reload';a.onclick=function(e){e.preventDefault();(window.__prReload||function(){history.go(0)})()};f.appendChild(a);f.hidden=false}else{f.hidden=true}}\n"
+  " if(lv&&act&&n-act>=%(active)d+30&&lv.textContent!=='Paused')lv.textContent='Not re-checking: no build step for over %(activemin)d min'}\n"
+  "paint();setInterval(paint,10000)})();") % {"stale": STALE_S, "active": ACTIVE_S, "activemin": ACTIVE_S // 60}
 
 def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, tot, peak, args):
     L = args.has_log
@@ -1924,7 +2052,7 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     overall = sum(prog.values()) / len(STAGES)
     npass = sum(1 for s in STAGES if states[s] == "passed")
     dec = {s: collections.Counter(d[2] for d in info["decisions"] if d[0] == s) for s in STAGES}
-    cost_note = "estimate at placeholder list prices"
+    cost_note = "estimate at the rates in your rates file" if args.rates_used else "estimate at list prices as of %s" % RATES_AS_OF
     unp = any(S[s][p].get("unpriced") for s in S for p in ("main", "sub", "wf"))
     def money(c): return "n/a" if unp else "$%.0f" % c
     cost_all = sum(S[s][p]["cost"] for s in S for p in ("main", "sub", "wf"))
@@ -1940,8 +2068,9 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     w("<nav class=snav aria-label='Page sections'><a href='#stages'>Stages</a><a href='#build-detail'>Build</a><a href='#pages'>Pages</a>" + ("<a href='#tips'>Tips</a>" if L else "") + "<span class=tabbar role=tablist>" + "".join("<a href='#%s' data-tab='%s' role=tab>%s</a>" % (t_, t_, n_) for t_, n_ in TABS) + "<a href='#' id=showall title='Every tab on one page, for searching and printing'>Show all</a></span></nav><main><div class='layout solo'><div class=content>")
     last_ev = datetime.datetime.fromtimestamp(an["t1"]).strftime("%Y-%m-%d %H:%M") if L else "no session log"
     w("<header><h1>Progress report: %s</h1>" % esc(info["name"]))
-    w("<span class=updated id=stamp data-stamp>Last updated %s %s</span> <span class=sub id=lastevent data-stamp>session log last event %s</span>%s<br>" % (gen, datetime.datetime.now().astimezone().strftime("%Z"), last_ev,
-      " <span class=live>&middot; <span id=livetxt>Live &middot; refreshes every 30 s</span> &middot; <a href='#' id=livebtn>Pause</a></span>" if args.reload else ""))
+    live_ = ("<span class=live id=livewrap>&middot; <span id=livetxt>Updates after each build step</span> &middot; <a href='#' id=livebtn>Pause</a></span>" if args.reload
+             else "<span class=live id=livewrap>&middot; Updates after each build step &middot; not re-checking, reload to refresh</span>")
+    w("<div class=statusrow><span class=updated id=stamp data-stamp data-t='%d' data-act='%d' data-clock='%s %s'>Last updated %s %s</span> <span class=sub id=lastevent data-stamp>session log last event %s</span> %s</div><div class='sub stale' id=fresh hidden></div>" % (int(gen_epoch), int(args.last_act or 0), gen, datetime.datetime.now().astimezone().strftime("%Z"), gen, datetime.datetime.now().astimezone().strftime("%Z"), last_ev, live_))
     nowstage = ("<a href='#stage-%s'>Stage %s: %s</a>" % (info["current"], info["current"], esc(STAGE_NAME[info["current"]]))) if info["current"] in STAGE_NAME else "unknown"
     w("<div class=sub><span class=nowstage>Current stage: %s</span> &middot; Stage P to 6 &middot; entry mode %s &middot; <a href='%s'>PROJECT.md</a> &middot; <a href='%s'>gate-check page</a></div></header>" %
       (nowstage, esc(info["entry_mode"]), href(os.path.join(proj, "PROJECT.md")), href(os.path.join(proj, "index.html"))))
@@ -1957,14 +2086,17 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
         looked = (" Looked in this project's own log folder and %d other project folders (%d logs from the last %d days)." % (dsc.get("other_dirs", 0), dsc.get("other_files", 0), SCAN_DAYS)) if dsc.get("searched") and not args.no_log else ""
         howto = (" To use a log from another place pass it with <code>--session-log &lt;path&gt;</code> (a .jsonl file, or a folder of them, for example <code>~/.claude/projects/&lt;slug&gt;/</code>), then regenerate: <code>project-bin/build-plan-status.sh &lt;project&gt; --html --session-log &lt;path&gt;</code>.") if not args.no_log else ""
         ledgers = (" Build runs below come from the exec log (%s); tokens and cost need a session log." % ", ".join("<code>%s</code>" % esc(x) for x in args.ledgers["sources"])) if args.ledgers else ""
-        how_parts.append("<p><b>No session log.</b> %s%s%s%s</p>" % (esc(args.log_note), looked, howto, ledgers))
+        how_parts.append("<p><b>No session log.</b>%s%s%s</p>" % (looked, howto, ledgers))
     if how_parts: w("<details class=how id=how><summary>How this was measured</summary>%s</details>" % "".join(how_parts))
+    gloss_ix = len(H); w("")   # filled at the end, from the words the finished page really uses
     if not L:
-        w("<p class=nolog>%s Time, token and cost figures are not shown; everything else is (details in How this was measured).</p>" % esc(args.log_note))
+        w("<p class=nolog>%s Time, token and cost figures are not shown; everything else is (the how-to for pointing at a log is under How this was measured).</p>" % esc(args.log_note))
     PERF = []
     if not L and args.ledgers and args.ledgers["phases"]: render_ledgers(PERF.append, args.ledgers)
     w("<section class=tab id=tab-overview>")
-    w("<div class='card' style='margin-top:14px'><div class=hd><h3><a href='#stage-%s'>%s</a></h3><span class=sub>%d of 8 gates passed%s</span></div>" % (info["current"] or "P", esc(info["current_line"] or "Current stage unknown"), npass, (", %d waived" % sum(1 for s_ in STAGES if states[s_] == "waived")) if "waived" in states.values() else ""))
+    cl_ = info["current_line"] or "Current stage unknown"
+    cl_head, cl_tail = (re.split(r"\s+[-,]\s+(?=gates passed)", cl_, 1) + [""])[:2]   # the headline and the gate list read as two lines, not one bold block
+    w("<div class='card' style='margin-top:14px'><div class=hd><h3><a href='#stage-%s'>%s</a></h3><span class=sub>%d of 8 gates passed%s</span></div>%s" % (info["current"] or "P", esc(cl_head), npass, (", %d waived" % sum(1 for s_ in STAGES if states[s_] == "waived")) if "waived" in states.values() else "", ("<div class=sub>%s</div>" % esc(cl_tail[0].upper() + cl_tail[1:])) if cl_tail else ""))
     w("<div class='bar big ok' style='margin:8px 0' title='mean of the eight stage bars'><i style='width:%.0f%%'></i></div>" % overall)
     w("<div class=sub>Overall progress %.0f%%: mean of the stage bars below (passed or waived stage = 100, current stage = promised artifacts present, Stage 5 = plan rows built).</div></div>" % overall)
     if gate["mtime"] and info["has_md"]:
@@ -2014,7 +2146,7 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
         parts.append("<div class=muted>%d check(s) ran without needing action; %d more are inherent to how the toolkit and mxcli work (build time, required gates and reviews, waiting) and are never shown.</div></aside>" % (len(quiet), n_inherent))
         aside = "".join(parts)
     # stage rail
-    w("<h2 id=stages>Stage rail: Kickoff (P) to Verify and report (6)</h2><div class=sub>Each card shows gate state, artifact progress%s, decisions and links.%s</div><div class=rail>" % (", wall time, tokens, sub-agents" if L else "", " Time and token splits per stage are approximate (see footer)." if L else ""))
+    w("<h2 id=stages>Stage rail: Kickoff (P) to Verify and report (6)</h2><div class=sub>Each card shows gate state, artifact progress%s, decisions and links. A line with nothing to report (no time, no tokens, no decisions) is left out.%s</div><div class=rail>" % (", wall time, tokens, sub-agents" if L else "", " Time and token splits per stage are approximate (see footer)." if L else ""))
     wins = {s: (a, b) for s, a, b in an["wins"]}
     for s in ["pre"] + STAGES:
         sd = S[s]
@@ -2032,19 +2164,19 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
         w("<div class='card stage %s' id='stage-%s'><div class=hd><h3><a href='%s' title='%s'>%s</a></h3><span class=badge>%s</span></div>" % (st, s, "#agents-" + s if L and sd["agents"] else "#stage-" + s, "Jump to the sub-agents of this stage" if L and sd["agents"] else "This stage", esc(title), esc(badge)))
         if s != "pre":
             w("<div><div class='bar %s' title='%s'><i style='width:%.0f%%'></i></div><div class=sub>%.0f%%: %s</div></div>" % ("ok" if st == "passed" else "", esc(owed_txt[s]), prog[s], prog[s], esc((owed_txt[s] + ("; gate not yet passed, bar capped at 95%" if st == "progress" else "")) if st in ("progress", "pending") else "gate " + st)))
-        w("<dl>")
-        cl = sd["ctx"]
+        cl = sd["ctx"]; dl_ = []   # rows that carry content only: a stage with no time, tokens or decisions shows none of them
         if L:
-            w("<dt>Wall time</dt><dd>%s (%s active, %s waiting)</dd>" % (fmt_dur(mins * 60) if mins else "none", fmt_dur(act * 60), fmt_dur(tm["idle"] * 60)))
-            w("<dt>New tokens</dt><dd>%s &middot; est. %s</dd>" % (fmt_tok(head(tk)) if tk["n"] or head(tk) else "none", money(tk["cost"])))
-            w("<dt>Main context</dt><dd>%s</dd>" % ("avg %s, peak %s (%s of %s)" % (fmt_tok(sum(cl) / len(cl)), fmt_tok(max(cl)), pw(max(cl)), fmt_tok(cwin) if cwin else "unknown window") if cl else "no requests"))
-            w("<dt>Sub-agents</dt><dd>%d + %d workflow &middot; %s tokens</dd>" % (subn, wfn, fmt_tok(subh) if sd["agents"] else "0"))
-        if s == "5" and bp: w("<dt>Build progress</dt><dd><a href='#build-detail'>%d of %d rows built%s%s</a></dd>" % (bp["built"], bp["total"], (", %d partial" % bp["partial"]) if bp["partial"] else "", signoff_suffix(bp)))
+            if mins: dl_.append("<dt>Wall time</dt><dd>%s (%s active, %s waiting)</dd>" % (fmt_dur(mins * 60), fmt_dur(act * 60), fmt_dur(tm["idle"] * 60)))
+            if tk["n"] or head(tk) or tk["cost"]: dl_.append("<dt>New tokens</dt><dd>%s &middot; est. %s</dd>" % (fmt_tok(head(tk)), money(tk["cost"])))
+            if cl: dl_.append("<dt>Main context</dt><dd>avg %s, peak %s (%s of %s)</dd>" % (fmt_tok(sum(cl) / len(cl)), fmt_tok(max(cl)), pw(max(cl)), fmt_tok(cwin) if cwin else "unknown window"))
+            if sd["agents"] or subh: dl_.append("<dt>Sub-agents</dt><dd>%d + %d workflow &middot; %s tokens</dd>" % (subn, wfn, fmt_tok(subh)))
+        if s == "5" and bp: dl_.append("<dt>Build progress</dt><dd><a href='#build-detail'>%d of %d rows built%s%s</a></dd>" % (bp["built"], bp["total"], (", %d partial" % bp["partial"]) if bp["partial"] else "", signoff_suffix(bp)))
         if s != "pre":
-            c = dec[s]; w("<dt>Decisions</dt><dd class=dec><span class=c>%d confirmed</span><span class=a>%d assumed</span><span class=r>%d raised</span></dd>" % (c["CONFIRMED"], c["ASSUMED"], c["RAISED"]))
-            if s == "2" and gate["extra"].get("raised"): w("<dt>BRD questions</dt><dd>%d raised</dd>" % gate["extra"]["raised"])
-        w("</dl>")
-        if L: w("<details><summary>Token breakdown</summary><dl><dt>Input</dt><dd>%s</dd><dt>Output</dt><dd>%s</dd><dt>Cache write</dt><dd>%s</dd><dt>Cache read</dt><dd>%s</dd><dt>Main thread</dt><dd>%s</dd><dt>Sub-agents</dt><dd>%s</dd></dl></details>" %
+            c = dec[s]
+            if c["CONFIRMED"] or c["ASSUMED"] or c["RAISED"]: dl_.append("<dt>Decisions</dt><dd class=dec><span class=c>%d confirmed</span><span class=a>%d assumed</span><span class=r>%d raised</span></dd>" % (c["CONFIRMED"], c["ASSUMED"], c["RAISED"]))
+            if s == "2" and gate["extra"].get("raised"): dl_.append("<dt>BRD questions</dt><dd>%d raised</dd>" % gate["extra"]["raised"])
+        if dl_: w("<dl>%s</dl>" % "".join(dl_))
+        if L and (tk["in"] or tk["out"] or tk["cw"] or tk["cr"] or subh or head(sd["main"])): w("<details><summary>Token breakdown</summary><dl><dt>Input</dt><dd>%s</dd><dt>Output</dt><dd>%s</dd><dt>Cache write</dt><dd>%s</dd><dt>Cache read</dt><dd>%s</dd><dt>Main thread</dt><dd>%s</dd><dt>Sub-agents</dt><dd>%s</dd></dl></details>" %
           (fmt_tok(tk["in"]), fmt_tok(tk["out"]), fmt_tok(tk["cw"]), fmt_tok(tk["cr"]), fmt_tok(head(sd["main"])), fmt_tok(subh)))
         if s != "pre":
             row = gate["rows"].get(s)
@@ -2066,12 +2198,12 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
             for d_, fl in groups.items():
                 if len(fl) > 4: chips.append("<span class=chip>%s (%d html, see list)</span>" % (esc(os.path.relpath(d_, proj) + "/"), len(fl)))
                 else: chips += [chip(f) for f in fl]
-            w("<div class=chips>%s</div>" % ("".join(chips) or "<span class='chip miss'>no html artifact yet</span>"))
+            if chips or st not in ("passed", "waived"): w("<div class=chips>%s</div>" % ("".join(chips) or "<span class='chip miss'>no html artifact yet</span>"))
             miss = [o["id"] for o in arts[s]["owed"] if not o["found"] and o["absence"] != "optin"]
             more = [f for f, i in files if len(groups.get(os.path.dirname(f), [])) > 4 and link_kind(f) == "html"] + [f for f, i in rest]
             if more or miss:
-                w("<details><summary>%d more files%s</summary><div class=chips style='margin-top:6px'>%s%s</div></details>" %
-                  (len(more), (", %d owed and missing" % len(miss)) if miss else "", "".join(chip(f) for f in more),
+                w("<details><summary>%s</summary><div class=chips style='margin-top:6px'>%s%s</div></details>" %
+                  (", ".join(([("%d more files" % len(more))] if more else []) + ([("%d owed and missing" % len(miss))] if miss else [])), "".join(chip(f) for f in more),
                    "".join("<span class='chip miss'>%s</span>" % esc(m) for m in miss)))
         w("</div>")
     w("</div>")
@@ -2135,8 +2267,9 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
         if cnote: w("<div class=note>Window note: %s.</div>" % esc(cnote))
         w("</div>")
         # tokens per stage
-        w("<h2>Tokens and estimated cost per stage</h2><div class=sub>Cost is an estimate at placeholder list prices per million tokens (%s). Edit DEFAULT_RATES or pass --rates.</div><div class=card><div class=tw><table><tr><th>Stage</th><th class=n>Input</th><th class=n>Output</th><th class=n>Cache write</th><th class=n>Cache read</th><th class=n>New tokens</th><th class=n>Est. cost</th><th>Share of cost</th></tr>" %
-          esc("; ".join("%s %g in, %g write, %g read, %g out" % r for r in rates)))
+        w("<h2>Tokens and estimated cost per stage</h2><div class=sub>Cost is an estimate at %s per million tokens (%s). Edit DEFAULT_RATES or pass --rates.</div><div class=card><div class=tw><table><tr><th>Stage</th><th class=n>Input</th><th class=n>Output</th><th class=n>Cache write</th><th class=n>Cache read</th><th class=n>New tokens</th><th class=n>Est. cost</th><th>Share of cost</th></tr>" %
+          ("the rates in your rates file" if args.rates_used else "list prices as of %s" % RATES_AS_OF,
+           esc("; ".join("%s %g in, %g write (%g 1h), %g read, %g out" % (r[0], r[1], r[2], r[5] if len(r) > 5 else 2 * r[1], r[3], r[4]) for r in rates))))
         for s in ["pre"] + STAGES:
             sd = S[s]; tk = zero()
             for p in ("main", "sub", "wf"):
@@ -2173,27 +2306,29 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     # build progress (Stage 5): the plan's own phases, stacked built / partial / not built
     w("<section class=tab id=tab-build>")
     w("<h2 id=build-detail>Build progress: Stage 5 plan, scripts and proof</h2>")
+    w("<p class=sub>Screens are polished and checked at module close; mid-module pages may look rough, that's expected.</p>")  # #686
     if bp:
         kinds = bp["kinds"]; tr = ""
         runs_by = {str(k_[0]): d["runs"] for k_, d in (facts["phases"] if facts else []) if k_[0] != ""}
         cur = now_phase(bp, proj); phase_detail = args.phase_detail
         w("<div class=card><div class=hd><b>%d of %d rows built%s</b><a href='#plan-tables'>Jump to script folders and module proof</a></div><div class='stack3' style='margin:8px 0' title='built, partial, not built'><i class=b style='width:%.1f%%'></i><i class=p style='width:%.1f%%'></i></div>" %
           (bp["built"], bp["total"], (", %d partial" % bp["partial"]) if bp["partial"] else "", pct(bp["built"], bp["total"]), pct(bp["partial"], bp["total"])))
-        w("<div class=legend><span><b style='background:var(--ok)'></b>built %d</span><span><b style='background:var(--warn)'></b>partial %d</span><span><b style='background:var(--idle)'></b>not built %d</span>%s</div>" % (bp["built"], bp["partial"], bp["todo"], ("<span>not needed %d (not counted)</span>" % bp["skip"]) if bp["skip"] else ""))
+        w("<div class=legend><span><b style='background:var(--ok)'></b>built %d</span><span><b style='background:var(--warn)'></b>partial %d</span><span><b style='background:var(--idle)'></b>not built %d</span>%s%s</div>" % (bp["built"], bp["partial"], bp["todo"], ("<span><b style='background:var(--bad)'></b>unrecognised state %d (counted in the total, not as not built)</span>" % bp["unread"]) if bp.get("unread") else "", ("<span>not needed %d (not counted)</span>" % bp["skip"]) if bp["skip"] else ""))
+        if bp.get("unread_rows"): w("<div class='note stale' id=unreadstate>%s</div>" % "<br>".join("unrecognised state: <b>%s</b> (phase %s, row %s: %s). The report does not know this word and does not count the row as built, partial or not built." % (esc(u["word"]), esc(u["phase"]), esc(u["n"]), esc(u["step"])) for u in bp["unread_rows"]))
         w("<div class=stack>" + "".join("<i title='%s %d' style='width:%.1f%%;background:%s'></i>" % (k, v, pct(v, bp["total"]), KC.get(k, "#888")) for k, v in kinds.items()) + "</div>")
         w("<div class=legend>" + "".join("<span><b style='background:%s'></b>%s %d</span>" % (KC.get(k, "#888"), k, v) for k, v in kinds.items()) + "</div>")
         lb = (facts["last_run"]["t"], facts["last_run"]["script"], facts["last_run"]["result"]) if facts else None
         if lb: w("<div class=note id=lastbuild data-stamp>%s. Last build step: <code>%s</code> (%s), %s at %s.</div>" % (esc(facts_line(facts)), esc(lb[1][:90]), esc(re.sub(r"[^\w .,/()+-]", "", lb[2])[:40].strip() or "no result"), esc(ago(lb[0])), esc(datetime.datetime.fromtimestamp(lb[0]).strftime("%Y-%m-%d %H:%M"))))
         if facts and facts["score"]: w("<div class=note id=modelscore data-stamp>Latest model score %.1f (%s).</div>" % (facts["score"]["score"], esc(facts["score"]["script"][:40])))
         if bp.get("note"): w("<div class='note stale'>%s.</div>" % esc(bp["note"]))
-        w("<div class=note id=planread data-stamp>Kinds are the plan's own Kind column; row state is the plan's State column read by prefix (built or done = built, partial or in progress = partial, anything else = not built); HARNESS rows are not build rows and are not counted. A HARNESS row running verify-module.sh &lt;Module&gt; is that module's sign-off and shows on its phase card as one status, read from the module's verify summary and LOOK report: verified only when the summary is clean and newer than the scripts it depends on and the LOOK is N of N. The gate's own record of the look is the look obligation, in the obligations table of <code>gate-check.sh &lt;project&gt; 5</code> (index.html). Plan read %s from %s.</div>%s</div>" % (esc(bp.get("generated") or "unknown"), "architecture/build-plan.md" if bp.get("source") == "md" else "architecture/build-plan.json", signoff_rollup(bp)))
+        w("<div class=note id=planread data-stamp>Kinds are the plan's own Kind column; row state is the plan's State column read by prefix (built or done = built, partial or in progress = partial, a blank cell = not built; any other word is shown as an unrecognised state, never counted as not built); HARNESS rows are not build rows and are not counted. A HARNESS row running verify-module.sh &lt;Module&gt; is that module's sign-off and shows on its phase card as one status, read from the module's verify summary and LOOK report: verified only when the summary is clean and newer than the scripts it depends on and the LOOK is N of N. The gate's own record of the look is the look obligation, in the obligations table of <code>gate-check.sh &lt;project&gt; 5</code> (index.html). Plan read %s from %s.</div>%s</div>" % (esc(bp.get("generated") or "unknown"), "architecture/build-plan.md" if bp.get("source") == "md" else "architecture/build-plan.json", signoff_rollup(bp)))
         def card(p):
             now = p is cur
             w("<details class='card ph%s' id='phase-%s'%s><summary><b>Phase %s: %s</b>%s%s<div class=k>%s</div><div class=k>module files: %s</div>%s<div class=k>Click to show or hide the rows</div></summary>" %
               (" now" if now else "", esc(p["id"]), " open" if now else "", esc(p["id"]), esc(p["name"]), " <span class=nowtag>building now</span>" if now else "", phase_bar(p, runs_by.get(str(p["id"]))), esc(" ".join("%s %d" % kv for kv in p["kinds"].items())),
                esc(" ".join(("%s %s" % (n, "yes" if v else "no")) for n, v in (("definition", p["def"]), ("brief", p["brief"]), ("ledger", p["ledger"])))), signoff_html(p)))
             if str(p["id"]) in phase_detail: w(phase_detail[str(p["id"])])
-            else: w("<div class=tw><table class=steps><tr><th>#</th><th>Kind</th><th>Row</th><th>State</th></tr>" + "".join("<tr class='r-%s'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (x["cls"], esc(x["n"]), esc(x["kind"]) + (" <span class=mut>(not counted)</span>" if x["cls"] == "harness" else ""), esc(x["step"]), esc(x["state"][:90])) for x in p["steps"]) + "</table></div>" if p["steps"] else "")
+            else: w("<div class=tw><table class=steps><tr><th>#</th><th>Kind</th><th>Row</th><th>State</th></tr>" + "".join("<tr class='r-%s'><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (x["cls"], esc(x["n"]), esc(x["kind"]) + (" <span class=mut>(not counted)</span>" if x["cls"] == "harness" else ""), esc(x["step"]), esc(x["state"][:90]) + (" <span class=st-unrec>(unrecognised state: %s)</span>" % esc(state_word(x["state"])) if x["cls"] == "unread" else "")) for x in p["steps"]) + "</table></div>" if p["steps"] else "")
             w("</details>")
         # focus: the phase being built plus the three unfinished ones with the latest built date; the rest fold
         last = lambda p: max([m for x in p["steps"] for m in re.findall(r"20\d\d-\d\d-\d\d", x.get("state", ""))] or [""])
@@ -2220,7 +2355,7 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     w("</section>")
     render_changes(w, chg, bp)
     w("<section class=tab id=tab-performance>")
-    if not L: w("<h2>Performance</h2><p class=nolog>%s Time, token and cost figures need a Claude Code session log of this project (see How this was measured at the top).</p>" % esc(args.log_note))
+    if not L: w("<h2>Performance</h2><p class=nolog>Time, token and cost figures need a Claude Code session log of this project (see the note under the title).</p>")
     H.extend(PERF)
     w("</section><section class=tab id=tab-pages>")
     w(render_pages(proj, args.outdir, [SELF_OUT]))
@@ -2232,8 +2367,9 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     if L:
         sg = an["sig"]
         nd = [s for s in STAGES[1:6] if not sg.get(s) and not skip_reason(s, info, gate)]; na = [s for s in STAGES[1:6] if not sg.get(s) and skip_reason(s, info, gate)]
-        w("<li><b>Source.</b> The Claude Code session logs of this project on this machine (%d session file(s), %d sub-agent log(s)). Usage is counted once per message id, taking the maximum of each counter, because the log writes one record per streamed block (same method as the toolkit's token-burn.sh). Synthetic records are skipped. New tokens = input + output + cache write; cache reads are shown apart. Only numbers, timestamps, tool names and sub-agent short descriptions are used; no prompt or message text is copied into this page.</li>" % (args.n_sessions, len(agents)))
-        w("<li><b>Cost.</b> Estimate only: tokens times placeholder list prices (see the token table), not an invoice. Cache write and read are priced separately. Set your own rates with a rates file (same format as token-burn.sh --rates) at .claude/progress-report-rates.txt.</li>")
+        w("<li><b>Source.</b> The Claude Code session logs of this project on this machine (%d session file(s), %d sub-agent log(s)). Usage is counted once per message id across all session files, taking the maximum of each counter, because the log writes one record per streamed block (same method as the toolkit's token-burn.sh)%s. Synthetic records are skipped. New tokens = input + output + cache write; cache reads are shown apart. Only numbers, timestamps, tool names and sub-agent short descriptions are used; no prompt or message text is copied into this page.</li>" % (args.n_sessions, len(agents),
+          "; %d response(s) appeared in more than one session file (a forked or resumed session) and were counted once" % main["shared_msgs"] if main.get("shared_msgs") else ""))
+        w("<li><b>Cost.</b> Estimate only: tokens times built-in list prices as of %s, or your rates file (see the token table), not an invoice. Cache read, 5-minute cache write and 1-hour cache write are priced separately. Not priced: fast mode, US-only inference (1.1x), batch, and Haiku 5.5 prompts over 100k tokens. Set your own rates with a rates file (same format as token-burn.sh --rates) at .claude/progress-report-rates.txt; it has no 1-hour column, so 1-hour writes are priced at 2x its input price.</li>" % RATES_AS_OF)
         w("<li><b>Stage windows (approximate).</b> A stage starts at the first signal found, strongest first: a gate-check call for the previous stage in the main thread (any path, flags anywhere, parsed not pattern-matched), then the previous stage's sign-off time in PROJECT.md, then the git commit time of its artifacts (triage, BRD JSON, architecture and design files, build plan), and only then agent description words; P = toolkit-init skill; 0 = first gate-check run; 2 = the first write of the BRD contract comes first. A stage with no signal is shown as boundary not detected. 5 = the first row of the exec log (metrics ledger, else BUILD-LOG) or the timed Stage 4 sign-off, whichever is earlier; only with no exec log rows, the first exec.sh call, a build skill or an mdlsource write in the session log. Windows are made monotonic. Detected starts: %s.</li>" %
           esc(", ".join("%s %s (%s)" % (s, local_hm(sg[s]), BSRC.get(s, "session log")) for s in STAGES if sg.get(s)) or "none") + (" Boundary not detected: %s." % esc(", ".join(nd)) if nd else "") + (" Not applicable here: %s." % esc(", ".join(na)) if na else ""))
         w("<li><b>Attribution.</b> Main-thread requests go to the window they start in. Sub-agents go by description first (Stage N, inventory, extractor, BRD) and by start time otherwise, so a Stage 3 agent started during Stage 4 counts to Stage 3, while work done by the main thread in that window counts to Stage 4. Session time before the project existed is shown as Before Stage P.</li>")
@@ -2244,17 +2380,19 @@ def render(proj, info, gate, manifest, arts, main, agents, rates, bp, an, adv, t
     shown = [esc(x) for x in args.sessions[:6]]
     logs_txt = ("<code>" + "</code>, <code>".join(shown) + "</code>" + (" and %d more" % (len(args.sessions) - 6) if len(args.sessions) > 6 else "")) if args.sessions else ("none found under <code>%s</code>" % esc(args.logs_base) if args.logs_base else "not read")
     how = "chosen with --session-log" if args.session_log else "found by discovery" + (", %d of them from other folders by tool calls on the project" % len(DISCOVERY["mention"]) if DISCOVERY.get("mention") else "")
-    rates_txt = ("<code>%s</code>" % esc(args.rates_used)) if args.rates_used else "built-in placeholder rates (a file at <code>%s</code> or --rates would override them)" % esc(args.rates_default)
+    rates_txt = ("<code>%s</code>" % esc(args.rates_used)) if args.rates_used else ("built-in list prices as of %s" % RATES_AS_OF) + " (a file at <code>%s</code> or --rates would override them)" % esc(args.rates_default)
     regen = "project-bin/build-plan-status.sh &lt;project&gt; --html" + "".join(" --session-log &lt;path&gt;" for _ in args.session_log[:1])
     direct = "progress-report.py &lt;project&gt; " + (" ".join("--session-log <code>%s</code>" % esc(x) for x in args.session_log) if args.session_log else "--logs-dir &lt;dir&gt;")
-    w("<li><b>Inputs.</b> Project folder: <code>%s</code>. Session log(s) (%s): %s. Rates file: %s. To regenerate with the same inputs: <code>%s</code>, or <code>%s</code>.</li>" % (esc(proj), how, logs_txt, rates_txt, regen, direct))
+    w("<li><b>Inputs.</b> Project folder: <code>%s</code> (the project root). Session log(s) (%s): %s. Rates file: %s. To regenerate with the same inputs: <code>%s</code>, or <code>%s</code>.</li>" % (esc(proj), how, logs_txt, rates_txt, regen, direct))
     w("</ul>")
     w("<div class=note id=rebuildnote data-stamp>Rebuild: project-bin/build-plan-status.sh --html. Setting in PROJECT.md: Progress report: off, ask or auto (now %s). Generated %s.</div></details></footer></section></div></div></main>" % (esc(info["setting"]), gen))
     w(JS)
+    w("<script id=agelabel>%s</script>" % AGE_JS)
     if args.reload:
-        w("<script id=autoreload>%s</script>" % ("(function(){\nvar VK='pr-view:'+location.pathname,PK='pr-paused',IDLE=20000,EVERY=30000,last=%d,active=%d,lastInput=0,de=document.documentElement;\nfunction get(k){try{return sessionStorage.getItem(k)}catch(e){return null}}\nfunction put(k,v){try{if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){}}\ntry{history.scrollRestoration='manual'}catch(e){}\nfunction restore(){try{var st=JSON.parse(get(VK)||'null');if(!st)return;\n var d=st.d||{};for(var id in d){var e=document.getElementById(id);if(e&&e.tagName==='DETAILS')e.open=!!d[id]}\n var sb=de.style.scrollBehavior;de.style.scrollBehavior='auto';window.scrollTo(0,st.y||0);de.style.scrollBehavior=sb;\n }catch(e){}}\nrestore();window.addEventListener('load',function(){restore();put(VK,null)});\nfunction save(){var d={};var all=document.querySelectorAll('details[id]');for(var i=0;i<all.length;i++)d[all[i].id]=all[i].open;put(VK,JSON.stringify({y:window.pageYOffset||de.scrollTop||0,d:d}))}\nfunction reloadNow(){save();location.reload()}\nwindow.__prReload=reloadNow;\n['scroll','click','keydown','wheel','touchstart','mouseup'].forEach(function(n){window.addEventListener(n,function(){lastInput=Date.now()},{passive:true})});\ndocument.addEventListener('selectionchange',function(){lastInput=Date.now()});\nvar live=document.getElementById('live'),btn=document.getElementById('livebtn'),txt=document.getElementById('livetxt');\nfunction paint(){var p=get(PK)==='1';if(txt)txt.textContent=p?'Paused':'Live · refreshes every 30 s';if(btn)btn.textContent=p?'Resume':'Pause'}\nif(btn)btn.addEventListener('click',function(ev){ev.preventDefault();put(PK,get(PK)==='1'?null:'1');paint()});\npaint();\nfunction tick(){if(get(PK)==='1'||Date.now()-lastInput<IDLE){setTimeout(tick,EVERY);return}reloadNow()}\nif(Date.now()/1000-last<active)setTimeout(tick,EVERY);\n})();" % (int(args.last_act), ACTIVE_S)))
+        w("<script id=autoreload>%s</script>" % ("(function(){\nvar VK='pr-view:'+location.pathname,PK='pr-paused',IDLE=20000,EVERY=30000,last=%d,active=%d,lastInput=0,de=document.documentElement;\nfunction get(k){try{return sessionStorage.getItem(k)}catch(e){return null}}\nfunction put(k,v){try{if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){}}\ntry{history.scrollRestoration='manual'}catch(e){}\nfunction restore(){try{var st=JSON.parse(get(VK)||'null');if(!st)return;\n var d=st.d||{};for(var id in d){var e=document.getElementById(id);if(e&&e.tagName==='DETAILS')e.open=!!d[id]}\n var sb=de.style.scrollBehavior;de.style.scrollBehavior='auto';window.scrollTo(0,st.y||0);de.style.scrollBehavior=sb;\n }catch(e){}}\nrestore();window.addEventListener('load',function(){restore();put(VK,null)});\nfunction save(){var d={};var all=document.querySelectorAll('details[id]');for(var i=0;i<all.length;i++)d[all[i].id]=all[i].open;put(VK,JSON.stringify({y:window.pageYOffset||de.scrollTop||0,d:d}))}\nfunction reloadNow(){save();location.reload()}\nwindow.__prReload=reloadNow;\n['scroll','click','keydown','wheel','touchstart','mouseup'].forEach(function(n){window.addEventListener(n,function(){lastInput=Date.now()},{passive:true})});\ndocument.addEventListener('selectionchange',function(){lastInput=Date.now()});\nvar live=document.getElementById('live'),btn=document.getElementById('livebtn'),txt=document.getElementById('livetxt');\nfunction paint(){var p=get(PK)==='1';if(txt)txt.textContent=p?'Paused':'Updates after each build step · re-checks every 30 s';if(btn)btn.textContent=p?'Resume':'Pause'}\nif(btn)btn.addEventListener('click',function(ev){ev.preventDefault();put(PK,get(PK)==='1'?null:'1');paint()});\npaint();\nfunction tick(){if(get(PK)==='1'||Date.now()-lastInput<IDLE){setTimeout(tick,EVERY);return}reloadNow()}\nif(Date.now()/1000-last<active)setTimeout(tick,EVERY);\n})();" % (int(args.last_act), ACTIVE_S)))
     w("</body></html>")
-    out = "\n".join(H)
+    H[gloss_ix] = glossary_html("\n".join(H))
+    out = scrub_paths("\n".join(H), proj, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     return out.replace("\u2014", " - ").replace("\u2013", " - ")
 
 def main_():
@@ -2268,13 +2406,13 @@ def main_():
                    next to each log (<session>/subagents/) are read too. Needed when the session was started outside the project
                    folder and discovery cannot find it. Discovery stays the default.
   rates file       prices per million tokens: --rates FILE, else <project>/.claude/progress-report-rates.txt when present, else
-                   the placeholder rates in the script. One line per model: glob input cache-write cache-read output.
+                   the built-in list prices in the script (dated RATES_AS_OF). One line per model: glob input cache-write cache-read output.
   context window   200k unless the log records 1M (a [1m] model id or a context-1m beta/flag). Above 200k with no marker the
                    window is capped at the auto-compaction point and labelled "inferred". Percentages never exceed 100.
   page name        REPORT_FILE in the script (--print-name prints it).""")
     ap.add_argument("project")
     ap.add_argument("--out"); ap.add_argument("--toolkit")
-    ap.add_argument("--rates", help="rates file (glob input cache-write cache-read output per line); default <project>/.claude/progress-report-rates.txt if present, else placeholder rates")
+    ap.add_argument("--rates", help="rates file (glob input cache-write cache-read output per line); default <project>/.claude/progress-report-rates.txt if present, else built-in list prices")
     ap.add_argument("--fragment", help="HTML file with the plan tables and views A and B, embedded as the build detail")
     ap.add_argument("--phase-detail", help="HTML file of <!--phase:ID-->...<!--/phase--> blocks (rows with Produces, Depends on, Scripts, and Claims), spliced into each phase card")
     ap.add_argument("--plan-json", help="parsed build plan (build-plan-status.sh --json shape)")

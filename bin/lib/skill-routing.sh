@@ -208,6 +208,8 @@ _ROUTING_READ_SCRIPTS="bin/runbook-slice.sh"
 #   they depend on the task (`bin/mdl-rules.sh --check` and the PR body give the per-kind totals).
 #   Like the slice, it counts 0 when skills/learned-mdl-preflight.md is itself in the pack (a role
 #   that preloads the file whole, or the no-role pack): it prints a subset of files counted already.
+#   Since 2026-11-23 the core is skills/mdl-deltas-card.md (its `any` rows), so the card in the pack
+#   zeroes it the same way.
 _ROUTING_RULES_SCRIPT="bin/mdl-rules.sh"
 _routing_slice_words() { # _routing_slice_words <root> <stage> <full>
   if [ "$3" -eq 1 ]; then
@@ -243,6 +245,7 @@ routing_baseline_pack() {
     else
       [ "$path" = "skills/conversion-runbook.md" ] && rb_counted=1
       [ "$path" = "skills/learned-mdl-preflight.md" ] && pf_counted=1
+      [ "$path" = "skills/mdl-deltas-card.md" ] && pf_counted=1   # the card IS the core output
       wc_out="$(LC_ALL=C wc -w < "$p" 2>/dev/null | tr -d '[:space:]')"   # LC_ALL=C: see BASELINE_BUDGET in render-routing.sh
     fi
     [ -n "$wc_out" ] || wc_out=0
@@ -316,7 +319,10 @@ routing_render() {
       # full text: README and the runbook are read on purpose, not loaded every turn.
       echo "Triggers, not a reading list: open a row's file only when its trigger happens now, at *every stage* or the stage PROJECT.md records. Main session = **lead**; a role stub reads only its own rows and *every role*; a role named *on demand* opens that row only when its trigger fires."
       echo ""
-      echo "Full trigger text and the why behind each row: \`${prefix%/}/ROUTING.md\`."
+      # Worded as an instruction, not a reference (2026-11-20 routing experiment): with only this
+      # block in context, 0 of 96 runs named ROUTING.md under the old "Full trigger text …: ROUTING.md"
+      # line and off-baseline situations hit 44% top-2; the full table inlined hit 98%.
+      echo "No row matches what just happened? Grep \`${prefix%/}/ROUTING.md\` for the symptom word before acting — it routes every on-demand skill, with full triggers."
       echo ""
       echo "| Trigger | Reference this (under \`${prefix%/}/\`) | Stage(s) | Role(s) |"
       echo "|---|---|---|---|"

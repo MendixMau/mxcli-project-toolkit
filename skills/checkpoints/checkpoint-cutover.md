@@ -5,7 +5,7 @@
 **Template:** See `checkpoint-template.md` for format rules.
 **Hard gate:** Stage 7 is a `✋` gate — every answer here must land in `PROJECT.md` as `CONFIRMED`. No `ASSUMED` defaults past this checkpoint; if the user can't answer yet, the pipeline waits.
 
-Migration-mode only. Greenfield and requirements-driven builds with no legacy data skip Stage 7 entirely — record that skip in `PROJECT.md` as a one-line decision ("no legacy system, no cutover"), don't leave it implicit.
+Migration-mode only. Requirements-driven builds (from documents or a conversation) and POC builds with no legacy data skip Stage 7 entirely — record that skip in `PROJECT.md` as a one-line decision ("no legacy system, no cutover"), don't leave it implicit.
 
 ---
 
@@ -80,6 +80,8 @@ locally patched toolkit scripts. Review the drafts for client data, then commit 
 somewhere the script does not look — write an inbox entry by hand. Record the outcome in
 `PROJECT.md` → `## Decisions` → `Cutover — learnings harvested:` (the PR link, or "nothing to
 harvest" with a sentence on why).
+
+If a full `bin/gate-check.sh` run or `--closeout` prints "N toolkit/mxcli bug(s) logged but not filed", run `bin/file-bugs.sh --auto` (or `--links`): `--auto` only posts when `PROJECT.md` has `Bug filing: auto`, otherwise it shows what it would file. `--file` is human-only.
 
 ## Skip Rule
 

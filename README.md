@@ -26,6 +26,8 @@ project points at it.
 |:---:|:---:|:---:|
 | drafts that refused a planted bad binding, with vs without the toolkit | fewer tool calls with a context pack | journey files a typical change re-runs |
 
+Since then: [Toolkit 2](docs/releases/2026-11-11-toolkit-2.md) adds pipeline modes, a faster build loop and bug filing.
+
 ## How it works
 
 ```mermaid
@@ -94,7 +96,7 @@ commands that run at every step: `docs/pipeline-walks.html`.
 | **Process map + BRD report** (`bin/brd-report.sh`) | Stages 2 and 3 | Swimlanes per process, questions pinned to each step |
 | **Progress report** (`architecture/progress-report.html`) | Stage 5 onward | Stages P to 6, phases built and proven, time and cost |
 | **Project dashboard** (`index.html`) | Every gate run | Gate status per stage and module |
-| **Bug log** (`docs/bugs.jsonl`, `bin/file-bugs.sh`) | Any time | Bugs, redacted before filing |
+| **Bug log** (`docs/bugs.jsonl`, `bin/file-bugs.sh`) | Any time | Bugs, redacted before filing: by gh, a link, or a file to mail; `Bug filing: auto` in `PROJECT.md` files them for you (CONTRIBUTING.md → "Reporting a toolkit bug") |
 
 ## Ways to use it
 
@@ -102,7 +104,7 @@ commands that run at every step: `docs/pipeline-walks.html`.
 |---|---|---|
 | **Migration** | Legacy source code exists | P, 0 to 7 |
 | **Requirements-driven** | Specs, BRDs or wireframes, no code | P, 0 to 6 |
-| **Greenfield** | Just an idea or a plan | P (light), 0, 5, 6 |
+| **Requirements-driven, from a conversation** | Just an idea for a real app (a demo: `Build type: poc`) | P, 0 to 6 |
 | **Change an existing app** | A live `.mpr` you add to or alter | P, 0 to 6 per change |
 | **À la carte assurance** | Audit or a test net only | none |
 | **Upgrade the Mendix version** | An app must move to a newer Mendix version (9, 10, 11) | separate toolkit, see [docs/upgrade-toolkit.md](docs/upgrade-toolkit.md) |
@@ -129,7 +131,7 @@ Then open your agent in the project folder and say where you start:
    must add `--yes`, or nothing is downloaded). Windows and Linux: read
    [Platform support](#platform-support) first.
 2. **`init-project.sh`** scaffolds the project folder: `intake.md`, `PROJECT.md`,
-   `CLAUDE.local.md` (the wiring every session reads), the six agent stubs, `bin/` instruments
+   `CLAUDE.local.md` (the wiring every session reads), the seven agent stubs, `bin/` instruments
    and the `index.html` dashboard. It is idempotent and never overwrites. Optional on Claude
    Code: copy `commands/toolkit-init.md` to `~/.claude/commands/` and type `/toolkit-init` in any
    project instead.
@@ -144,8 +146,8 @@ Then open your agent in the project folder and say where you start:
    project agents (`bin/status.sh` prints a `CWD` warning when this happens).
 5. **Upgrade** with `git -C ~/Mendix/mxcli-project-toolkit pull`, then
    `bin/sync-project.sh <project-root>` for each project. Skills update with the pull; sync
-   refreshes what was copied into the project and prints the `Toolkit release:` you are on once
-   release tags are published (from 1.0 on), or `none tagged yet` before that.
+   refreshes what was copied into the project and prints the `Toolkit release:` you are on, for
+   example `v2026.11.11`.
 
 Everything a project produces lives inside its own folder; this clone stays clean
 ([Consuming this toolkit](#consuming-this-toolkit)).
@@ -155,7 +157,8 @@ Everything a project produces lives inside its own folder; this clone stays clea
 ## Make it yours
 
 Every opinion has a switch that survives `git pull` and sync. All project settings in one table:
-[1.0 notes, section 2](docs/releases/v1.0.md#2-settings-you-control).
+[1.0 notes, section 2](docs/releases/v1.0.md#2-settings-you-control); the settings added since are in the
+[Toolkit 2 notes](docs/releases/2026-11-11-toolkit-2.md#settings-you-can-change).
 
 <details>
 <summary>How to adjust each opinion</summary>
@@ -225,17 +228,18 @@ foundation for every team.
 |---|---|
 | ⚪ Lowest | Drop a file in `contrib/inbox/` (copy `TEMPLATE.md`) and open a PR. No quality bar |
 | 🟢 One command | `bin/harvest-learnings.sh <project-root>` at wrap-up drafts inbox files for you |
+| 🟢 Free | `bin/file-bugs.sh --auto`, `--links` or `--bundle` files a toolkit bug, redacted before it leaves your machine |
 | 🟡 Issue | The exact command, its output, and the `Toolkit release:` line sync prints |
 | 🔵 Direct PR | Into `skills/`, `bin/` or `bug-logs/`, held to the field-proof bar |
 
 **No client data**, anywhere: no client, partner or person names, codenames, internal hosts or
-real paths. Contributors are credited by name in `CHANGELOG.md` and the release notes.
+real paths. Contributions are credited by project in `CHANGELOG.md` and the release notes.
 Detail: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Releases
 
 **Bundled releases** from 1.0 on: master stays stable, then one tagged release (`vYYYY.MM.DD`)
-with notes. Latest: [**1.0**](docs/releases/v1.0.md).
+with notes. Latest: [**Toolkit 2**](docs/releases/2026-11-11-toolkit-2.md) (`v2026.11.10` and `v2026.11.11`); milestone: [1.0](docs/releases/v1.0.md).
 
 ```bash
 git -C ~/Mendix/mxcli-project-toolkit pull && ~/Mendix/mxcli-project-toolkit/bin/sync-project.sh <project-root>
@@ -265,6 +269,9 @@ here rather than discovered halfway through a stage.
 | Context-cost hooks | yes | yes | yes |
 | **Studio Pro automation** — `save-sp.sh`, `restart-sp.sh`, the SP handling in `exec.sh` | yes | no | **no** |
 
+Toolkit 2's speed measurements are from Linux; its pipeline modes, journey timeout, bug filing and
+new test helpers have not yet been run on Windows (Git Bash).
+
 **Windows: use Git Bash, not WSL.** WSL is a separate Linux machine — it cannot see Studio Pro,
 cannot find the process holding your `.mpr`, and reaches a locally running app only over a host
 network hop with path translation on every file argument. The toolkit does none of that plumbing.
@@ -284,6 +291,34 @@ supported for those who want it (`MXTK_KEEP_DEVCONTAINER=1`), it is just not the
 the same `.mpr` in Studio Pro from Git Bash for the steps MDL cannot express and UI polish, and go back.
 The only rule is one writer at a time: do not have the container building or writing the `.mpr`
 while Studio Pro holds it open (`skills/handoff-to-studio-pro.md`).
+
+#### What runs where: the local lane
+
+On the `local` lane every part runs as a process on your own machine. **No Docker or Podman is
+needed**, and a running Docker Desktop is simply not used. Studio Pro does not have to be open.
+
+| Part | Where it runs | How the toolkit finds it |
+|---|---|---|
+| Model check (MxBuild) in `exec.sh` and the gates | Studio Pro's own `mxbuild`, inside the install of the model's Mendix version (macOS `….app/Contents/modeler/mxbuild`, Mendix 11 or later only; Windows `modeler\mxbuild.exe`). Studio Pro itself never starts. | `find_mxbuild` → `mxtk_mxbuild_for_version` (`project-bin/_common.sh`): a Studio Pro install of that version first, then `~/.mxcli/mxbuild/<version>/` |
+| The `~/.mxcli/mxbuild/` cache | **Linux (WSL included) only.** The Mendix CDN publishes Linux mxbuild only, so on macOS and Windows `mxcli setup mxbuild` refuses, and `doctor.sh` sends you to Studio Pro of the model's version or to the Dev Container. On a Mac, run `file ~/.mxcli/mxbuild/<ver>/modeler/mx` before trusting an entry. An ELF build cannot run there: `mxcli new` can leave one (mxcli#1605). A Mach-O build did not come from the CDN, so treat it as the Studio Pro lane (`skills/doctor-triage.md` Step 4). | as above, only after the Studio Pro lookup |
+| The app | `mxcli run --local`: the Mendix runtime as a normal host (Java) process | `./mxcli run status`; the record `.mxcli/run-local.json` (what `bin/app-restart.sh` reads) |
+| Database | whatever `run --local` is pointed at: PostgreSQL on the host (`--ensure-db`), or HSQLDB inside the runtime (`--db-type hsqldb`) | the `run --local` flags |
+| E2E / journeys | Playwright (Node) drives its own Chromium against `http://127.0.0.1:<port>`. It does not care how the app is hosted. | `tests/e2e/` |
+| Unit tests | `mxcli test --local` and `bin/test-scratch.sh` start a temporary second runtime on other ports, locally | — |
+
+Local versus container (Docker or Podman), for choosing a lane:
+
+| | Local (host processes) | Container (Dev Container, `bin/test-stack-up.sh`) |
+|---|---|---|
+| Speed | fastest; a restart takes seconds | slower on macOS and Windows (a Linux VM sits in between) |
+| Setup | Java, PostgreSQL or HSQLDB, mxcli, Studio Pro of the model's version on the host | one definition, identical on a colleague's machine or in CI |
+| Matches Mendix Cloud | not exactly (host OS) | closer (Linux) |
+| Isolation | shared host state: ports, the database server, `.mxcli/` files | fresh and separate per copy |
+| Cost | none | **Docker Desktop may need a paid subscription in larger organisations**: check Docker's current terms. Podman, Rancher Desktop and colima are free and serve the same lane (`skills/doctor-triage.md` Step 4) |
+| Resources | low | the VM reserves memory and CPU |
+
+A local run cannot prove offline-PWA behaviour, whichever way the app is hosted: the service-worker
+cache starts empty (mendixlabs/mxcli#1613, as reported in #525).
 
 ![Where you run this: cloud, Dev Container and local + Studio Pro all work on one project folder, one git repo, one .mpr; Windows: Docker Desktop's WSL2 backend is fine, a WSL prompt as your shell next to Studio Pro is not; build headless, polish in Studio Pro, one writer at a time](docs/where-you-run-this.svg)
 
@@ -317,9 +352,18 @@ they would have saved, restarted or reopened it. Everything either side of that 
 > export MXBUILD_PATH="/c/Program Files/Mendix/<version>/modeler/mxbuild.exe"
 > ```
 >
-> `bin/doctor.sh --install <project>` closes the gap without Studio Pro: it fetches a
-> version-matched mxbuild that `exec.sh` then finds on its own. With no terminal to answer the
-> prompt (an agent, CI), add `--yes`: `bin/doctor.sh --install --yes <project>`.
+> On **Linux** (Dev Container, cloud) `bin/doctor.sh --install <project>` closes the gap without
+> Studio Pro: it fetches a version-matched mxbuild that `exec.sh` then finds on its own. On
+> **Windows and macOS** it cannot: the Mendix CDN publishes Linux mxbuild only, so the gate there
+> needs Studio Pro's own mxbuild (install Studio Pro in the app's version) or the Dev Container.
+> With no terminal to answer the prompt (an agent, CI), add `--yes`:
+> `bin/doctor.sh --install --yes <project>`.
+>
+> **Starting from an empty folder?** There is no app until something creates the `.mpr`:
+> Studio Pro (New app → Blank, saved in that folder, outside OneDrive, short path), or
+> `./mxcli new <Name> --version X.Y.Z --output-dir <empty folder>` — which also needs Studio Pro on
+> Windows/macOS for the same reason. Run `mxcli new` *before* `mxcli init`, never after: `new`
+> refuses a folder that is not empty, and runs `init` itself.
 
 **Existing clone from before 2026-08-18?** You predate `.gitattributes`, so if git checked the
 scripts out with CRLF they will not run. Fix once:
@@ -550,7 +594,7 @@ mxcli-project-toolkit/
     lib/                  ← manifests: skill-routing.tsv, obligations.tsv, artifact-manifest.tsv, install manifest
   project-bin/            ← instruments copied into each project as bin/ (exec.sh, verify-module.sh, lint-gate.sh, …)
   project-tests/e2e/      ← journey runner and Playwright/OQL harness copied into each project
-  agents/                 ← the six agent stub templates (ba/architect/mdl/gate/test/review)
+  agents/                 ← the seven agent stub templates (ba/architect/mdl/gate/test/review/check)
   lint-rules/             ← toolkit Starlark lint rules + README (options, how to turn one off)
   pipelines/              ← source-specific extractors (OutSystems, Java/Angular, Node/React)
   templates/              ← templates/company-brain/ (private-tier template), manual-steps.md
@@ -601,11 +645,13 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | CAC-5, after design sign-off and before the build plan — build order and slice boundaries. Opens with a brainstorm | `skills/checkpoints/checkpoint-build.md` |
 | Going live / cutover: CAC-6, after Stage 6 passes and before any cutover or old-data migration step — migration mode only, and a hard gate: every answer lands CONFIRMED, no ASSUMED defaults | `skills/checkpoints/checkpoint-cutover.md` |
 | Stage 0 sign-off when the inventory is at or under 1 module / 8 screens / 25 use cases, or the user says the app is small — declare the tier, then apply its per-stage caps and the three artifact waivers | `skills/small-project-tier.md` |
+| Reviewing an M/L change (CR, round, worktree, MR) on an app with a baseline: a read-only agent review of the MDL diff in the background (bin/review-branch.sh --run, verdict in REVIEW.md), no new test runs, only blockers pull work back; optional human pass per push to test/UAT; not for the greenfield build, module-review is the pass there | `skills/change-review.md` |
 | Generating a new project's CLAUDE.md — baseline routing plus project-specific facts | `skills/bootstrap-project.md` |
 | Setting up or resuming an mxcli project in a cloud/ephemeral container — the one-time setup order (mxcli download → mxcli init → init-project.sh → sources decision → push) and the commit-and-push loop that survives container reclaim | `skills/cloud-dev-environment.md` |
 | Changing an EXISTING Mendix app — adding a feature, altering a flow, restructuring a module — when it has no BRDs, no architecture doc and no wireframes: the knowledge base comes from the live model (Path D), stages 2–4 run over what changes plus what it touches, nothing more, and the Track B regression baseline is the precondition; audit-only stays in existing-app-assurance | `skills/existing-app-change.md` |
 | Splitting an existing Mendix monolith into several apps — strangler, "move module X into its own app", carving out a slice, microservices from one .mpr; choosing the cut, moving a slice by MPK, accounting for every crossing edge, or reporting the level a slice reached | `skills/decompose-app.md` |
 | Setting up or wiring a COMPANY BRAIN — the private tier between the toolkit and a project for own skills, conventions, lint rules, MDL snippets and approved MPKs; and deciding whether something goes to the toolkit, the company brain or docs/brain/ | `skills/company-brain.md` |
+| Building, testing or improving a company KNOWLEDGE brain — lessons learned with sources, harvested from a wiki or chat, gated for faithfulness and findability (brain-kit/) | `skills/build-company-brain.md` |
 | Cutover and retrospective — promoting proven patterns back into the toolkit | `skills/close-the-loop.md` |
 | Before citing ANY behavioural claim about the harness, the Mendix runtime or a test tool as evidence, or counting tokens from transcripts — a claim not in the register may not be cited | `skills/measured-claims.md` |
 | Any review pass that runs more than once — module-review, coherence, monkey, wiring-sweep: findings accumulate across runs, a per-run report cannot show a trend | `skills/improvement-register.md` |
@@ -640,7 +686,7 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | Turning BRDs plus architecture into a numbered, dependency-ordered build plan | `skills/brd-to-build-plan.md` |
 | Building the Stage 4 coverage ledger — every requirement either claimed by a build-plan row or catalogued with a reason, never invisible | `skills/coverage-ledger.md` |
 | Checking a coverage ledger against its BRD — every scalar leaf CLAIMED, LEDGERED, UNCLAIMED, PHANTOM or DOUBLE-CLAIMED, so coverage is measured rather than remembered | `bin/coverage-check.sh` |
-| Writing an actual .journey.json — the worked field-by-field reference for the contract journey-proof.md argues for | `skills/journey-examples.md` |
+| Writing or fixing a .journey.json step or a row/fill selector that matches nothing in a list view or grid row — a seed value, a span claim — the worked field-by-field reference for the contract journey-proof.md argues for | `skills/journey-examples.md` |
 | Extracting structured requirements from a large delivered document corpus into per-scope knowledge-base files | `skills/corpus-extraction-integrity.md` |
 
 **Architecture — how it is shaped**
@@ -652,6 +698,7 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | Checking whether an EXISTING app's module boundaries still hold: the layer map (bin/app-layer-map.sh) computes the order the modules would stack in and draws only the edges that point back up, so one tangle of N mutually reachable modules becomes a named list of edges with a weight and a ref kind; Stage 3 in existing-app-change mode, and the honest blast radius for a slice | `skills/layering-review.md` |
 | Judging module tangles, bidirectional pairs, cohesion and hubs from analysis/app-facts/dependencies.json; stock graph_module_* views split names on the first dot and are not trusted | `skills/module-dependency-review.md` |
 | Diagramming target architecture — module defs, wiring, fit-gap, marketplace, security, NFRs, integrations | `skills/architecture-blueprint.md` |
+| Writing a fit-gap row, or about to hand-build an LLM call, AI agent, embeddings, SSO, Kafka/events, PDF, Excel import/export, encryption, chart or e-mail capability: which Marketplace component covers it and when Build is acceptable | `skills/marketplace-catalogue.md` |
 | Deciding module boundaries before "create module" | `skills/modularize-domain.md` |
 | A SYSTEM of two or more Mendix apps — a second app joins, a decision (IdP, SSO, contract, shared module, persona list) binds more than one app, or several agent sessions build apps of one system: the system register (apps + owners, contracts + status, shared assets, mirrored cross-app decisions), one writer per .mpr, handoffs, SSO and service accounts across apps | `skills/multi-app-system.md` |
 
@@ -662,7 +709,7 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | Building any page or snippet — before the first widget. Wireframe, tokens, gallery reuse, cross-check; no wireframe means STOP | `skills/ui-preflight-pages.md` |
 | Building or using the in-app design gallery | `skills/learned-stylegallery.md` |
 | Before porting ds.css into SCSS, and at the Stage-3 gate — greps the stylesheet for rules that cannot match the HTML Mendix emits (rem against the real root, table/th/td selectors, positional row selectors). mx check, mxcli check and mxcli lint are all blind to CSS | `project-bin/check-design-portability.sh` |
-| After every wireframe edit: assembles design/wireframes/*.html into design/prototype.html, one hash-routed page a stakeholder can click through instead of twenty separate files. Generated, never edited (design-artifacts.md Step 3) | `project-bin/assemble-prototype.js` |
+| After every wireframe edit: assembles design/wireframes/*.html into design/prototype.html, one hash-routed page a stakeholder can click through instead of twenty separate files. Generated, never edited (design-artifacts.md Step 3). Before the Stage 3 sign-off question, review-agent LOOKs at its output at 390/360/320/1280 px (design-artifacts.md Step 3d, obligation prototype-look) | `project-bin/assemble-prototype.js` |
 | Before wireframes pass to the build loop, and with --brd before a BRD is signed off: dead #/route links, orphan screens, controls with no data-bind and no data-cut, BRD routes no screen has, screens no use case walks (design-artifacts.md Step 3c, brd-validation.md check 8) | `project-bin/check-prototype-links.js` |
 | Designing the brand and ONE ANNOTATED WIREFRAME PER SCREEN before building pages — the design system alone is half the deliverable | `skills/design-artifacts.md` |
 | At Stage 2 close (draft, before the questions are raised) and again after the wireframes (Stage 3 re-render), when a reviewer cannot tell where the open questions and ASSUMED decisions fit: one swimlane map per process, each step on its wireframe, every question pinned to a step (project-bin/process-map.js validate, anchor, build) | `skills/process-map.md` |
@@ -673,8 +720,9 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 
 | Task | Skill to load |
 |---|---|
+| The review standard for any Mendix change: correctness, security (IDOR, over-permissive access), quality, UI, performance, docs and tests, config and logging, merge hygiene, ranked by ~8,500 real peer-review remarks; cite the section (C1, S1...) on every finding | `skills/review-checklists.md` |
 | Dispatching a build step to a helper — generate its one-file pack (the brief's Build steps row, mxcli brain brief, live DESCRIBEs, example, folder) and hand over the path instead of a reading list. Measured: 25-38% fewer tool calls and 30-41% less time, same quality; the token saving is not proven | `project-bin/context-pack.sh` |
-| An exec.sh guard refused a write (not a permission prompt), or building a module with mxcli — verified, iterative, coverage-checklist gated; on a refusal: commit, wait or stop, never FORCE_EXEC | `skills/iterative-build-loop.md` |
+| An exec.sh guard (exec lock, uncommitted model, Studio Pro open, mxbuild gate) refused a write (not a permission prompt), or building a module with mxcli — verified, iterative, coverage-checklist gated; on a refusal: commit, wait or stop, never FORCE_EXEC | `skills/iterative-build-loop.md` |
 | Adding a second language, a language picker or a translation script — and the moment a language picker errors, shows a blank label or changes nothing: source language, enabled languages, the user's starting language, a switch a non-admin role can use | `skills/learned-multilingual-app.md` |
 | After marking a module done, or any time "how much is built vs proven" is asked — renders progress-report.html from done- prefixes and verify-module.sh/improvement-register.md, kept as two honestly separate views; --json writes architecture/build-plan.json parsed from build-plan.md's Phase headings (a plan with no Phase headings gets no file); --refresh keeps an existing build-plan.json current but never creates one | `project-bin/build-plan-status.sh` |
 | Turning a client-derived Mendix app into a clean, shareable demo with zero client fingerprint — branding, data, custom widgets | `skills/anonymize-client-app-for-demo.md` |
@@ -682,12 +730,17 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | Stage 5 start, before the first module of any entry mode — one entity, flow, page, nav, demo user, journey and screenshot proven in the running app, so build/run/look/test are known to work before a module depends on them | `skills/walking-skeleton.md` |
 | At project birth (before the first build script) and any time a model needs a platform home: creating the Team Server app, adopting an existing GitHub-born model into it without rewriting history, or deploying; also when the Platform SDK returns 403, git rejects the PAT, a deploy cannot be triggered from a PAT, or the app turns out to be a Free App | `skills/platform-link.md` |
 | Promoting an app to a deployed sandbox or cloud node, or before a customer tests a deployment — "it works locally" is not evidence about a deployment; also when a test suite fails only against the remote URL | `skills/deploy-to-sandbox.md` |
+| Dispatching any helper that drives the app, tests or UI: print the ports, reset/restart scripts, e2e helper libs, secret key names and screenshot folders once, and put "read it first" in the brief instead of letting each helper rediscover them (#701) | `project-bin/project-facts.sh` |
+| POC, proof of concept, demo, pilot or quick build asked for, a demo this week, something clickable to show; or PROJECT.md says Build type: poc (experimental: designed-first, one human stop, not the nine stage gates) | `skills/poc-build.md` |
+| After creating or changing demo users, before a local demo or test round, and before an app leaves the machine (--remove) — puts one click-to-sign-in tile per demo user on the sign-in page, on localhost only; the passwords live in a git-ignored file, never in the page | `project-bin/demo-login-tiles.sh` |
 
 **Build · MDL — the language and tool reference**
 
 | Task | Skill to load |
 |---|---|
+| Choosing the write mode per operation, up front, on every MDL task (Step 0: exec.sh by default, Studio Pro by hand only for what MDL cannot express, --patch), a STOP #n cited and needed in full, or the final self-check of a long or multi-owner script — the full STOP table with root causes behind mdl-deltas-card.md | `skills/learned-mdl-preflight.md` |
 | Writing or fixing any microflow — MDL gotchas plus annotation discipline | `skills/learned-microflow-patterns.md` |
+| On an mxcli older than v0.32.0-374, before writing a construct a learned-* rule calls retired or "older mxcli only" — the old rule text, word for word | `skills/learned-rules-archive.md` |
 | Writing a microflow with any loop, a retrieve/commit/call inside a loop, nested or multiple loops, >20 activities counting loop bodies, or a list built from a list — post the checklist before the first MDL line | `skills/microflow-preflight.md` |
 | Reading what loop bodies do (LOOP_TQ, deferred commit, nested loop, REST in loop, transaction control per item, scheduled-event reachability) from described MDL; the catalog holds top-level activities only and cannot see inside a loop | `skills/microflow-loop-antipatterns.md` |
 | Writing MDL microflow scripts — worked recipes | `skills/mdl-cookbook-microflows.md` |
@@ -718,7 +771,7 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 
 | Task | Skill to load |
 |---|---|
-| Writing or debugging a Mendix native Workflow (CREATE WORKFLOW/USER TASK/OUTCOMES) — syntax, the 11 workflow microflow statements, DECISION vs CALL MICROFLOW, and the two corruption classes (binary-version $Type, and create-before-reference) | `skills/learned-workflow-patterns.md` |
+| Writing or debugging a Mendix native Workflow (CREATE WORKFLOW/USER TASK/OUTCOMES), or routing decisions/parallel splits via a microflow when BUG-76/121 blocks it — syntax, the 11 workflow microflow statements, DECISION vs CALL MICROFLOW, and the two corruption classes (binary-version $Type, and create-before-reference) | `skills/learned-workflow-patterns.md` |
 | Designing or reviewing a Workflow's SHAPE before or after the MDL — where a path may end, boundary event vs event sub-process, parallel-split limits, outcome minimums, targeting from the sentence, multi-user decision methods, which edits break running instances; and any CE6689/CE1844/CE1845/MW0012 after a clean mxcli check | `skills/workflow-structure-rules.md` |
 
 **Build · Integration**
@@ -732,6 +785,12 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | Changing anything a published contract exposes — an entity, attribute, microflow or service behind a published OData, REST or business event service — in an app that another app consumes: before exec and before merge, run bin/contract-check.sh check (and --impact <app>:<Module.Element>) over the system registry; mxcli impact/refs do not see OData exposure | `bin/contract-check.sh` |
 | Adding a constant, installing a marketplace module, deploying to a new environment, or needing a Mendix PAT — where an encryption key, API credential, endpoint or access token gets its value, why a free node has only one channel, and why a token missing from the files you grepped is not missing | `skills/learned-constants-and-secrets.md` |
 
+**Build · Security**
+
+| Task | Skill to load |
+|---|---|
+| Before hand-over, before calling a module security-ready, or after any change to roles, access rules or project security — security lint findings and the who-can-see-what snapshot, each compared with what a person accepted; exits 3 on a first run, never 0; a person runs --approve/--accept | `project-bin/security-check.sh` |
+
 **Verify — does it work**
 
 | Task | Skill to load |
@@ -743,11 +802,11 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | Standing up or extending the Playwright e2e harness | `skills/e2e-harness-base.md` |
 | Writing DB assertion tests that cross-check UI state against the database | `skills/learned-db-assertions.md` |
 | Seed data, test data, demo data or fixtures are needed, or pages come up empty — BEFORE a journey run. Explore the data structure, choose rows by use case, scan for reset/delete actions, derive and measure with project-bin/fixture-manifest.sh, interview only the residue, never seed from inside the harness | `skills/fixture-seeding.md` |
-| Proving a module's user journey end-to-end — the deep form of step 3 PROVE; use whenever an instrument reports green and you cannot say what would have made it red | `skills/journey-proof.md` |
+| Proving a module's user journey end-to-end, or a trace/OTel check reads zero spans or Jaeger answers 404/unreachable — the deep form of step 3 PROVE; use whenever an instrument reports green and you cannot say what would have made it red | `skills/journey-proof.md` |
 | Writing or running e2e cases beyond the happy journeys (blank/whitespace required fields, over-length, duplicates, cancel, double submit, wrong state, wrong role, backend down, stale write, empty search) — every case cites a requirement first, UNSPECIFIED is re-scored against house rules, GAP counts carry the denominator; runs after journey-proof and before monkey-test | `skills/unhappy-path-testing.md` |
 | Running the fuzz/crash net on a module whose journeys are already green — and reading the result, which is NOT evidence the module works | `skills/monkey-test.md` |
 | Load, performance or stress testing a page ("will it hold 1000 users", concurrent users, k6, JMeter) — record the real /xas/ calls with Playwright and replay them instead of correlating tokens by hand, and report what the number does NOT prove (requests vs users, empty data, whose limit was hit) | `skills/load-test.md` |
-| Writing or running a microflow unit test (.test.mdl, mxcli test, @expect) once the project or the user has decided a flow gets one — what is worth a test, equality-only asserts, --list before any run, a scratch copy so the live app survives, and a positive control that must fail | `skills/unit-test.md` |
+| Writing or running a microflow unit test (.test.mdl, mxcli test, @expect) once the project or the user has decided a flow gets one — what is worth a test, equality-only asserts, --list before any run, a scratch copy so the live app survives, and a positive control that must fail; also which inputs to try (blank, whitespace, boundary, every enum value; cap 8), reading a committed row back with @verify, and what survives @cleanup rollback (rollback-scan.sh) | `skills/unit-test.md` |
 | UX audit and screenshot-loop discipline | `skills/learned-skill-ux-audit.md` |
 | Tracking scope delta between the BRD and the built state | `skills/learned-skill-scope-delta.md` |
 | Writing or reading docs/report.json — the append-only contract every instrument writes to and every renderer reads; open BEFORE building a new instrument or a second renderer | `skills/report-schema.md` |
@@ -756,18 +815,20 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | After every module's CONFIRM stage — counts proven modules since the last cluster/full coherence pass and exits DUE once the threshold is reached, so the cadence isn't left to memory | `project-bin/coherence-cadence.sh` |
 | Turning an already-rigorous run into a narrated proof a stakeholder can trust without running anything | `skills/e2e-evidence-report.md` |
 | Recording a narrated screen-capture demo of a running app for a human to watch — opening on the app instead of a blank frame, and keeping captions synced to the pixels | `skills/record-demo-video.md` |
-| A demo film someone will watch looks captured, not produced — 25 fps smear, scroll jumps, no visible pointer, a dense page nobody can read: 2x CDP screencast at 60 fps, drawn cursor and click ripple, eased scroll, and a zoom rendered afterwards from the click log (never a CSS transform in the page) | `skills/demo-recording-polish.md` |
+| A demo film someone will watch looks captured, not produced — 25 fps smear, scroll jumps, no visible pointer, a dense page nobody can read: 2x CDP screencast at 60 fps, drawn cursor and click ripple, eased scroll, a still full-page camera with highlights and at most 2 small zooms (max 1.4x) rendered afterwards from the click log (never a CSS transform in the page) | `skills/demo-recording-polish.md` |
 | Running a customer demo LIVE instead of a video — Playwright drives the real app through scripted scenes with captions and a control panel (pause and take over, redo, skip); off-screen or tile sign-in, session expiry, the 2.5 h trial-licence stop and the 6-session cap | `skills/live-demo-autopilot.md` |
 | Sending a demo guide, screenshots or a quickstart doc OUTSIDE the repo — to a customer, prospect or reviewer: relative image paths and "the name shown above" both break the moment the file travels alone, and the usernames a login panel displays are not the ones it accepts | `skills/share-demo-package.md` |
 | Running lint as a gate rather than a report — per-rule ratchet against a committed baseline, plus the crash and collapse guards that stop a blind rule passing | `project-bin/lint-gate.sh` |
 | Reading a lint result, or writing/repairing any .star rule — lint's failure mode is a confident clean pass, so 0 findings is a claim needing evidence | `skills/lint-that-actually-runs.md` |
 | Every module before it is called done; buttons, links or actions that do nothing when clicked — does every clickable thing actually do something; run AFTER the happy-path journey is green, never before | `skills/wiring-sweep.md` |
+| Closing any module with pages, any build type — empty states, friendly refusals, active nav on first landing, list caps, 1280 and 390, every region the design shows; the floor owed even when planning was skipped | `skills/must-haves.md` |
 | The user asks for a full end-to-end test, a click-through proof, or does-everything-actually-work — or you are unsure which harness skill applies; this one routes you | `skills/full-harness-audit.md` |
 | End of any build+test cycle that wrote docs/report.json — did the testing itself hold up, not just get filed; one level up from finding-disposition | `skills/test-result-audit.md` |
 | Any report from a test/review run is about to be published — no report ends without a disposition for every finding | `skills/finding-disposition.md` |
 | Exposing a container-run app at a public URL (mxcli run --hub) — demo/stakeholder preview: the db-name default trap, the runtime REST client ignoring JVM proxy settings (GenAI 403 "Host not in allowlist" that is really a proxy bypass), and stale-app detection | `skills/preview-over-hub-tunnel.md` |
 | Starting a hub-tunnelled preview with the flags outbound calls actually need — wraps mxcli run --hub with db-name and the runtime proxy settings from preview-over-hub-tunnel.md | `bin/run-hub.sh` |
 | Before any first deploy to a new environment, and after installing or updating any marketplace module — which constants would be blank where nobody can set them, and which now carry a secret in the model. Never prints a value | `project-bin/constants-audit.sh` |
+| MODULE CLOSE, the end of Stage 4, or pre-release (Stage 6-7), or any `mxcli report` page to run or read (quality score, architecture, security, tests, traceability, dependencies, configuration, release, readiness) — which report runs when, who reads it, what blocks the release gate (readiness, release destroys data, high/critical vulnerability), and the BRD-to-brain converter that feeds traceability; runs as bin/mxcli-reports.sh | `skills/mxcli-reports.md` |
 
 **Diagnose — something is broken and it may be the tooling**
 
@@ -787,7 +848,7 @@ Every mxcli project has a `.ai-context/skills/` directory (bundled by `mxcli ini
 | Needing Studio Pro load evidence without a human at the GUI — direct-binary launch and log capture; a capture technique, NOT a validated pass/fail oracle | `skills/scriptable-sp-verification.md` |
 | A runtime test or seed reads/writes data that then is not there (the test wrote a row, the DB query shows nothing), or vice versa — three local Postgres instances can answer on this box; resolve the real port from the project's own compose file first | `skills/learned-local-db-confusion.md` |
 | gate-check.sh reports a Stage 0 file not found that plainly exists — ANALYSIS_BASE falls back to project root until Stage 1; move the file, do not debug the script | `skills/gate-check-file-locations.md` |
-| The user says the toolkit, an exec or the gate is slow, or asks to update the toolkit, run doctor and check whether it can be faster on their machine (werk de toolkit bij, draai doctor, controleer of het sneller kan) | `skills/speed-setup.md` |
+| The user says the toolkit, an exec or the gate is slow (an exec taking many minutes), or asks to update the toolkit, run doctor and check whether it can be faster on their machine (werk de toolkit bij, draai doctor, controleer of het sneller kan) | `skills/speed-setup.md` |
 
 **Reference — lookup tables, not method**
 
@@ -859,7 +920,7 @@ Then filter by Role(s). A helper dispatched with a role stub (ba, architect, mdl
 | Script or skill? Before writing any .js or bash/.sh for a check, checker, linter, gate or report, or adding a rule or regex to an existing one — judgement goes in a skill, code only fetches facts a reader cannot | `skills/skills-over-scripts.md` | every stage | every role except mdl, review (on demand for those) |
 | Any pass whose input is missing, stale or unresolvable — before recording UNMEASURED, N/A or a silent skip: name what was missing, say what you assessed against instead, still deliver a verdict | `skills/degrade-to-judgement.md` | every stage | every role |
 | Any time an exit code, a tool's output or a subagent's report is about to become a stated finding — verify before you conclude | `skills/tool-output-is-not-ground-truth.md` | every stage | every role |
-| Before obeying any learned-* STOP or workaround that costs a detour — probe the binary you actually have, then stamp the verdict back into the rule | `skills/retesting-learned-rules.md` | every stage | every role except mdl (on demand for those) |
+| Before obeying any learned-* STOP or workaround that costs a detour, or when a newer mxcli may have fixed it — probe the binary you actually have, then stamp the verdict back into the rule | `skills/retesting-learned-rules.md` | every stage | every role except mdl (on demand for those) |
 | Any pipeline work at all — every session, before producing any stage artifact: read §1b plus your own stage's section, not the whole file (gate-check.sh prints the line spans); READMEs and the guide are orientation only | `skills/conversion-runbook.md` | P,0,1,2,3,4,5,6,7 | lead, ba, architect |
 | Any pipeline work at all, as a helper — every dispatch, before producing anything: run the toolkit's bin/runbook-slice.sh <stage>, which prints §1b plus your stage's section of the conversion runbook; never open skills/conversion-runbook.md whole | `bin/runbook-slice.sh` | P,0,1,2,3,4,5,6,7 | mdl, gate, test, review |
 | Any question before asking the user or writing anything — query the model, then read the source, then ask the human, in that order | `skills/query-the-model.md` | P,0,1,2,3,4,5,6,7 | every role |
@@ -876,8 +937,8 @@ Then filter by Role(s). A helper dispatched with a role stub (ba, architect, mdl
 | Deciding who answers a question — before putting any batch to the user. gap/conflict/choice/user-only is what keeps a gate batch at four questions instead of 127 | `bin/question-kinds.sh` | 1,2,3 | ba |
 | Writing BRDs, especially several in parallel — "build" before the fan-out, "check" before any BRD is called done | `bin/facts-lock.sh` | 2 | ba |
 | Building any module — before the first script. The mdl-agent's single per-module input | `skills/module-brief.md` | 4,5 | ba, mdl |
-| Writing ANY MDL script — before the first line. Step 0 picks the write mode, then the STOP table overrides it for corrupting operations | `skills/learned-mdl-preflight.md` | 5 | (mdl: on demand) |
-| Writing ANY MDL script — before the first line: run bin/mdl-rules.sh <kinds> (page, microflow, access, workflow, entity) or --for <draft.mdl>, or read skills/generated/rules-<kind>.md, and read ALL of it — the STOP rows, gotchas and preflight sections for the statement kinds the script writes; your PREFLIGHT reports "STOP rows for kinds K: n/n checked" | `bin/mdl-rules.sh` | 5,6 | mdl |
+| Writing ANY MDL script — before the first line: the rules where the toolkit knows more than mxcli's own CLAUDE.md, check and docs, one row each with the error it prevents; check every row of Kind any and of the kinds the script writes (the mdl helper gets it as the core of bin/mdl-rules.sh) | `skills/mdl-deltas-card.md` | 5 | (mdl: on demand) |
+| Writing ANY MDL script — before the first line: run bin/mdl-rules.sh <kinds> (page, microflow, access, workflow, entity) or --for <draft.mdl>, or read skills/generated/rules-<kind>.md, and read ALL of it — the mdl-deltas-card rows, then the STOP rows, gotchas and preflight sections for the statement kinds the script writes; your PREFLIGHT reports "STOP rows for kinds K: n/n checked" | `bin/mdl-rules.sh` | 5,6 | mdl |
 | Placing any document in a module — before the first `create`. Feature group, then Pages/Microflows/Services/Resources; the path comes from the brief's folder plan, and the table says which types mxcli can actually place | `skills/module-folder-convention.md` | 4,5 | architect, mdl |
 | Writing or reviewing any page or snippet — the spacing scale (8/16/24/32/48), section rhythm, and the page-header scaffold every full page starts with; sections at 0px apart and pages with no H1 are the defects it retires | `skills/design-spacing.md` | 5 | review (mdl: on demand) |
 | After every page-building script, and any time the UI looks wrong — the cheap repeatable look during the build: one page, one screenshot, four questions, scored when a wireframe exists. Feeds Gate: UI, never replaces it | `skills/ui-loop.md` | 5 | review (mdl: on demand) |
@@ -888,18 +949,19 @@ Then filter by Role(s). A helper dispatched with a role stub (ba, architect, mdl
 | Before any mxcli exec / exec.sh / --mcp write — ask or run? the knob decides | `bin/exec-approval.sh` | 5,6 | mdl, gate |
 | Before calling any module tested, or before re-running tests after a change — what testing a module means, which re-runs a change owes (UI-only vs logic lane), and the false-green register of confirmed ways a test reports green over a broken feature | `skills/testing-shape.md` | 5,6 | test, gate, review |
 | Finishing any module — before calling it done. One command that runs every instrument and keeps "instrument faulted" apart from "feature failed"; in a wired project run the installed copy at bin/verify-module.sh | `project-bin/verify-module.sh` | 5,6 | mdl, gate, test, review |
+| Claiming READY or done for a module or the app — the only way to write READY: `bin/ready.sh <project-root> [--module M]` runs the Stage 5/6 gates, the look ledger, the must-have list and (unattended) the independent review, prints K of N for each and commits the evidence; a READY line it did not write is not READY and FAILs Stage 6 and CI | `bin/ready.sh` | 5,6 | every role |
 | A CSS/SCSS or style change that appears to have done nothing (a colour or class that won't show), a focus ring or outline that paints on every page landing or load, or an app still grey after a design port every instrument called green — the three ways a correct rule paints nothing (matches nothing / matches chrome / loses the cascade), the two reads that tell them apart, and the class that arrived in the stylesheet and is bound to no widget | `skills/learned-css-that-never-applied.md` | 5,6 | review, gate (mdl: on demand) |
 | Before trusting a green check/exec/DESCRIBE result as proof, or when a runtime symptom appears over a fully green model — the register of constructs that pass early rungs and fail later ones | `skills/learned-detection-gaps.md` | 5,6 | gate, review (mdl: on demand) |
 | Creating any entity, or calling a module security-ready — entity and grants land in one script, and ready means SHOW SECURITY MATRIX proves it | `skills/security-is-not-a-later-script.md` | 5 | gate, review (mdl: on demand) |
 | A CE error (mx check or mxbuild: CE0066, CE0117…), a cited BUG-n, or behavior that looks like a known mxcli quirk rather than a modeling mistake — `bin/bug-lookup.sh CE0117` / `BUG-102` / "keyword" / the whole pasted error message (ranked top 3) prints the matching ledger entries, so the session reads one entry, not the whole ledger | `bin/bug-lookup.sh` | 5,6 | mdl, gate |
-| You hit, or worked around, a bug in mxcli or the toolkit, or log a FINDINGS.md entry about either — `bin/file-bugs.sh` (the `--add` line is in learned-detection-gaps.md) keeps docs/bugs.jsonl, redacts, shows duplicates, files with `--auto` when PROJECT.md says `Bug filing: auto`, else only a human files (`!`, `--file PBUG-NN`, y/N, denied to agents), or prints new-issue links (`--links`, `--json`) | `bin/file-bugs.sh` | 5,6 | mdl, gate |
+| A toolkit script or hook (bin/, project-bin/, pre-commit) or mxcli misbehaves, aborts silently or refuses wrongly, or you worked around such a bug or log a FINDINGS.md entry about one — log it before working around it: `bin/file-bugs.sh` (the `--add` line is in learned-detection-gaps.md) keeps docs/bugs.jsonl, redacts, shows duplicates, files with `--auto` when PROJECT.md says `Bug filing: auto`, else only a human files (`!`, `--file PBUG-NN`, y/N, denied to agents), or prints new-issue links (`--links`, `--json`) | `bin/file-bugs.sh` | 5,6 | mdl, gate |
 | The first command of every session, and any time someone asks "where are we" or "what next" — one screen: stage, done/overdue, the ONE next action, from the instruments, never from memory | `bin/status.sh` | P,0,1,2,3,4,5,6,7 | every role |
 | Any session that will push a model to Mendix Team Server, and BEFORE telling the user a Team Server push is blocked — which remote is authoritative, settle-then-push order, and the four checks that have to fail first | `skills/teamserver-alignment.md` | 5,6,7 | gate (mdl, review: on demand) |
 <!-- ROUTING:END -->
 
 **Why this has to be explicit instead of implicit:** a project's own skill files are usually written before a given toolkit learning exists, or before a new one is added later — they never grow a cross-reference to it on their own. When you `git pull` this toolkit and it brings in a new baseline-worthy skill (most often a new `learned-*.md`), update every consuming project's routing to match — don't assume the next session will find it by chance.
 
-**After cloning, set your local source paths** in `pipelines/<x>/pipeline/config.json` — the committed file ships with `<placeholder>` values; point them at your own source workspace. **Never commit real local paths.**
+**After cloning, set your local source paths** in `pipelines/<x>/pipeline/config.json` — the committed file ships with `<placeholder>` values; point them at your own source workspace. **Never commit real local paths.** The java-angular pipeline reads a project-owned copy instead (`node run.js <phase> --config <project>/analysis/<source-name>/pipeline-config.json`, or `MXTK_PIPELINE_CONFIG`), so its tracked file stays a template.
 
 **Project output never lives here** (`analysis/`, `sources/`, `knowledge-base/`, `*.mpr` are gitignored) — each project runs in its own project folder (with `analysis/` inside it) that references this repo.
 

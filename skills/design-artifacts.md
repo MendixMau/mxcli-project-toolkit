@@ -181,6 +181,12 @@ href="../ds.css">` and never redeclares a token. Change a token in `ds.css` → 
 and the showcase reflect it immediately. See `learned-stylegallery.md` for the full ds.css
 architecture, three-tier token naming, and SCSS porting rules.
 
+**Every check reads the stylesheet `design-system.html` links**, falling back to `design/ds.css`
+(`project-bin/_design-css.sh`: Stage 3/5, `check-design-reaches-app.sh`, `design-audit.js`).
+Keep that link pointing at a file that exists. Stage 3 names a non-default file in its verdict and
+warns when nothing resolves. (#856: `design/_ds.css` passed Stage 3 while the obligation looked only
+for `ds.css` and stayed owed all build.)
+
 **`design/ds.css`** — the physical CSS file containing:
 - `:root` CSS custom properties for all tokens (light theme) + `[data-theme="dark"]` overrides
 - All component class blocks (`.kpi`, `.kt-badge`, `.stepper`, `.form-card`, etc.)
@@ -224,6 +230,30 @@ screen it reuses so a reviewer can trace it. `bin/gate-check.sh`'s Stage-3 gate 
 table against `design/wireframes/*.html` and reports `MANUAL <built> wireframes for
 <inventoried> inventoried screens` when the build falls short of the inventory.
 
+### Step 2a: Adopt a supplied design — map, do not redraw
+
+**Trigger:** the corpus supplies clickable HTML prototypes or a design system (requirements-driven
+or migration; a POC uses `poc-build.md` steps 1–4 instead). The prototype is the
+target; Stage 3 maps it rather than drawing a second, drifting copy.
+
+1. Screen Inventory rows (Step 2) get Basis `SUPPLIED` and the file in Notes.
+2. Write `design/wireframes/PAGE-MAP.tsv`, one row per page: `<PageName><TAB><path>`. The path
+   resolves against `design/wireframes/`, so a supplied file reads
+   `Orders_List<TAB>../../prototypes/orders/list.html` (a route form, `…prototype.html#/<route>`,
+   works too). `check-page-shell.sh`, `page-fidelity.js` (given the mapped file) and
+   `ui-preflight-pages.md` Step 1 then treat the mapped prototype as the page's wireframe.
+3. A supplied design-system stylesheet seeds Step 1 (`mxcli theme create <name> --from <css>`);
+   do not invent tokens next to it.
+4. Buildability pass as `poc-build.md` step 3: each interactive element BUILDABLE or
+   REDESIGNED/DEVIATION, 0 unchecked; deviations go to the Stage 3 sign-off.
+5. A screen with no supplied file is drawn per Step 3; a supplied screen with no requirement goes
+   to Step 3b. Step 3d's LOOK runs over the supplied prototype.
+
+**Done when:** "N of N inventoried screens mapped" (every page a row, every row's file on disk:
+`check-page-shell.sh` reports a stale row), and the deviation list is in the sign-off. *Failure
+(field run, 2026-11): prototypes supplied for every screen, none mapped; ~78 pages built against no
+target, missing whole sections the prototypes show.*
+
 ---
 
 ## Step 2b: Interaction Model — before the first wireframe
@@ -248,8 +278,8 @@ Each wireframe is assembled from Step 1's components — never restyled from scr
 </div>
 ```
 
-The value is the qualified entity (`Module.Entity`) or `none — <reason>`, in exactly that form
-(a later gate parses the line). `none` is a statement, not a blank: it says the page is a list, a
+The value is the qualified entity (`Module.Entity`, a trailing `(note)` allowed) or `none — <reason>`,
+in exactly that form (a later gate parses the line). `none` is a statement, not a blank: it says the page is a list, a
 home or a singleton. The `wf-` prefix makes the block annotation, so `page-fidelity.js` does not score it as
 page content and `assemble-prototype.js` hides it behind **Show bindings**. Draw the screen as the
 role named there, with that role's menu.
@@ -326,7 +356,8 @@ parallel 10 min, parallel with a shared brief 6 min; the parallel runs had **0**
    cheap tier (`conversion-runbook.md` → Three tiers).
 4. Subagents write their own files and reply in at most 5 lines. **The lead is the only writer of
    `PROJECT.md`**, checks every output against the brief, re-runs `artifact-check.sh` (0 stage-3
-   lines PENDING) and then `bin/gate-check.sh <project> 3`.
+   lines PENDING), dispatches the Step 3d prototype LOOK, and then runs
+   `bin/gate-check.sh <project> 3`: `Obligation prototype-look PASS` before the ✋ question.
 
 ## Step 3b: Scope Crosscheck — Every Wireframed Element Needs a Requirement
 
@@ -366,6 +397,28 @@ routes the BRD's use cases walk against the screens (`brd-unknown-route`, `uncov
 belongs to `brd-validation.md` check 8. The judgement stays with Step 3b: the script finds
 the control with nothing behind it, a person decides whether to cut it or spec it. A wireframe set
 with failures here does not pass to the build loop.
+
+### Step 3d: Prototype LOOK — the page the user clicks, at device widths
+
+Owed before the Stage 3 sign-off question (`obligations.tsv` row `prototype-look`). Run by
+review-agent, never by the agent that drew the design. A green Step 3c says the links work, not
+that the page renders: a 15-screen prototype went to its product owner twice with every input
+overflowing its card by 17–18 px at phone width, while each wireframe screenshot looked right (#632).
+
+1. Re-assemble last; note the `sha256` that `assemble-prototype.js` prints.
+2. Open `design/prototype.html` in a real browser, **Show bindings** off (the stakeholder view),
+   and capture every screen at 390, 360, 320 and 1280 px; bindings on only to check bindings.
+3. Count per screen, each with its denominator ("0 of 31 elements"): elements overflowing their
+   card or frame; tap targets under 44 px; text under 11 px; text and non-text contrast pairs under
+   4.5:1 and 3:1; overflow with the WCAG 1.4.12 text-spacing override applied; designer notes or
+   rule codes (`BR-n`) showing as screen text.
+4. Write `design/ui-reviews/prototype-look-<YYYY-MM-DD>.html`. First line: `N of M screen-widths
+   captured` (M = screens × 4). Then `PROTOTYPE-SHA: <the sha256>` and one
+   `PROOF-OF-LOOK: <route>@<width> = <screenshot path>` per screen-width (each file ≥ 10 KB).
+
+`gate-check.sh` reads PENDING until this report exists, and STALE once its hash is not the
+current prototype's, so any re-assembly is looked at again. "0 found of N measured" is
+a pass; a count with no denominator is not.
 
 ---
 

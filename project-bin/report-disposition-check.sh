@@ -33,6 +33,8 @@
 #   4. Counts docs/improvement-register.md rows whose Date column equals that date.
 #   5. Findings with zero matching register rows on that date is an un-filed report: a FINDING,
 #      not a fault in this instrument.
+#   6. (#923, WARN stage) Findings, same-day rows, but no row whose Source pass names the report's
+#      basename: a WARN line, verdict unchanged. It becomes the FINDING in a later release.
 #
 # WHAT IT DOES NOT DO — per skills/skills-over-scripts.md, "judgement goes in a skill, code only
 # fetches facts a reader cannot": it never reads a finding's SEVERITY, never decides a fix is
@@ -52,7 +54,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 require_py   # "$PY", never a bare interpreter name — a name on PATH is not an interpreter on Windows
 
 case "${1:-}" in
-  -h|--help) sed -n '2,46p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,48p' "$0"; exit 0 ;;
 esac
 
 # Positional project-root override — _common.sh already resolves PROJECT_ROOT by walking up for
@@ -65,6 +67,25 @@ fi
 cd "$PROJECT_ROOT" || exit 2
 
 REGISTER="$PROJECT_ROOT/docs/improvement-register.md"
+
+# #923 (WARN stage): a same-day row is not proof that THIS report was filed — on a day with an
+# earlier pass, 34 rows from that pass carried the date and a later report's two new findings read
+# CLEAN. The paper trail finding-disposition.md asks for is a row whose Source pass cell (column 3
+# of close-the-loop.md's table) names the report by basename, extension included. This release
+# only WARNs when no row does; the verdict and exit code stay date-based. A later release makes it
+# the FINDING. Prints the number of rows naming any of the basenames given.
+_rows_naming() {
+  [ -f "$REGISTER" ] || { echo 0; return 0; }
+  awk -F'|' -v names="$*" '
+    BEGIN { k = split(names, nm, " ") }
+    NF >= 7 { c = $4; for (i = 1; i <= k; i++) if (nm[i] != "" && index(c, nm[i])) { n++; break } }
+    END { print n+0 }' "$REGISTER"
+}
+_warn_unfiled() {  # $1 = rows naming the report, $2 = the name(s) shown
+  [ "$1" -gt 0 ] && return 0
+  echo "  WARN — no docs/improvement-register.md row names $2 in its Source pass: this report's findings look un-filed" \
+       "(same-day rows from another pass do not count). Verdict unchanged this release; it becomes a FINDING later (#923)."
+}
 
 # --- locate the newest report ------------------------------------------------------------
 # Candidates, in the shapes real projects actually use (checked against a live project, not
@@ -242,7 +263,11 @@ EOF_PY
     echo "  calling the run done." >&2
     exit 1
   fi
+  _names="report.json"; [ -n "$newest" ] && _names="$_names $(basename "$newest")"
+  named_rows="$(_rows_naming $_names)"
+  echo "  rows naming this report $named_rows  (Source pass contains: $_names)"
   echo ""
+  _warn_unfiled "$named_rows" "$(printf '%s' "$_names" | sed 's/ / or /')"
   echo "  CLEAN — $reg_rows register row(s) dated $report_date account for docs/report.json's $next_steps remediation group(s)."
   exit 0
 fi
@@ -312,6 +337,9 @@ if [ "$reg_rows" -eq 0 ]; then
   exit 1
 fi
 
+named_rows="$(_rows_naming "$(basename "$newest")")"
+echo "  rows naming this report $named_rows  (Source pass contains: $(basename "$newest"))"
 echo ""
+_warn_unfiled "$named_rows" "$(basename "$newest")"
 echo "  CLEAN — $reg_rows register row(s) dated $report_date account for this report's findings/gaps."
 exit 0

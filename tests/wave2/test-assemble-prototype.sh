@@ -217,5 +217,111 @@ has   "a screen with no <script> at all is left alone"      "$FH" '<section data
 hasnt "no <script> tag is introduced for a script-less screen" \
       "$(printf '%s' "$FH" | sed -n '/data-route="screen-c"/,/proto-end:screen-c/p')" '<script'
 
+# ── #632: the wireframe's <body class> survives assembly ──────────────────────────────────
+# A design system scoping border-box to `.rc-app *` (and a screen rule `body.rc-app ...`) stopped
+# applying once the assembled page had a bare <body>: every width:100% input overflowed its card
+# by 17-18 px in the prototype while each wireframe rendered fine. Shape taken from the field
+# run's wireframes (<body class="wf-page rc-app">, a .wf-layout frame wrapper).
+BC="$TMP/bodyclass"; mkdir -p "$BC/design/wireframes"
+cat > "$BC/design/ds.css" <<'EOF'
+.rc-app *, .rc-app *::before, .rc-app *::after { box-sizing: border-box; }
+.rc-card { width: 300px; padding: 0; overflow: visible; }
+.rc-input { display: block; width: 100%; padding: 8px; border: 1px solid #999; }
+EOF
+cat > "$BC/design/wireframes/Login.html" <<'EOF'
+<!doctype html>
+<html><head><title>Login</title><link rel="stylesheet" href="../ds.css">
+<style>body.rc-app .rc-btn { display:block; width:100%; padding:0 8px; border:1px solid #333; }</style></head>
+<body class="wf-page rc-app">
+<div class="wf-layout"><div class="rc-card" id="card">
+<input class="rc-input" id="user"><button class="rc-btn" id="go">Log in</button>
+</div><div class="wf-note">annotation</div></div>
+</body></html>
+EOF
+BCERR="$( cd "$BC" && node "$SUT" 2>&1 >/dev/null )"
+BH="$(cat "$BC/design/prototype.html" 2>/dev/null)"
+has   "#632 body class carried onto the screen's section" "$BH" '<section data-route="login" data-source="Login.html" data-title="Login" class="wf-page rc-app">'
+has   "#632 a screen's body.rc-app rule now targets the classed section" "$BH" 'section[data-route="login"].rc-app .rc-btn'
+has   "#632 hide rule never matches the section itself"   "$BH" '#proto-screens > section[data-route] :is([class^="wf-"]'
+has   "#632 .wf-layout is a layout wrapper, not an annotation" "$BH" ':not(.wf-layout)'
+SA="$(node "$(dirname "$SUT")/prototype-route.js" "$BC/design/prototype.html#/login" 2>&1)"
+has   "#632 standalone() gives the body class back" "$SA" '<body class="wf-page rc-app">'
+has   "#632 standalone() unscopes the classed rule to body.rc-app" "$SA" 'body.rc-app .rc-btn'
+hasnt "#632 no ds.css body.<class> warning when ds.css uses .rc-app *" "$BCERR" 'scopes rules to body.'
+cp "$BC/design/ds.css" "$BC/ds.keep"
+printf 'body.rc-app input { width: 100%%; }\n' >> "$BC/design/ds.css"
+BCERR="$( cd "$BC" && node "$SUT" 2>&1 >/dev/null )"
+has   "#632 a ds.css body.rc-app rule is named on stderr, not silently dead" "$BCERR" 'scopes rules to body.rc-app'
+cp "$BC/ds.keep" "$BC/design/ds.css"; ( cd "$BC" && node "$SUT" >/dev/null 2>&1 )
+
+# Real-Chromium overflow probe (the process-map T6/fit-probe pattern): at 390 px phone width with
+# bindings OFF, the frame must not be 0 px wide and the input/button must end inside the card.
+# Before the fix both fail: .wf-layout is display:none (0 px - the false green) and the
+# content-box input is 18 px wider than its card. Skipped, loudly, when no browser is present.
+CHROME="${CHROME:-}"
+if [ -z "$CHROME" ]; then
+  MAC_CHROME=""; [ "$(uname)" = Darwin ] && MAC_CHROME="/Applic""ations/Google Chrome.app/Contents/MacOS/Google Chrome"   # macOS only; elsewhere PATH or skipped
+  for c in "$MAC_CHROME" google-chrome chromium chromium-browser; do
+    if { [ -n "$c" ] && [ -x "$c" ]; } || command -v "$c" >/dev/null 2>&1; then CHROME="$c"; break; fi
+  done
+fi
+if [ -n "$CHROME" ]; then
+  PROBE='<script>setTimeout(function(){var c=document.querySelector(".rc-card").getBoundingClientRect();var o=0;document.querySelectorAll(".rc-card .rc-input,.rc-card .rc-btn").forEach(function(e){var r=e.getBoundingClientRect();o=Math.max(o,Math.round(r.right-c.right));});document.title="FIT:w"+Math.round(c.width)+":over"+o;},300);</script></body>'
+  node -e 'const fs=require("fs");const f=process.argv[1];fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("</body>",process.argv[2]));' "$BC/design/prototype.html" "$PROBE"
+  TO=""; command -v timeout >/dev/null 2>&1 && TO="timeout 60"   # no coreutils timeout on stock macOS
+  FIT="$( ($TO "$CHROME" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=3000 --window-size=390,844 --dump-dom "file://$BC/design/prototype.html" </dev/null 2>/dev/null || true) | grep -o 'FIT:[^<]*' | head -1)"
+  case "$FIT" in
+    FIT:*) check "#632 Chromium @390px, bindings off: card 300 px wide, 0 px overflow" "$FIT" "FIT:w300:over0" ;;
+    *) echo "  skip Chromium probe unreadable" ;;
+  esac
+  # Same probe with bindings ON, so the body-class defect is measured on its own (before the fix:
+  # FIT:w300:over18 - the field run's 17-18 px).
+  ( cd "$BC" && node "$SUT" >/dev/null 2>&1 )
+  node -e 'const fs=require("fs");const f=process.argv[1];fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("</body>",process.argv[2]));' "$BC/design/prototype.html" "${PROBE/setTimeout(/document.body.classList.add(\"proto-show-bindings\");setTimeout(}"
+  FIT="$( ($TO "$CHROME" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=3000 --window-size=390,844 --dump-dom "file://$BC/design/prototype.html" </dev/null 2>/dev/null || true) | grep -o 'FIT:[^<]*' | head -1)"
+  case "$FIT" in
+    FIT:*) check "#632 Chromium @390px, bindings on: inputs/buttons end inside their card" "$FIT" "FIT:w300:over0" ;;
+    *) echo "  skip Chromium probe unreadable" ;;
+  esac
+else
+  echo "  skip no Chrome/Chromium found (set CHROME=/path/to/chrome)"
+fi
+
+# ── #915: url(#X) references move with the ids they name; #918: a head comment that says <style> ──
+# Before #915 the ids were namespaced and every url(#X) still named the old id, so SVG arrowheads,
+# gradients and clip paths vanished from prototype.html (exit 0). Before #918 the head <style> regex
+# started inside a comment mentioning "<style>" and the first CSS rule got the comment as selector.
+U="$TMP/urlref"; mkdir -p "$U/wf"; echo '/* ds */' > "$U/ds.css"
+cat > "$U/wf/ArrowDemo.html" <<'WF'
+<html><head><style>.x { fill: url(#g1) }</style></head><body>
+<a href="Comment.html">c</a>
+<svg><defs><marker id="arr" viewBox="0 0 10 10"><path d="M0,0 L10,5 L0,10 z"/></marker>
+<linearGradient id="g1"><stop offset="0" stop-color="#000"/></linearGradient>
+<clipPath id="clip"><rect width="5" height="5"/></clipPath></defs>
+<path d="M10,30 L180,30" marker-end="url(#arr)"/>
+<rect width="50" height="10" fill="url('#g1')"/>
+<rect style="clip-path: url(#clip)" fill="url(#not-on-this-screen)"/>
+</svg>
+<style>.y { stroke: url(#arr) }</style>
+</body></html>
+WF
+cat > "$U/wf/Comment.html" <<'WF'
+<html><head><!-- note: the <style> below is drawing layout -->
+<style>.first-rule{display:flex;justify-content:center} .second-rule{color:#123456}</style></head>
+<body><a href="ArrowDemo.html">a</a><script>/* <!-- kept: JS, not an HTML comment --> */ var k = 1;</script></body></html>
+WF
+node "$SUT" --wireframes "$U/wf" --ds "$U/ds.css" --out "$U/prototype.html" >/dev/null 2>&1 </dev/null
+UH="$(cat "$U/prototype.html" 2>/dev/null)"
+has   "#915 marker-end url(#X) is namespaced with its id" "$UH" 'marker-end="url(#arrow-demo--arr)"'
+has   "#915 quoted fill url('#X') is namespaced" "$UH" "fill=\"url('#arrow-demo--g1')\""
+has   "#915 url(#X) inside style= is namespaced" "$UH" 'clip-path: url(#arrow-demo--clip)'
+has   "#915 a url(#X) naming no id on this screen is left as drawn" "$UH" 'fill="url(#not-on-this-screen)"'
+hasnt "#915 no url() still names a bare screen id" "$UH" 'url(#arr)'
+check "#915 a body <style> url(#X) is namespaced once, not twice" "$(count "$UH" 'arrow-demo--arrow-demo--')" "0"
+has   "#915 a body <style> url(#X) is namespaced" "$UH" 'stroke: url(#arrow-demo--arr)'
+has   "#918 the first rule after a head comment mentioning <style> is scoped" "$UH" 'section[data-route="comment"] .first-rule{display:flex'
+hasnt "#918 the comment text is not read as CSS" "$UH" 'below is drawing layout'
+has   "#918 a <!-- inside a <script> is kept (JS, not a comment)" "$UH" 'kept: JS, not an HTML comment'
+
 printf '\ntest-assemble-prototype: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

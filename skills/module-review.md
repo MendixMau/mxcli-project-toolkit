@@ -41,6 +41,18 @@ looking. That is how a module ships with 31/31 green checks and a broken grid on
 Stages 1–3 are cheap and mechanical. **Stage 4 is the one with the yield** and the one that
 costs attention. Budget for it; do not let a green stage 3 buy an exemption from it.
 
+**Stage 4 cadence and the polish loop.** Every page gets a LOOK at 390 **and** 1280. Then, per
+page, up to R rounds of fix → `page-fidelity.js` → LOOK. Stop when fidelity ≥ T% **and** the
+written LOOK finds no blocking issue; a score alone never passes a page (2026-09-19), and where
+fidelity is `UNMEASURED` the LOOK alone decides. After R rounds, log the gap in
+`design/ui-reviews/` and move on: reported at the gate, not blocking. T / R come from PROJECT.md
+`Pipeline mode:` (balanced, the default: 85% / 3; `iterative-build-loop.md` § Pipeline mode);
+`module-close.sh` prints them, plus a `Polish: n of R` row per page to count rounds in.
+**Re-shoot only what a polish round changed.** The first LOOK covers every page; round 2 onward
+re-shoots K of N and the obligation still closes against N (`iterative-build-loop.md` § Pipeline mode,
+"Re-shoot from polish round 2"); `NOT MEASURED` means no owed row exists: run the full LOOK. Failure it prevents: 7 polish rounds each re-shooting all pages
+(7.5 min of close shots in speed-night run 3) while each round touched 1-2 pages.
+
 ---
 
 ## Stage 4 — the intelligence check
@@ -52,13 +64,8 @@ where **every component appears at once, in the real Atlas cascade**, which give
 defect yield per screenshot of any page in the app — and a defect found there is *one* defect, while
 the same defect found page by page is one per page, each diagnosed separately and usually wrongly.
 
-Measured on a 2026-08-26 field run: one look at a gallery that had never been opened surfaced, in
-order, a badge rendering at 7.5px instead of 12px (a stylesheet-wide unit error), a component
-rendering as a full-width bar with its text underneath (a class on the wrong widget carrier),
-white-on-pale-green text (a rule that set `background` and inherited `color`), and a table reading
-"0 to 0 of 0" that led back to a seed microflow silently regressed three scripts earlier. Three of
-the four were invisible to `mx check`, `mxcli lint` and the wireframe comparison, and all four had
-already survived a full module review.
+One look at a never-opened gallery found four defects, three invisible to `mx check`, lint and
+the wireframe compare (2026-08-26; `process/baseline-incident-history.md` § UI6).
 
 **If the gallery has no navigation entry, that is finding number one** — record it, wire it, then
 look. A gallery that exists and is unreachable is why this rung is stated as an order and not a
@@ -209,10 +216,8 @@ consequence (2026-08-23, sibling project): a decorative full-bleed `.card-hero::
 `pointer-events: none` sat over the card's real buttons — every screenshot review passed; only
 clicking found them dead.
 
-**Rows 8–9 run on every page, whichever yardstick applies** — they were added after 2026-08-22,
-when a Station page passed its LOOK review with no page title at all, an unstyled default nav bar,
-a field missing outright, and ragged field layout, because the rubric only ever interrogated the
-content region and the reviewer verified layout from CSS, not pixels (see the rule below).
+**Rows 8–9 run on every page, whichever yardstick applies** — a page once passed with no title
+and a field missing (2026-08-22; `process/baseline-incident-history.md` § UI7).
 
 **The pixel rule: a visual verdict cites what the screenshot shows, never what the CSS declares.**
 The 2026-08-22 escape was written as *"fields render in a clean 4-column grid
@@ -242,6 +247,11 @@ Visit the StyleGallery home page. For every component there — badges, steppers
 empty-states, KPI tiles — that is **not** applied to the page you just reviewed, even where the
 page uses a plain equivalent, record a reuse gap citing the exact gallery section. A plain-text
 status column next to a built badge component passes every mechanical check and is still wrong.
+
+The same question for Marketplace components: open the module's Java actions and REST calls.
+Each one doing what a `marketplace-catalogue.md` entry covers (an LLM call, SSO, PDF, Excel,
+encryption) needs a fit-gap row that buys it or says why not. What lint cannot see:
+`marketplace-catalogue.md` § Reviewing a built module.
 
 ### 4f. Cross-check against what was actually asked for (high value, optional)
 
@@ -372,6 +382,18 @@ Severity: **P1** user cannot complete a task (unclickable nav, silent save failu
 field, empty grid with no message, button wired to the wrong page). **P2** confusing, inconsistent,
 diverges from intent, or a built component not reused. **P3** polish.
 
+Two lines the verdict must name, so two judges reach the same grade. A role's **main task page** is
+the page its first journey's first step lands on. Grade a page once, at its highest severity.
+
+- **Demo data too thin to show a role's journey** — not empty, but fewer rows than the journey's
+  `seeds[]` or `fixture-seeding.md`'s floors (2-3 rows on a role-scoped list, 5-20 per entity)
+  need. **P1** on a main task page, **P2** elsewhere; a seed gap, not a page defect. Write
+  "N rows shown, M needed for <journey>".
+- **Divergence from the wireframe.** **P3** only when a person CONFIRMED it with a reason in
+  `PROJECT.md` (`ASSUMED` is the builder grading itself); **P2** if it makes a task harder (an
+  extra click, or a field the wireframe shows missing); **P1** when a bare or stock page stands
+  where the wireframe designs a layout, on a main task page. Name the wireframe and region.
+
 Each finding: page, element (by `mx-name-` class), what is wrong, the **root cause** not the
 symptom, and a wireframe-vs-live side-by-side where a wireframe exists.
 
@@ -384,6 +406,11 @@ summed them until a systematic sweep.
 
 **A fix found faster in Studio Pro than the root cause was found is not a closed bug.** Record it
 as unexplained or it will return.
+
+**Before closing the pass, tick `skills/must-haves.md`** (13 rows, every build type) and write
+`docs/progress/must-haves/<Module>.md`, first line `13 of 13 rows ticked or NOT DONE with a reason`.
+No file, no close: `Obligation must-haves` reads PENDING. *Failure: screens missing the tiles and
+side navigation the prototype showed, called done.*
 
 **Before closing the pass, append every P1/P2 to `docs/improvement-register.md`**
 (`improvement-register.md`) — one row per finding, with its defect class from that skill's fixed

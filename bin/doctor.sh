@@ -45,6 +45,8 @@
 #   bin/doctor.sh --cleanup                 # list leftover mxbuild helper processes (deno from modeler/tools/deno,
 #                                           # older than 10 min, no live mxbuild parent) and stop exactly those after
 #                                           # you type y. With no terminal it prints the command and stops nothing.
+#                                           # Also offers to remove <project>/.mxtk/build/ (the copy the toolkit's
+#                                           # full builds run in, #686; rebuilt on the next full build).
 #                                           # Every normal run also has a "Machine health" section (same leftovers
 #                                           # plus free memory): mxbuild is killed with exit 137 when memory runs out.
 #   bin/doctor.sh --gate-selftest [<dir>]   # force the gate self-test section to run even
@@ -98,6 +100,21 @@ if [ "${2:-}" = "--property-sets-apply-step" ]; then
 fi
 
 TOOLKIT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# CRLF-safe .gitignore appends (mxtk_gitignore_has / _ensure). doctor.sh always runs from the toolkit
+# clone (it also sources lib/portable.sh unconditionally), so bin/lib/ is always reachable.
+. "$TOOLKIT_ROOT/bin/lib/gitignore-ensure.sh"
+# gi_add <entry> <comment> — append "# comment" + entry to the project's .gitignore unless the entry is
+# already a line there, in the file's own line ending. 0 = appended, 1 = already listed, 2 = not writable.
+# The blank separator line is what the old printf wrote; it is skipped when the file's last line was
+# unterminated (the old code's leading "\n" only completed that line), so LF files get identical bytes.
+gi_add() {
+  local _f="$PROJECT_DIR/.gitignore"
+  if [ -s "$_f" ] && [ -n "$(tail -c 1 "$_f")" ]; then
+    mxtk_gitignore_ensure "$_f" "$1" "$2" "$1"
+  else
+    mxtk_gitignore_ensure "$_f" "$1" '' "$2" "$1"
+  fi
+}
 PROJECT_DIR=""
 INSTALL=0
 ASSUME_YES=0
@@ -162,11 +179,40 @@ probe_capture() {
   _pc_var="$1"; shift
   _pc_file=$(mktemp "${TMPDIR:-/tmp}/doctor-probe.XXXXXX")
   _pc_exit=0
-  "$@" > "$_pc_file" 2>&1 < /dev/null || _pc_exit=$?
+  # Through mxtk_reaped (project-bin/_common.sh, loaded before the toolchain probes) when it is
+  # there: each mxbuild probe left one ~290 MB deno helper running for good (#708).
+  if declare -F mxtk_reaped >/dev/null 2>&1; then
+    mxtk_reaped "$@" > "$_pc_file" 2>&1 < /dev/null || _pc_exit=$?
+  else
+    "$@" > "$_pc_file" 2>&1 < /dev/null || _pc_exit=$?
+  fi
   eval "$_pc_var=\$(cat \"\$_pc_file\")"
   rm -f "$_pc_file"
   return "$_pc_exit"
 }
+# mxcli_wrong_format_say <file> <elf|macho> <project-dir> — the project's ./mxcli was built for another
+# OS (#728: on macOS `mxcli new` leaves a Linux ELF). A FAIL that names the cause and the remedy in
+# plain words. It never blocks the remedy: nothing here moves or deletes the file, and --install
+# below sets the foreign file aside itself, then fetches the right build.
+mxcli_wrong_format_say() {
+  local kind="Linux" host="macOS"; [ "$2" = macho ] && { kind="macOS"; host="Linux"; }
+  bad "the project's mxcli is a $kind program, but this computer runs $host, so it cannot start: $1"
+  note "Not a permissions problem; chmod cannot fix it. The file is built for another operating system"
+  note "(typical after 'mxcli new' on a Mac). Fix, keeping the old file for a Dev Container:"
+  note "  mv mxcli mxcli.$(echo "$kind" | tr 'A-Z' 'a-z') && cp \"\$(command -v mxcli)\" mxcli && echo mxcli.$(echo "$kind" | tr 'A-Z' 'a-z') >> .gitignore"
+  note "  (run in $3; needs an mxcli for $host on PATH), or let doctor do it: bin/doctor.sh --install $3"
+}
+
+# true_bin — path of the real `true` executable, or nothing. `command -v true` prints the builtin's
+# NAME (never a path), so the old "absolute path else /bin/true" fallback always ran, and macOS has
+# only /usr/bin/true (#711). `type -P` skips builtins and exists in bash 3.2.
+true_bin() {
+  local p
+  p="$(type -P true 2>/dev/null)"; case "$p" in /*) echo "$p"; return 0 ;; esac
+  for p in /usr/bin/true /bin/true; do [ -x "$p" ] && { echo "$p"; return 0; }; done
+  return 0
+}
+
 probe_runs() {
   PROBE_OUT=""; PROBE_HOW=""
   _pr_exit=0
@@ -316,8 +362,7 @@ ps_write_receipt() {
     printf 'mxcli: %s\n' "$PS_VER"
   } > "$(ps_receipt)" 2>/dev/null || true
   if [ -d "$PROJECT_DIR/.git" ] && ! git -C "$PROJECT_DIR" check-ignore -q .claude/.property-sets-receipt 2>/dev/null; then
-    printf '\n# Machine-local toolkit marker (doctor.sh property-set check)\n/.claude/.property-sets-receipt\n' \
-      >> "$PROJECT_DIR/.gitignore" 2>/dev/null \
+    gi_add /.claude/.property-sets-receipt '# Machine-local toolkit marker (doctor.sh property-set check)' \
       && note "(added /.claude/.property-sets-receipt to the project's .gitignore — the receipt is machine-local)"
   fi
 }
@@ -498,7 +543,7 @@ mxcli_latest_advice() {
 #   0. MH_STALE (machine_health): the project runs older local copies of the speed scripts -> upgrade them
 #      first; every other measurement is of the old path. Then MH_SYNC (project in a sync folder) -> move it.
 #   a. PROJECT.md says `Gate mode: full` -> remove that line: `mx check` per exec is the default, with the
-#      full build before every push (offered even when nothing is slow: it helps every machine).
+#      full build at module close (offered even when nothing is slow: it helps every machine).
 #   b. process starts are slow AND this is Git Bash AND `wsl.exe --status` succeeds -> run the toolkit in WSL.
 #   c. slow AND a docker/podman CLI is present and runs (`--version`, no daemon call) -> a dev container.
 #   d. slow, none of the above -> let Claude work in the cloud (Claude Code on the web), pull with git pull.
@@ -524,7 +569,7 @@ recommended_fix() {
     _rf_pm="$(sed -n 's/^[*_ ]*Gate mode:[*_ ]*\([A-Za-z]*\).*/\1/p' "$PROJECT_DIR/PROJECT.md" 2>/dev/null | head -1 | tr 'A-Z' 'a-z')"
     if [ "$_rf_pm" = full ]; then
       echo "  Remove \"Gate mode: full\" from PROJECT.md (one line). Each model write is then checked with the quick"
-      echo "  mx check instead of a full build, and the full build runs before you push and at module close."
+      echo "  mx check instead of a full build, and the full build runs at module close (and before the next push after it)."
       return 0
     fi
   fi
@@ -671,6 +716,7 @@ mh_fmt_mb() {
 # callers (#591 review). session-check still shows the line, because it greps for WARN.
 advise() { printf '  WARN  %s\n' "$*"; }
 MH_BAD=0
+MH_N=0; MH_KB=0; MH_CAN=0
 machine_health() {
   head_ "Machine health"
   _mh_free="$(mh_free_mb)"
@@ -682,6 +728,7 @@ machine_health() {
     _mh_sum="$(printf '%s\n' "$_mh_left" | awk '{ n++; kb += $3; if ($2 > old) old = $2 } END { print n, kb, old }')"
     set -- $_mh_sum; _mh_n=$1; _mh_kb=$2; _mh_old=$3
   fi
+  MH_N="$_mh_n"; MH_KB="$_mh_kb"; MH_CAN="$_mh_can"   # repeated in the Verdict (#708)
   _mh_bad=0
   if [ -z "$_mh_free" ]; then
     note "free memory: not measured on this platform"
@@ -735,6 +782,20 @@ machine_health() {
 
 # --cleanup: list the leftovers machine_health counts, stop them ONLY after a typed y at a terminal.
 if [ "$CLEANUP" = 1 ]; then
+  # The full-build copy (#686: mxtk_build_tree in project-bin/_common.sh) is a cache: one copy of
+  # the model directory plus its deployment/ output. Removing it costs one cold build next time.
+  _bt="${PROJECT_DIR:-.}/.mxtk/build"
+  if [ -d "$_bt" ]; then
+    head_ "Cleanup: the full-build copy ($_bt)"
+    note "$(du -sh "$_bt" 2>/dev/null | awk '{print $1}') on disk; the next full build recreates it (one cold build)."
+    if [ -t 0 ] && [ -t 1 ]; then
+      printf '  Remove it? Type y to confirm, anything else keeps it: '
+      _bt_ans=""; read -r _bt_ans || true
+      if [ "$_bt_ans" = y ] || [ "$_bt_ans" = Y ]; then rm -rf "$_bt" && ok "removed $_bt"; else note "Kept."; fi
+    else
+      note "No terminal to ask on, so it was kept. To remove it yourself:  rm -rf $_bt"
+    fi
+  fi
   head_ "Cleanup: leftover mxbuild helpers (deno)"
   if [ "$MH_OS" = gitbash ]; then command -v wmic >/dev/null 2>&1 || { bad "cannot list processes: wmic is missing. Use Task Manager (deno.exe under modeler\\tools\\deno)."; exit 1; }
   else command -v ps >/dev/null 2>&1 || { bad "cannot list processes: no ps on this machine."; exit 1; }; fi
@@ -862,11 +923,12 @@ if [ "$BENCH" = 1 ]; then
   printf '  %-30s %13s %11s %8s\n' "step" "this machine" "reference" "factor"
 
   # 1. process starts
-  _bt="$(command -v true 2>/dev/null)"; case "$_bt" in /*) ;; *) _bt=/bin/true ;; esac
+  _bt="$(true_bin)"
   b_clock; _t0="$B_MS"; _i=0
-  while [ $_i -lt 50 ]; do "$_bt"; _i=$((_i + 1)); done
+  if [ -n "$_bt" ]; then while [ $_i -lt 50 ]; do "$_bt"; _i=$((_i + 1)); done; else _t0=""; fi
   b_clock; _t1="$B_MS"
-  if [ -n "$_t0" ] && [ -n "$_t1" ]; then b_row spawn50 "50 process starts" "$((_t1 - _t0))" "$BENCH_REF_SPAWN50_MS" ""
+  if [ -z "$_bt" ]; then b_row spawn50 "50 process starts" "" "$BENCH_REF_SPAWN50_MS" "no true binary found"
+  elif [ -n "$_t0" ] && [ -n "$_t1" ]; then b_row spawn50 "50 process starts" "$((_t1 - _t0))" "$BENCH_REF_SPAWN50_MS" ""
   else b_row spawn50 "50 process starts" "" "$BENCH_REF_SPAWN50_MS" "no sub-second clock"; fi
 
   # 2. git status. One untimed warm-up first: a copied or freshly cloned project has a stale index, and the
@@ -1014,15 +1076,18 @@ esac
 # Process-start cost (#584/#585). Every toolkit script is many small process starts; exec.sh
 # alone makes hundreds. On a Windows machine whose antivirus scans each start, one start cost
 # 58-94 ms (vs ~1-3 ms on Linux/macOS), about 69 s of bookkeeping per exec before any build.
-# 20 starts of /bin/true (or `true` on PATH) measured with one clock read each side.
+# 20 starts of the real `true` binary (true_bin: not the builtin, not a hardcoded /bin/true, which
+# macOS lacks — #711) measured with one clock read each side. No binary found: not measured.
 _spawn_ms=""
-if command -v date >/dev/null 2>&1 && _t0=$(date +%s%N 2>/dev/null) && [ "${_t0%N}" = "$_t0" ]; then
-  _i=0; _tbin="$(command -v true 2>/dev/null)"; case "$_tbin" in /*) ;; *) _tbin=/bin/true ;; esac
+_tbin="$(true_bin)"
+if [ -z "$_tbin" ]; then :
+elif command -v date >/dev/null 2>&1 && _t0=$(date +%s%N 2>/dev/null) && [ "${_t0%N}" = "$_t0" ]; then
+  _i=0
   while [ $_i -lt 20 ]; do "$_tbin"; _i=$((_i + 1)); done
   _t1=$(date +%s%N); _spawn_ms=$(( (_t1 - _t0) / 20000000 ))
 elif [ -n "${EPOCHREALTIME:-}" ]; then
   _t0=${EPOCHREALTIME/[.,]/}; _i=0
-  while [ $_i -lt 20 ]; do /bin/true 2>/dev/null || true; _i=$((_i + 1)); done
+  while [ $_i -lt 20 ]; do "$_tbin" 2>/dev/null || true; _i=$((_i + 1)); done
   _t1=${EPOCHREALTIME/[.,]/}; _spawn_ms=$(( (_t1 - _t0) / 20000 ))
 fi
 if [ -z "$_spawn_ms" ]; then
@@ -1351,6 +1416,40 @@ fi
 
 # The setup step itself, shared by the had-mxcli and just-fetched-mxcli paths. Re-runs the
 # toolchain discovery on success — the cache did not exist the first time around.
+# Why the toolchain cannot be downloaded here, before the plan promises ~800 MB it cannot deliver.
+#   noapp   — no .mpr: no app yet, so no version to fetch for.
+#   nolinux — macOS or Git Bash: the CDN publishes Linux mxbuild only; `mxcli setup mxbuild`
+#             refuses (mxcli NativeMxBuildForSetup, issue #916). Studio Pro's bundled mxbuild is the
+#             only native one. Field run 2026-11-16: an empty folder on Windows, no Studio Pro, no
+#             Docker — four FAILs from the missing .mpr, then a 373 MB Linux download that could
+#             never have run there.
+toolchain_skip_reason() {
+  [ -n "$PROJECT_DIR" ] || return 0
+  if ! ls "$PROJECT_DIR"/*.mpr >/dev/null 2>&1 && ! ls "$PROJECT_DIR"/app/*.mpr >/dev/null 2>&1; then
+    echo noapp
+  else
+    case "$PLATFORM" in macos|gitbash) echo nolinux ;; esac
+  fi
+}
+toolchain_skip_say() {
+  case "$1" in
+    noapp)
+      bad "--install: no .mpr in $PROJECT_DIR — there is no Mendix app here yet, so there is no version to fetch mxbuild for."
+      note "Create the app first, then run doctor again:"
+      note "  Windows/macOS: Studio Pro > New app > Blank, saved in this folder, then close Studio Pro."
+      note "    Keep it out of OneDrive and on a short path without spaces (C:/Mendix/<app>, ~/Mendix/<app>)."
+      note "  Linux, Dev Container or cloud: ./mxcli new <Name> --version X.Y.Z --output-dir <empty folder>"
+      note "    — BEFORE 'mxcli init' (new refuses a folder that is not empty, and runs init itself)."
+      note "  An existing app: point doctor at the folder that holds its .mpr." ;;
+    nolinux)
+      _skv="$(mxtk_model_version "$(ls "$PROJECT_DIR"/*.mpr "$PROJECT_DIR"/app/*.mpr 2>/dev/null | head -1)" 2>/dev/null || true)"
+      bad "--install: no mxbuild can be downloaded for $PLATFORM — the Mendix CDN publishes Linux mxbuild only, and it cannot run here."
+      note "Install Studio Pro ${_skv:-in the app version}: doctor finds its bundled mxbuild by itself, nothing to download."
+      note "Or work in the Dev Container (Docker Desktop) or a cloud container, where the Linux mxbuild runs."
+      note "Studio Pro installed where doctor did not look? MENDIX_APP=<install root> in toolkit.env (see above)." ;;
+  esac
+}
+
 install_toolchain() {
   INSTALL_MPR="$(ls "$PROJECT_DIR"/*.mpr 2>/dev/null | head -1)"
   if [ -z "$INSTALL_MPR" ]; then
@@ -1375,13 +1474,25 @@ if [ "$INSTALL" -eq 1 ]; then
   # MDL session needs anyway) and the mxbuild toolchain (which the gate needs).
   NEED_TOOLCHAIN=1
   if [ -n "$MXBUILD" ] && [ -x "$MXBUILD" ] && probe_runs "$MXBUILD"; then NEED_TOOLCHAIN=0; fi
-  NEED_MXCLI=0
+  NEED_MXCLI=0; WRONG_MXCLI=""
   PMXCLI="$(find_project_mxcli 2>/dev/null || true)"
   if [ -n "$PROJECT_DIR" ] && [ -z "$PMXCLI" ]; then
     NEED_MXCLI=1
+  elif [ -n "$PMXCLI" ] && _wf="$(mxtk_mxcli_wrong_format "$PMXCLI" 2>/dev/null)"; then
+    # #728: a foreign-OS ./mxcli is as good as none. The fetch below sets it aside first, never overwrites.
+    NEED_MXCLI=1; WRONG_MXCLI="$PMXCLI"; PMXCLI=""
+    note "--install: $WRONG_MXCLI is a $_wf-format program built for another OS; it will be kept as $(basename "$WRONG_MXCLI").$_wf and the right build fetched."
   fi
 
-  if [ "$NEED_TOOLCHAIN" -eq 0 ] && [ "$NEED_MXCLI" -eq 0 ]; then
+  TOOLCHAIN_SKIP=""
+  if [ "$NEED_TOOLCHAIN" -eq 1 ]; then
+    TOOLCHAIN_SKIP="$(toolchain_skip_reason)"
+    if [ -n "$TOOLCHAIN_SKIP" ]; then toolchain_skip_say "$TOOLCHAIN_SKIP"; NEED_TOOLCHAIN=0; fi
+  fi
+
+  if [ "$NEED_TOOLCHAIN" -eq 0 ] && [ "$NEED_MXCLI" -eq 0 ] && [ -n "$TOOLCHAIN_SKIP" ]; then
+    note "--install: nothing else to download — the project mxcli is in place."
+  elif [ "$NEED_TOOLCHAIN" -eq 0 ] && [ "$NEED_MXCLI" -eq 0 ]; then
     ok "--install: nothing to download — a runnable mxbuild and the project mxcli are in place"
   elif [ -z "$PROJECT_DIR" ]; then
     bad "--install needs a project directory: bin/doctor.sh --install <project-dir>"
@@ -1499,6 +1610,13 @@ if [ "$INSTALL" -eq 1 ]; then
       else
         MXCLI_READY=1
         if [ "$NEED_MXCLI" -eq 1 ]; then
+          ASIDE_MXCLI=""
+          if [ -n "$WRONG_MXCLI" ] && [ -f "$WRONG_MXCLI" ]; then
+            # never overwrite an earlier set-aside file: take the first free name (mxcli.elf, mxcli.elf.1, ...)
+            ASIDE_MXCLI="$WRONG_MXCLI.$_wf"; _n=0
+            while [ -e "$ASIDE_MXCLI" ]; do _n=$((_n + 1)); ASIDE_MXCLI="$WRONG_MXCLI.$_wf.$_n"; done
+            mv "$WRONG_MXCLI" "$ASIDE_MXCLI"
+          fi
           note "fetching $MXCLI_ASSET from the mxcli releases..."
           if ! $MXCLI_FETCH "$PROJECT_DIR/$MXCLI_DEST" "$MXCLI_URL" && [ -n "$MXCLI_FALLBACK_ASSET" ]; then
             warn "$MXCLI_ASSET is not published for this mxcli version; trying $MXCLI_FALLBACK_ASSET (runs emulated)."
@@ -1509,8 +1627,19 @@ if [ "$INSTALL" -eq 1 ]; then
              && probe_runs "$PROJECT_DIR/$MXCLI_DEST"; then
             ok "mxcli fetched into the project root: $(probe_line)"
             PMXCLI="$PROJECT_DIR/$MXCLI_DEST"
+            # The binary is ~100 MB and per platform (the Dev Container's Linux mxcli and Git
+            # Bash's mxcli.exe coexist): never something to commit. Field case (#980): a
+            # `git add -A` after --install committed a 117 MB mxcli.exe.
+            if [ -e "$PROJECT_DIR/.git" ]; then
+              for _mx in mxcli.exe mxcli; do
+                git -C "$PROJECT_DIR" check-ignore -q --no-index "$_mx" 2>/dev/null && continue
+                gi_add "/$_mx" '# The mxcli binary (per platform, ~100 MB; bin/doctor.sh --install fetches it) — never committed' \
+                  && note "(added /$_mx to the project's .gitignore — the mxcli binary is per machine)"
+              done
+            fi
           else
             rm -f "$PROJECT_DIR/$MXCLI_DEST" 2>/dev/null
+            [ -n "$ASIDE_MXCLI" ] && [ -f "$ASIDE_MXCLI" ] && mv "$ASIDE_MXCLI" "$WRONG_MXCLI"
             MXCLI_READY=0
             bad "--install: fetching mxcli failed (network/proxy, or the binary would not run here)."
             note "Download it yourself into the project root, then re-run:  $MXCLI_URL"
@@ -1529,7 +1658,7 @@ GATE_OK=1
 # Studio Pro install (the root mxbuild and the bundled JRE are discovered under).
 if [ -n "$SP_APP" ]; then
   ok "Studio Pro install: $SP_APP"
-elif [ "$PLATFORM" = linux ]; then
+elif [ "$PLATFORM" = linux ] || [ "$PLATFORM" = wsl ]; then
   warn "no Studio Pro install (none exists for Linux)."
   note "A standalone mxbuild works instead: bin/doctor.sh --install <project-dir> downloads"
   note "one to ~/.mxcli (the container build's toolchain), or set MXBUILD_PATH=/path/to/mxbuild."
@@ -1540,13 +1669,14 @@ else
     note "the mxbuild gate; you still need Studio Pro to open the model yourself)."
   else
     bad "no Studio Pro install found — mxbuild and its bundled Java live inside it."
-    note "Two ways out:"
-    note "  1. No Studio Pro needed for the gate: bin/doctor.sh --install <project-dir>"
-    note "     downloads the standalone toolchain (same one the headless container build uses)."
-    note "  2. Install Mendix Studio Pro, or point past the discovery:"
+    note "On $PLATFORM the gate needs Studio Pro's own mxbuild: the Mendix CDN publishes Linux"
+    note "mxbuild only, so 'doctor.sh --install' cannot download one that runs here. Two ways out:"
+    note "  1. Install Mendix Studio Pro in the app's version, or point past the discovery:"
     note "     MENDIX_APP=<install root>   (macOS: /Applications/Mendix Studio Pro X.Y.Z.app,"
     note "                                  Windows: C:/Program Files/Mendix/X.Y.Z)"
     note "     MXBUILD_PATH=<mxbuild binary>   JAVA_HOME=<jdk/jre root>"
+    note "  2. Work in the Dev Container (Docker Desktop) or a cloud container, where the"
+    note "     downloaded Linux mxbuild runs."
   fi
 fi
 
@@ -1574,8 +1704,34 @@ else
     bad "mxbuild not found/executable: ${MXBUILD:-<none>}"
   fi
   note "Have Studio Pro? Point at it: MENDIX_APP=<its version folder> in toolkit.env (see above)."
-  note "No Studio Pro: bin/doctor.sh --install <project-dir> downloads a standalone mxbuild,"
-  note "like the container build. MXBUILD_PATH=<path to mxbuild> also works."
+  if [ "$PLATFORM" = linux ] || [ "$PLATFORM" = wsl ]; then
+    note "No Studio Pro: bin/doctor.sh --install <project-dir> downloads a standalone mxbuild,"
+    note "like the container build. MXBUILD_PATH=<path to mxbuild> also works."
+  else
+    note "No Studio Pro: on $PLATFORM there is no download that runs (the CDN mxbuild is Linux only) —"
+    note "install Studio Pro, or use the Dev Container. MXBUILD_PATH=<path to mxbuild> also works."
+  fi
+fi
+
+# Cached runtime complete? (#692) mxcli takes a runtime on its launcher jar alone; an incomplete one
+# kills `test --local` at startup with no verdict, and a green mxbuild above says nothing about it.
+# Silent when every cached runtime is complete (or none is cached). Never changes GATE_OK.
+if command -v mxtk_runtime_report >/dev/null 2>&1; then
+  _RV="$(mxtk_model_version 2>/dev/null || true)"
+  if ! _RR="$(mxtk_runtime_report "$_RV" "")"; then
+    warn "a cached Mendix runtime is incomplete — local tests can die at startup (#692)"
+    printf '%s\n' "$_RR" | while IFS= read -r l; do note "$l"; done
+  fi
+fi
+
+# Cached MxBuild of the model's version? `mxcli docker build` / `docker check` (and the page check)
+# fall back to the newest cached MxBuild/mx and print the path but no version warning; the toolkit's
+# gate matches versions, `run --local` / `test --local` use the exact version or refuse.
+# A warning only — never changes GATE_OK (the toolkit gate has its own refusal).
+if command -v mxtk_mxbuild_cache_gap >/dev/null 2>&1; then
+  if ! _MG="$(mxtk_mxbuild_cache_gap "$(mxtk_model_version 2>/dev/null || true)")"; then
+    warn "$_MG"
+  fi
 fi
 
 # Java: mxbuild is invoked with an explicit --java-exe-path; if none resolves, the gate skips.
@@ -1914,9 +2070,15 @@ if [ -n "$PROJECT_DIR" ]; then
     [ -n "$MPR" ] && ok "model: ${MPR#$PROJECT_DIR/}" || {
       warn "no .mpr found in the project root"
       note "If the model lives elsewhere, point doctor at the folder that contains it;"
-      note "a brand-new project gets its .mpr from 'mxcli init' or a Studio Pro export."; }
+      note "a brand-new project gets its .mpr from Studio Pro (New app > Blank, saved in this folder)"
+      note "or from './mxcli new <Name> --version X.Y.Z --output-dir <empty folder>' — 'mxcli init'"
+      note "creates no app. Run 'new' BEFORE 'init': it refuses a folder that is not empty and runs init itself."; }
     PMXCLI_PROBE="$(find_project_mxcli 2>/dev/null || true)"
-    if [ -n "$PMXCLI_PROBE" ]; then
+    _wf=""; [ -n "$PMXCLI_PROBE" ] && _wf="$(mxtk_mxcli_wrong_format "$PMXCLI_PROBE" 2>/dev/null)"
+    if [ -n "$_wf" ]; then
+      # #728: `mxcli new` on macOS leaves a Linux ./mxcli. Say so in words, before any probe.
+      mxcli_wrong_format_say "$PMXCLI_PROBE" "$_wf" "$PROJECT_DIR"
+    elif [ -n "$PMXCLI_PROBE" ]; then
       # Present is not enough — a wrong-platform binary is present, executable, and exits 126.
       MXCLI_EXIT=0
       probe_runs "$PMXCLI_PROBE" || MXCLI_EXIT=$?
@@ -1946,13 +2108,19 @@ if [ -n "$PROJECT_DIR" ]; then
     # Claude Code permissions (2026-10-06): which profile intake Q12 picked, whether the
     # settings files carry it, and what a project file cannot do. Greps only — no Python here.
     head_ "Claude Code permissions: $PROJECT_DIR"
+    # Only where Claude Code is. Another agent (Codex, Copilot, Cursor, OpenCode, ...) never reads
+    # .claude/, so a WARN here sent its user to install hooks that cannot fire (field run 2026-11-16).
+    if ! command -v claude >/dev/null 2>&1 && [ ! -d "$HOME/.claude" ] && [ -z "${MXTK_CLAUDE:-}" ]; then
+      note "skipped — Claude Code is not installed on this machine. These checks cover Claude Code only;"
+      note "other agents start from AGENTS.md, which mxcli init writes. (MXTK_CLAUDE=1 runs them anyway.)"
+    else
     PERM_PROFILE="$("$TOOLKIT_ROOT/bin/permission-profile.sh" "$PROJECT_DIR" 2>/dev/null)"
     PERM_FROM="$("$TOOLKIT_ROOT/bin/permission-profile.sh" "$PROJECT_DIR" --explain 2>/dev/null | sed -n 's/^from: //p')"
     ok "profile: ${PERM_PROFILE:-?} (from: ${PERM_FROM:-?})"
     PSET="$PROJECT_DIR/.claude/settings.json"
     PLOCAL="$PROJECT_DIR/.claude/settings.local.json"
     PERM_GAP=""
-    grep -qF '"Bash(./bin/exec.sh:*)"' "$PSET" 2>/dev/null || PERM_GAP="the safe-wrapper entries"
+    grep -qF '"Bash(./bin/exec.sh *)"' "$PSET" 2>/dev/null || PERM_GAP="the safe-wrapper entries"  # #780 spelling
     case "$PERM_PROFILE" in
       project|full) grep -qF '"Edit(/**)"' "$PSET" 2>/dev/null || PERM_GAP="${PERM_GAP:-the project-folder entries}" ;;
     esac
@@ -1997,6 +2165,7 @@ if [ -n "$PROJECT_DIR" ]; then
     note "your own default mode (~/.claude/settings.json): ${_um:-not set, so the Claude Code built-in default applies}"
     note "No prompts at all is your call, not the project's: set it in ~/.claude/settings.json, or start"
     note "'claude --dangerously-skip-permissions' only inside a container/VM. Deny/ask rules still apply."
+    fi
 
     # Property sets (#295) — see the header above ps_check. A full run checks (read-only);
     # --quick (what exec.sh runs when the mxcli version changes) only compares the receipt
@@ -2027,6 +2196,29 @@ if [ -n "$PROJECT_DIR" ]; then
       fi
     else
       note "property sets: NOT RUN — no .mpr or no runnable project mxcli (see above)"
+    fi
+
+    # Marketplace login (intake Q14). Only when architecture/fit-gap.md has a confirmed Buy
+    # (bin/lib/marketplace-check.sh mxtk_mkt_buys: awk only, no mxcli, no network). Detecting
+    # "logged in" would need `mxcli auth status`; the toolkit holds no captured output of that
+    # command to parse, so this does not guess — it says it did not check, and names the guide.
+    # Whether each Buy is INSTALLED is gate-check's Marketplace line / build-ready (SHOW MODULES).
+    if [ "$QUICK" != 1 ] && [ -r "$TOOLKIT_ROOT/bin/lib/marketplace-check.sh" ]; then
+      _fg=""
+      for _f in "$PROJECT_DIR/architecture/fit-gap.md" "$PROJECT_DIR"/analysis/*/architecture/fit-gap.md; do
+        [ -s "$_f" ] && { _fg="$_f"; break; }
+      done
+      if [ -n "$_fg" ]; then
+        . "$TOOLKIT_ROOT/bin/lib/marketplace-check.sh"
+        _buys="$(mxtk_mkt_buys "$_fg" | awk -F'\t' '$1=="confirmed"{printf "%s%s", s, $2; s=", "}')"
+        if [ -n "$_buys" ]; then
+          head_ "Marketplace: $PROJECT_DIR"
+          note "Marketplace login: not checked (the toolkit has no captured 'mxcli auth status' output to read a login from, so it does not guess)"
+          note "confirmed Buy in ${_fg#$PROJECT_DIR/}: $_buys — 'mxcli marketplace install' needs a Mendix PAT"
+          note "set one up: skills/learned-constants-and-secrets.md § \"Creating a PAT for Marketplace installs\""
+          note "installed or not: bin/gate-check.sh $PROJECT_DIR build-ready (reads SHOW MODULES)"
+        fi
+      fi
     fi
   fi
 fi
@@ -2138,7 +2330,7 @@ gate_selftest() {
   # this self-test would then report as "gate cannot read mxbuild's error file", a false FAIL
   # on a healthy gate (reported 2026-09-22 by Yvann).
   model_dir="$(dirname "$MPR")"
-  copy_excl=".git deployment node_modules .mpr-snapshots"
+  copy_excl=".git deployment node_modules .mpr-snapshots .mxtk"
   copy_ok=1
   for entry in "$model_dir"/* "$model_dir"/.[!.]*; do
     [ -e "$entry" ] || continue
@@ -2291,6 +2483,12 @@ if [ -n "$PROJECT_DIR" ] && [ -f "$_lb" ] && [ -n "$_lb_now" ]; then
 fi
 
 head_ "Verdict"
+# Leftover mxbuild helpers in the summary too (#708): they are what turns a later build into exit 137.
+if [ "$MH_CAN" = 1 ]; then
+  mh_fmt_mb "$((MH_KB / 1024))"
+  if [ "$MH_N" -gt 0 ]; then note "orphaned deno (mxbuild helper) processes over $((MH_MIN_AGE / 60)) min old: $MH_N, holding $MH_FMT; stop them with bin/doctor.sh --cleanup"
+  else note "orphaned deno (mxbuild helper) processes over $((MH_MIN_AGE / 60)) min old: 0"; fi
+fi
 
 # Leave a dated receipt in the project so gate-check can tell "doctor ran and passed" from
 # "nobody ever ran doctor here". Informational only — nothing gates on it, because a machine
@@ -2312,23 +2510,20 @@ if [ -n "$PROJECT_DIR" ] && [ -d "$PROJECT_DIR" ]; then
   # trips clean-tree hooks on an untracked file doctor itself wrote (field case: a stop
   # hook demanding it be committed, 2026-09-02).
   if [ -d "$PROJECT_DIR/.git" ] && ! git -C "$PROJECT_DIR" check-ignore -q .claude/.doctor-receipt 2>/dev/null; then
-    printf '\n# Machine-local toolkit marker (doctor.sh preflight receipt)\n/.claude/.doctor-receipt\n' \
-      >> "$PROJECT_DIR/.gitignore" 2>/dev/null || true
-    note "(added /.claude/.doctor-receipt to the project's .gitignore — the receipt is machine-local)"
+    gi_add /.claude/.doctor-receipt '# Machine-local toolkit marker (doctor.sh preflight receipt)' \
+      && note "(added /.claude/.doctor-receipt to the project's .gitignore — the receipt is machine-local)"
   fi
   # toolkit.env holds this machine's paths — never something to commit.
   if [ -d "$PROJECT_DIR/.git" ] && ! git -C "$PROJECT_DIR" check-ignore -q .claude/toolkit.env 2>/dev/null; then
-    printf '\n# Machine-local tool locations (bin/doctor.sh / project-bin/_common.sh)\n/.claude/toolkit.env\n' \
-      >> "$PROJECT_DIR/.gitignore" 2>/dev/null || true
-    note "(added /.claude/toolkit.env to the project's .gitignore — it holds this machine's paths)"
+    gi_add /.claude/toolkit.env '# Machine-local tool locations (bin/doctor.sh / project-bin/_common.sh)' \
+      && note "(added /.claude/toolkit.env to the project's .gitignore — it holds this machine's paths)"
   fi
   # The progress report's session cache holds absolute session-log paths (user name, session ids).
   # -e, not -d: in a git worktree .git is a file. --no-index: a tracked file is never "ignored" otherwise,
   # and the line would be appended again on every run.
   if [ -e "$PROJECT_DIR/.git" ] && ! git -C "$PROJECT_DIR" check-ignore -q --no-index .claude/progress-report-sessions.txt 2>/dev/null; then
-    printf '\n# Machine-local progress report session cache (absolute session-log paths)\n/.claude/progress-report-sessions.txt\n' \
-      >> "$PROJECT_DIR/.gitignore" 2>/dev/null || true
-    note "(added /.claude/progress-report-sessions.txt to the project's .gitignore — the cache is machine-local)"
+    gi_add /.claude/progress-report-sessions.txt '# Machine-local progress report session cache (absolute session-log paths)' \
+      && note "(added /.claude/progress-report-sessions.txt to the project's .gitignore — the cache is machine-local)"
   fi
   if [ -e "$PROJECT_DIR/.git" ] && git -C "$PROJECT_DIR" ls-files --error-unmatch .claude/progress-report-sessions.txt >/dev/null 2>&1; then
     note "(.claude/progress-report-sessions.txt is already tracked by git; untrack it with: git rm --cached .claude/progress-report-sessions.txt)"

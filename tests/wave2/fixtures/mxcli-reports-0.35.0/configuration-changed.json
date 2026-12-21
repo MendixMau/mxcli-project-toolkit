@@ -1,0 +1,68 @@
+{
+  "kind": "configuration",
+  "schema": 1,
+  "project": "ExampleApp",
+  "generated": "2026-12-10 08:05",
+  "mxcli": "v0.35.0",
+  "method": [
+    "Read from the model through the mxcli catalog: constants and their run-configuration values, consumed REST services (`CATALOG.CONSUMED_REST_SERVICES`, base URL literal or constant), scheduled events, published REST and OData services, and microflow source (`CATALOG.SOURCE`) for constant uses (`@Module.Name`), REST call locations and literal credentials.",
+    "A constant must be set when it has no default or a placeholder one; it is wrong unless overridden when its default points at localhost, a private address or a test host (test, staging, acc, dev, example.com, …); a default that looks like a secret is the security report's finding and is masked here.",
+    "A location is fixed in the model when it is a literal URL: no environment can change it. One built from a constant is configurable.",
+    "The lifecycle microflows are the project settings' after-startup, before-shutdown and health-check microflows, with what their call closure writes and calls."
+  ],
+  "limits": [
+    "This page does not read the deployment portal, a pipeline or an environment's constant values: it lists what they must supply, not what they do supply.",
+    "Scheduled events are switched on or off per environment in the cloud portal (or the runtime's settings on premises); the model's own flag only applies locally.",
+    "Constants read by Java actions, JavaScript actions or widgets are not seen as used. Consumed OData services, web service calls and database connections take their locations from settings this page does not read yet.",
+    "Web-service users and the accounts a published service's callers need are created in each environment; the page lists the services, not the accounts."
+  ],
+  "data": {
+    "scope": {
+      "app": [
+        "FailMod",
+        "MyFirstModule",
+        "ExampleMod"
+      ],
+      "outside": [
+        "Administration",
+        "Atlas_Core",
+        "Atlas_Web_Content",
+        "DataWidgets",
+        "FeedbackModule",
+        "NanoflowCommons",
+        "System",
+        "WebActions"
+      ]
+    },
+    "sourceIndexed": true,
+    "constants": [
+      {
+        "name": "ExampleMod.ApiBaseUrl",
+        "type": "String",
+        "default": "http://localhost:8080/api",
+        "need": "wrong unless overridden",
+        "reason": "the default points at localhost; no use found in the model (a Java action or a page can still read it)"
+      },
+      {
+        "name": "ExampleMod.ApiKey",
+        "type": "String",
+        "default": "•••• (24 characters)",
+        "masked": true,
+        "need": "secret in the model",
+        "reason": "the default looks like a secret; see the security report; no use found in the model (a Java action or a page can still read it)"
+      },
+      {
+        "name": "ExampleMod.NoDefault",
+        "type": "String",
+        "default": "",
+        "need": "must be set",
+        "reason": "no usable default; no use found in the model (a Java action or a page can still read it)"
+      }
+    ],
+    "endpoints": null,
+    "credentials": null,
+    "scheduled": null,
+    "lifecycle": null,
+    "published": null
+  }
+}

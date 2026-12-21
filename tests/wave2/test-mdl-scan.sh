@@ -11,7 +11,7 @@
 # the proof is the bug log's captured output.
 #
 #   R  every rules-file row has <id>.bad.mdl + <id>.good.mdl; bad fires that id, on the key
-#      line, exit 1; good is silent, exit 0; keys and evidence are verbatim in the ledger
+#      line, exit 1; good is silent, exit 0; keys and evidence are verbatim in the ledger or its archives
 #   P  every rule id is marked as scanner-enforced in learned-mdl-preflight.md, and only those
 #   C  clean corpus: the StyleGallery example (applied, 0 errors in mx check) — no hit
 #   L  lexer: comments are not scanned, `--` inside a string literal is not a comment,
@@ -35,6 +35,7 @@ case "$EXEC_SH" in /*) ;; *) EXEC_SH="$PWD/$EXEC_SH" ;; esac
 FX="$TOOLKIT/tests/wave2/fixtures/mdl-scan"
 RULES="$TOOLKIT/bin/lib/mdl-scan-rules.tsv"
 LEDGER="$TOOLKIT/bug-logs/mxcli-bugs.md"
+ARCHIVES="$(ls "$TOOLKIT"/bug-logs/archive-resolved-*.md 2>/dev/null)"   # an archived entry still holds its captured bad MDL
 PREFLIGHT="$TOOLKIT/skills/learned-mdl-preflight.md"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/mdlscan.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
@@ -53,18 +54,18 @@ for id in $IDS; do
   nk=0; miss=""
   while IFS= read -r k; do
     nk=$((nk+1))
-    grep -qF -- "$k" "$LEDGER" || grep -qF -- "$k" "$PREFLIGHT" || miss="$miss [$k]"
+    grep -qF -- "$k" "$LEDGER" $ARCHIVES || grep -qF -- "$k" "$PREFLIGHT" || miss="$miss [$k]"
   done <<EOF
 $(sed -n 's/^-- key: //p' "$b" "$g")
 EOF
   ne=0
   while IFS= read -r e; do
     [ -n "$e" ] || continue
-    ne=$((ne+1)); grep -qF -- "$e" "$LEDGER" || miss="$miss [evidence: $e]"
+    ne=$((ne+1)); grep -qF -- "$e" "$LEDGER" $ARCHIVES || miss="$miss [evidence: $e]"
   done <<EOF
 $(sed -n 's/^-- evidence: //p' "$b")
 EOF
-  [ "$ne" -ge 1 ] && [ -z "$miss" ] && ok "$id: $nk key(s) + $ne evidence line(s) verbatim in the ledger" \
+  [ "$ne" -ge 1 ] && [ -z "$miss" ] && ok "$id: $nk key(s) + $ne evidence line(s) verbatim in the ledger or its archives" \
     || bad "$id: not captured (evidence lines: $ne) —$miss"
   sev="$(awk -F'\t' -v id="$id" '$1 == id { print $3 }' "$RULES")"
   want=3; [ "$sev" = block ] && want=1

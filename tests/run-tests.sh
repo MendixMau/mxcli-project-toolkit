@@ -320,6 +320,32 @@ awk '{ sub(/detail — Someone/, "detail, reworded — Someone"); print }' "$D/C
   && mv "$D/.cl" "$D/CHANGELOG.md"; commitpr "$D"
 assert "editing an existing entry is not blamed" 0 bash -c "cd '$D' && bash '$DISC' master"
 
+# Rule 2's in-PR duplicate check counts only numbers the PR invents. An archive PR moves an entry
+# to an archive file and leaves its pointer heading behind, so the existing number is "added" in
+# two files (field case, 2026-12-01: BUG-93 in the v0.33.1 retest PR) — that is not a duplicate.
+mkbugs() {  # mkbugs <name> — like mkpr, with bug-logs/mxcli-bugs.md holding BUG-01 on master
+  local d="$WORK/pr-$1"; mkdir -p "$d/bin" "$d/bug-logs"
+  ( cd "$d" && git init -q . && git config user.email t@example.com && git config user.name t \
+    && git checkout -q -b master )
+  printf '# Changelog\n\n## Unreleased\n- fix(bin): **old entry.** detail — Someone\n' > "$d/CHANGELOG.md"
+  printf '# Bugs\n\nintro line\n\n## BUG-01: old bug\n\nbody one\nbody two\n\n## BUG-02: other\n\nbody\n' > "$d/bug-logs/mxcli-bugs.md"
+  ( cd "$d" && git add -- CHANGELOG.md bug-logs && git commit -q -m base && git checkout -q -b pr )
+  echo "$d"
+}
+D="$(mkbugs archivemove)"
+printf '# Archive\n\n## BUG-01: old bug\n\nbody one\nbody two\n' > "$D/bug-logs/archive-resolved-x.md"
+printf '# Bugs\n\nintro line\n\n## BUG-02: other\n\nbody\n\n## BUG-01: old bug\n\n**RESOLVED — see archive.**\n' > "$D/bug-logs/mxcli-bugs.md"
+addentry "$D" '- log(bug-logs): **archive.** detail — A project'
+( cd "$D" && git add -- CHANGELOG.md bug-logs && git commit -q -m pr )
+assert "archiving an existing BUG number is not a duplicate" 0 bash -c "cd '$D' && bash '$DISC' master"
+
+D="$(mkbugs inventtwice)"
+printf '\n## BUG-03: new one\n\nx\n' >> "$D/bug-logs/mxcli-bugs.md"
+printf '# Archive\n\n## BUG-03: also new\n\ny\n' > "$D/bug-logs/archive-resolved-x.md"
+addentry "$D" '- log(bug-logs): **two new.** detail — A project'
+( cd "$D" && git add -- CHANGELOG.md bug-logs && git commit -q -m pr )
+assert "the same new BUG number added twice still fails" 1 bash -c "cd '$D' && bash '$DISC' master"
+
 echo
 
 # ---------------------------------------------------------------------------

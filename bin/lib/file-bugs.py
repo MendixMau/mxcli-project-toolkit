@@ -8,6 +8,7 @@ that passes the scan without a y/N (--auto). Only two repos are ever addressed; 
 import argparse, datetime, ipaddress, json, os, re, shutil, subprocess, sys, tempfile, unicodedata, urllib.parse
 
 TARGETS = {"mxcli": "mendixlabs/mxcli", "toolkit": "MendixMau/mxcli-project-toolkit"}
+TOOLKIT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ALLOWED_REPOS = tuple(v.lower() for v in TARGETS.values())
 URL_MAX = 6000
 TITLE_URL_MAX = 1200
@@ -69,6 +70,35 @@ RE_URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s)>\]\"',;]*[^\s)>\]\"',;.]")
 # any dotted name whose last label is lowercase letters and not a file extension (all TLDs, no fixed list)
 RE_BARE = re.compile(r"(?<![\w.@/\\-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?P<tld>[a-z]{2,24}|[A-Z]{2,24})\b(?::\d+)?"
                      r"(?:/[^\s)>\]\"',;]*[^\s)>\]\"',;.])?")
+# Dotted names that are code, not hosts (#646). Only these shapes, each kept only when no deny
+# pattern matches it (deny and name matching still run over the kept text afterwards):
+#   os.path.join( / path.join(   2-3 identifier labels directly followed by "(" whose FIRST label is a
+#                                known runtime object or module (CALL_ROOTS); acme.sap( or
+#                                erp.acme.dmz( stay hosts, since an unlisted first label may be a client;
+#                                a middle label outside CALL_SUBMODULES becomes <name>
+#   org.<org>.common.service.lib a reversed-domain package of 3+ lowercase identifier labels: the
+#                                organisation label (2nd) is replaced unless it is a public one
+#                                (PKG_PUBLIC_ORGS), the rest of the shape kept
+#   java.util.concurrent         a JDK/platform root with a known stdlib 2nd label: kept whole
+#                                (java.acme.orders becomes java.<org>.orders)
+RE_CALL = re.compile(r"^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){1,2}$")
+RE_PKG = re.compile(r"^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*){2,}$")
+PKG_ORG_ROOTS = set("com org net io nl de be fr uk ch at dk se no fi es it eu edu gov".split())
+PKG_PLATFORM_ROOTS = set("java javax jakarta android androidx kotlin kotlinx scala jdk sun".split())
+CALL_ROOTS = set("""os fs path json JSON Math Object Array String Number Boolean Promise Date RegExp Buffer console
+process require module exports child_process util crypto window document sys re shutil subprocess pathlib glob
+System Arrays Collections List Map Set Optional Objects Files Paths Path Integer Long Thread
+this self super""".split())
+# a 3-label call keeps its middle label only when it is one of these (os.path.join, fs.promises.readFile,
+# System.out.println); path.acme.dmz( becomes path.<name>.dmz(
+CALL_SUBMODULES = set("path posix win32 promises out err in prototype props state constructor".split())
+# java.util.concurrent stays whole; java.acme.orders becomes java.<org>.orders
+PKG_STD_SUBPKGS = set("""util io nio net lang time text sql math security beans awt rmi xml swing crypto annotation
+servlet inject ws persistence validation transaction json collections coroutines serialization jvm reflect concurrent
+app os view widget content internal misc""".split())
+PKG_PUBLIC_ORGS = set("springframework apache junit slf4j mendix google fasterxml hibernate eclipse jetbrains".split())
+CALL_TLD_NOT = set("com org net io dev app co uk de nl be fr eu ch at us info biz cloud local lan corp internal intra "
+                   "int edu gov mil".split())
 _SEG = r"[^\\/\s\"',;)]+(?: [\w.-]+){0,2}"
 RE_PATH = re.compile(r"(?i:/(?:users|home)/)(?:" + _SEG + r"[\\/]+)*[^\s\"',;)]*"
                      r"|(?i:[a-z]:\\+users\\+)(?:" + _SEG + r"\\+)*[^\s\"',;)]*"
@@ -77,6 +107,37 @@ RE_IP4 = re.compile(r"(?<![\w.])(?<!v)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25
 RE_IP6 = re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|[0-9A-Fa-f:]*::[0-9A-Fa-f:]*)(?:%\w+)?(?![\w:])")
 RE_OPAQUE = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])")
 RE_HEXTOK = re.compile(r"(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])")
+HOST_WORD = r"(?:host|server|endpoint|address|domain|url|uri)"
+# Ordinary English words that spell a host word without naming a server: secu-URI-ty (#916, #937).
+HOST_WORD_WORDS = ("insecurity", "securities", "security", "insecure", "curiosity", "curious", "during",
+                   "obscurity", "maturity", "impurity", "purity", "furious", "luxurious", "injurious")
+
+
+# Words that start prose and are never a server name: the only values the exemption below lets through.
+PROSE_STARTERS = set("the a an each every this that these those all any some no our your its their".split())
+
+
+def not_host_key(k, v):
+    """The one exemption from master's config-key match: every host word in the key sits inside one of
+    HOST_WORD_WORDS AND the value is one of PROSE_STARTERS. "security": "The admin role ..." made 'The'
+    a host everywhere (#916). Any other key or value is matched exactly as before, so 'security: secgw01',
+    'security: ldapprod' and 'security.ldap.url: ...' are still hosts."""
+    masked = k.lower()
+    for w in HOST_WORD_WORDS:
+        masked = masked.replace(w, "#" * len(w))
+    return re.search(HOST_WORD, masked) is None and v.lower() in PROSE_STARTERS
+
+
+def path_shaped(s):
+    """A slash path made only of lowercase segments (tests/wave2/test-journey-preflight.sh) is words, not an
+    opaque secret (#932). Random base64 is mixed-case and may carry + or =, so it stays refused; a segment of
+    32+ characters, or an unbroken letter/digit run of 9+ that holds a digit (abc123def456ghi7/jkl890...,
+    0123456789abcdef/...), is never exempt: words like wave2 or x2 are short."""
+    segs = s.split("/")
+    return (len(segs) > 1 and "+" not in s and "=" not in s and
+            all(len(x) < 32 and re.fullmatch(r"[a-z0-9._-]*", x) and
+                not any(re.search(r"\d", r) for r in re.findall(r"[a-z0-9]{9,}", x))
+                for x in segs))
 RE_VERCTX = re.compile(r"(?i)\b(?:mendix|studio\s*pro|mxbuild|mxcli|toolkit|runtime|version|v)\W{0,3}$")
 RE_COMMITCTX = re.compile(r"(?i)\b(?:commit|sha)\W{0,3}$")
 RE_VER = re.compile(r"\bv?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.]+)?")
@@ -164,6 +225,29 @@ def name_pat(name, sub=None):
     return r"(?:(?<![A-Za-z0-9])(?i:" + core + r")|(?<=[a-z0-9])" + cap + r")(?![a-z0-9])"
 
 
+def attr_pat(name):
+    """Attribute names (#759). They come from the model, and many are plain English (Round, Used), so
+    the rule is tighter than name_pat's. A distinctive one still matches in any case and with anything
+    after it (Kundennummer2, kundennummerold, KundennummerCheck), but only where an identifier segment
+    starts: the attribute Round no longer turns "Workaround" into "WorkaAttr1", and ACT_Round_Save,
+    $w/Round and myRound are still caught (so is a whole word "round": case-insensitive, as before). A weak one (short or a common word: Used) matches as a whole
+    word or segment in its model spelling only, so "used" in prose survives and $w/Used does not.
+    Known limits, accepted for readable reports (were redacted before #759): a distinctive attribute
+    inside a lowercase compound (`prekundennummer`) and a weak one in all caps (`USED`) are left in
+    clear. Module and entity names still go through name_pat; hosts, emails and paths are unaffected."""
+    n = norm(name)
+    core = LB.join(re.escape(c) for c in n)
+    seg = r"(?<=[a-z0-9])" + LB.join(re.escape(c) for c in n[:1].upper() + n[1:])
+    if not is_weak(n):
+        return r"(?:(?<![A-Za-z0-9])(?i:" + core + r")|" + seg + r")"
+    return r"(?:(?<![A-Za-z0-9])" + core + r"|" + seg + r")(?![a-z0-9])"
+
+
+# A deny pattern that matches this is not a name: it matches ordinary text (#759). `\b.\b`, written by
+# `init-project.sh .` before the fix, turned every space and hyphen into <redacted>.
+DENY_PROBES = ("", " ", "a-b c")
+
+
 def _toolkit_names():
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.normpath(os.path.join(here, "..", ".."))
@@ -178,6 +262,10 @@ def _toolkit_names():
                         names.add(stem)
         except OSError:
             pass
+    # the toolkit's and a scaffolded project's own top-level files: public names, never a client's
+    # (a fixed list, not a directory listing: an untracked scratch file in the clone root is not public)
+    names.update("CLAUDE.md CLAUDE.local.md AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md CONVERSION-RUNBOOK.md "
+                 "ROUTING.md PROJECT.md intake.md toolkit-guide.html".split())
     return names
 
 
@@ -213,9 +301,25 @@ def ip6_ok(s):
         return False
 
 
-def host_hit(m):
-    tld = m.group("tld")
-    return tld.lower() not in FILE_EXT and not split_allowed(m.group(0))
+def code_form(m, deny):
+    """What a RE_BARE match that is code becomes (see RE_CALL / RE_PKG), or None when it is a host."""
+    s, txt = m.group(0), m.string
+    if any(rx.search(s) for rx in deny):
+        return None
+    labels = s.split(".")
+    # the call may end in a camelCase method RE_BARE stops before: fs.promises + .readFile(
+    tail = re.match(r"(\.[A-Za-z_$][\w$]*)?\(", txt[m.end():m.end() + 80])
+    chain = labels + ([tail.group(1)[1:]] if tail and tail.group(1) else [])
+    if RE_CALL.match(s) and tail and len(chain) <= 3 and labels[0] in CALL_ROOTS:
+        if len(chain) == 3 and chain[1] not in CALL_SUBMODULES:
+            return ".".join([labels[0], "<name>"] + labels[2:])
+        return s
+    if RE_PKG.match(s):
+        if labels[0] in PKG_PLATFORM_ROOTS:
+            return s if labels[1] in PKG_STD_SUBPKGS else ".".join([labels[0], "<org>"] + labels[2:])
+        if labels[0] in PKG_ORG_ROOTS:
+            return ".".join([labels[0], labels[1] if labels[1] in PKG_PUBLIC_ORGS else "<org>"] + labels[2:])
+    return None
 
 
 def hex_ok(t, m):
@@ -228,6 +332,7 @@ class Redactor:
         self.project = project
         self.warnings = []
         self.bad_deny = []
+        self.own_deny = 0
         self.deny = self._load_deny()
         self.users = self._users()
         self.hosts = self._hosts() | self._config_hosts()
@@ -240,15 +345,32 @@ class Redactor:
     def _load_deny(self):
         """$LEAKGUARD_DENY is a regex value like check-no-client-data.sh reads it ('Foo|Bar'); a value
         that names an existing file is read as a file of one pattern per line. The project's
-        .leakguard-deny is read as well. An invalid pattern is recorded in bad_deny."""
+        .leakguard-deny is read as well, and so is the toolkit clone's own .leakguard-deny
+        ($MXTK_LEAKGUARD_DENYFILE overrides it, as in init-project.sh), where init-project.sh registers
+        every scaffolded project's name (#645). That list redacts but does not count as this project's
+        deny list (own_deny): it holds other projects' names, not this client's. An invalid pattern is
+        recorded in bad_deny."""
         pats = []
 
         def add(pat, src):
             try:
-                pats.append(re.compile(pat, re.I))
-                return
+                rx = re.compile(pat, re.I)
             except re.error:
-                pass
+                rx = None
+            if rx is not None:
+                if not any(rx.search(p) for p in DENY_PROBES):
+                    pats.append(rx)
+                elif not re.search(r"[^\W_]{3,}", pat):
+                    # holds no name at all (`\b.\b`, `\b\b`): dropping it loses nothing. Unicode-aware, so
+                    # `Öko|` counts as a name (review of #815)
+                    self.warnings.append("deny pattern `%s` matches ordinary text (empty, a space, a hyphen or a "
+                                         "one-letter word), so it is ignored. Remove that line from %s"
+                                         % (pat[:60], src))
+                else:
+                    # holds a name but also matches everything (`Acme|Initrode|`, `(Acme)?`): fail closed,
+                    # since dropping it would post those names in clear (review of #815)
+                    self.bad_deny.append("%s: %r matches ordinary text" % (src, pat[:60]))
+                return
             # invalid as a whole: nothing is kept, posting/--links/--json are refused until it is fixed
             self.bad_deny.append("%s: %r" % (src, pat[:60]))
 
@@ -258,13 +380,19 @@ class Redactor:
             files.insert(0, env)
         elif env:
             add(env, "$LEAKGUARD_DENY")
-        for f in files:
+        tk = os.environ.get("MXTK_LEAKGUARD_DENYFILE") or os.path.join(TOOLKIT_ROOT, ".leakguard-deny")
+        for f in files + [None, tk]:
+            if f is None:
+                self.own_deny = len(pats)
+                continue
             if not os.path.isfile(f):
                 continue
             for ln in open(f, errors="replace"):
                 ln = ln.strip()
                 if ln and not ln.startswith("#"):
-                    add(norm(ln), f)
+                    add(norm(ln), f if f != tk else
+                        "%s (the toolkit clone's denylist: bin/init-project.sh appends each new project's name to "
+                        "it; fix or remove that line there)" % f)
         return pats
 
     def _generic(self, w):
@@ -298,7 +426,7 @@ class Redactor:
         out, seen = set(), 0
         p = self.project
         dirs = [p] + [os.path.join(p, d) for d in ("config", "configs", "deployment", "settings", "docker", "env", "conf")]
-        kv = re.compile(r"(?i)\b[\w.-]*(?:host|server|endpoint|address|domain|url|uri)[\w.-]*[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+)")
+        kv = re.compile(r"(?i)\b([\w.-]*(?:host|server|endpoint|address|domain|url|uri)[\w.-]*)[\"']?\s*[:=]\s*[\"']?([^\s\"',;#}]+)")
         for d in dirs:
             if not os.path.isdir(d):
                 continue
@@ -312,7 +440,7 @@ class Redactor:
                     txt = norm(open(fp, errors="replace").read(200000))
                 except OSError:
                     continue
-                vals = kv.findall(txt) + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
+                vals = [v for k, v in kv.findall(txt) if not not_host_key(k, v)] + re.findall(r"://(?:[^/\s@\"']*@)?([^/\s:\"'?#]+)", txt)
                 for v in vals:
                     v = re.sub(r"^(?:[a-z][a-z0-9+.-]*:)+//", "", v, flags=re.I)
                     v = re.sub(r"^[^/@]*@", "", v).split("/")[0].split(":")[0].strip("[]")
@@ -380,9 +508,11 @@ class Redactor:
         self.matchers = []
         if self.app:
             self.matchers.append((self.app, "App1", name_pat(self.app)))
-        for table in (self.mods, self.ents, self.docs, self.attrs):
+        for table in (self.mods, self.ents, self.docs):
             for n, tok in table.items():
                 self.matchers.append((n, tok, name_pat(n)))
+        for n, tok in self.attrs.items():
+            self.matchers.append((n, tok, attr_pat(n)))
         for u in self.users:
             self.matchers.append((u, "<user>", name_pat(u)))
         for h in self.hosts:
@@ -409,7 +539,14 @@ class Redactor:
         t = RE_EMAIL.sub("<email>", t)
         t = RE_URL.sub(lambda m: hold(url_clean(m.group(0))) if url_clean(m.group(0)) != "<url>" else "<url>", t)
         t = RE_PATH.sub("<path>", t)
-        t = RE_BARE.sub(lambda m: "<host>" if host_hit(m) else (hold(split_allowed(m.group(0))[0]) if split_allowed(m.group(0)) else m.group(0)), t)
+        def bare(m):
+            if split_allowed(m.group(0)):
+                return hold(split_allowed(m.group(0))[0])
+            if m.group("tld").lower() in FILE_EXT:
+                return m.group(0)
+            c = code_form(m, self.deny)
+            return "<host>" if c is None else c
+        t = RE_BARE.sub(bare, t)
         t = RE_IP6.sub(lambda m: "<ip>" if ip6_ok(m.group(0)) else m.group(0), t)
         t = RE_IP4.sub(lambda m: m.group(0) if RE_VERCTX.search(t[max(0, m.start() - 24):m.start()]) else "<ip>", t)
         for rx in self.deny:
@@ -450,7 +587,7 @@ class Redactor:
         if any(ip6_ok(m.group(0)) for m in RE_IP6.finditer(t)):
             bad.append("IPv6 address")
         for m in RE_BARE.finditer(t):
-            if m.group("tld").lower() not in FILE_EXT and not url_ok(m.group(0)):
+            if m.group("tld").lower() not in FILE_EXT and not url_ok(m.group(0)) and code_form(m, self.deny) is None:
                 bad.append("hostname " + m.group(0)[:40])
         for m in RE_KV.finditer(t):
             if m.group(4).strip("\"'") != "<redacted>":
@@ -460,6 +597,8 @@ class Redactor:
                 bad.append("secret flag " + m.group(1))
         for m in RE_OPAQUE.finditer(t):
             s = m.group(0)
+            if path_shaped(s):
+                continue
             if RE_HEXTOK.fullmatch(s):
                 if not hex_ok(t, m):
                     bad.append("opaque string " + s[:12] + "...")
@@ -501,15 +640,45 @@ def text_of(v):
     return str(v or "")
 
 
-def versions_line(vers):
-    """Only version-shaped strings, taken from the row and never run through redact()."""
-    items = vers.items() if isinstance(vers, dict) else [("version", vers)]
-    out = []
-    for k, v in items:
-        m = RE_VER.search(str(v or ""))
+RE_DESCRIBE = re.compile(r"\bv?\d+(?:\.\d+){1,3}-\d+-g[0-9a-f]{7,12}\b")
+RE_SHA = re.compile(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])")
+
+
+def toolkit_version(project):
+    """The toolkit a bug was seen on, when the row has none (#646): PROJECT.md's `Toolkit commit:`
+    line (the session-start ritual keeps it fresh), else git describe of this toolkit clone, marked
+    (at filing). A sha is cut to 12 characters: a full 40-hex one reads as an opaque token to the scan."""
+    pm = os.path.join(project, "PROJECT.md")
+    if os.path.isfile(pm):
+        for ln in open(pm, errors="replace"):
+            m = re.match(r"(?i)^[\s*>-]*toolkit commit\s*\**\s*:\s*\**\s*`?([0-9a-f]{7,40})\b", ln)
+            if m:
+                return m.group(1)[:12]
+    d = sh(["git", "-C", TOOLKIT_ROOT, "describe", "--tags", "--always"]).stdout.strip()
+    return (d + " (at filing)") if d else ""
+
+
+def versions_line(vers, project=None):
+    """Only version-shaped strings, taken from the row and never run through redact(). A toolkit
+    value may also be git-describe output or a commit sha; a row without one gets toolkit_version()."""
+    vers = dict(vers) if isinstance(vers, dict) else ({"version": vers} if vers else {})
+    out, has_tk = [], False
+    for k, v in vers.items():
+        v = str(v or "")
+        m = RE_DESCRIBE.search(v) or RE_VER.search(v)
+        if not m and str(k) == "toolkit":
+            m = RE_SHA.search(v)
         k = re.sub(r"[^A-Za-z0-9 _-]", "", str(k))[:16]
         if m and k:
-            out.append("%s %s" % (k, m.group(0)))
+            val = m.group(0)[:12] if RE_SHA.fullmatch(m.group(0)) else m.group(0)
+            out.append("%s %s" % (k, val))
+            has_tk = has_tk or k == "toolkit"
+    if not has_tk and project is not None:
+        tv = toolkit_version(project)
+        m = tv and (RE_DESCRIBE.match(tv) or RE_VER.match(tv) or RE_SHA.match(tv))
+        if m:
+            val = m.group(0)[:12] if RE_SHA.fullmatch(m.group(0)) else m.group(0)
+            out.append("toolkit " + val + (" (at filing)" if tv.endswith("(at filing)") else ""))
     return ", ".join(out) or "not recorded"
 
 
@@ -520,7 +689,7 @@ def build(r, b):
     if b.get("workaround"):
         parts.append("### Workaround\n" + text_of(b["workaround"]))
     title = re.sub(r"\s+", " ", r.redact(str(b.get("title", ""))))
-    body = "**Versions:** " + versions_line(b.get("versions")) + "\n\n" + r.redact("\n\n".join(parts))
+    body = "**Versions:** " + versions_line(b.get("versions"), r.project) + "\n\n" + r.redact("\n\n".join(parts))
     if b.get("log"):
         # redacted and scanned on its own: a log that fails is left out, never posted, and never
         # sinks the rest of the report
@@ -647,7 +816,8 @@ def gh_create(repo, title, body, label=None):
         with os.fdopen(fd, "w") as f:
             f.write(body)
         cmd = [gh_bin() or "gh", "issue", "create", "--repo=" + repo, "--title=" + title, "--body-file=" + bf]
-        return sh(cmd + (["--label=" + label] if label else []))
+        labels = [label] if isinstance(label, str) else (label or [])
+        return sh(cmd + ["--label=" + x for x in labels])
     finally:
         try:
             os.unlink(bf)
@@ -683,16 +853,6 @@ def opted_in(project):
     return True, (lg.stdout.strip() or "unknown commit")
 
 
-def gh_ready():
-    """(gh path, None) when gh is installed and signed in, else (None, why)."""
-    gh = gh_bin()
-    if not gh:
-        return None, "gh is not installed"
-    if sh([gh, "auth", "status"]).returncode != 0:
-        return None, "gh is installed but not signed in (`gh auth login`)"
-    return gh, None
-
-
 def auto_label(gh, repo, cache):
     """The auto-filed label when the repo has it, or when this user may create it (WRITE or more);
     otherwise None and the issue is filed without a label."""
@@ -712,6 +872,301 @@ def auto_label(gh, repo, cache):
                        "--description", "Filed by an agent with bin/file-bugs.sh --auto"]).returncode == 0
     cache[repo] = AUTO_LABEL if have else None
     return cache[repo]
+
+
+# --- which path works: gh, a GitHub account (--links), or no GitHub at all (--bundle) ---------
+UPGRADE_HINT = ("Fastest: a free GitHub account (2 min, github.com/signup) makes this one click per bug with --links; "
+                "no install needed.")
+
+
+def gh_path(repos):
+    """(gh, None) when gh can post to every repo in repos, else (None, the plain reason). The access check is
+    `gh api repos/<repo>` (REST), one read-only call per target repo."""
+    gh = gh_bin()
+    if not gh:
+        return None, "GitHub CLI not installed"
+    if sh([gh, "auth", "status"]).returncode != 0:
+        return None, "not signed in: run `gh auth login --web`"
+    for repo in sorted(repos):
+        p = sh([gh, "api", "repos/" + repo, "--jq", ".has_issues"])   # REST: works where GraphQL is blocked
+        if p.returncode != 0:
+            err = (p.stderr or p.stdout or "").strip()
+            if re.search(r"\bHTTP (?:403|404)\b", err):
+                return None, "signed in, but this GitHub account has no access to %s" % repo
+            # anything else (proxy refusal, DNS, timeout) is not an answer about access
+            return None, "cannot reach GitHub (network/proxy): %s" % ((err.splitlines() or ["gh api exited %d" % p.returncode])[0][:160])
+        if p.stdout.strip().lower() == "false":
+            return None, "signed in, but %s does not take issues" % repo
+    return gh, None
+
+
+def env_files(project):
+    return [os.path.join(project, ".claude", "toolkit.env"), os.path.join(os.path.expanduser("~"), ".mxcli-toolkit.env")]
+
+
+def setting(project, key, label):
+    """$key, else a `key=value` or `label: value` line in toolkit.env (project, then ~), else a
+    `label: value` line in the README.md of the company brain wired into CLAUDE.local.md."""
+    v = os.environ.get(key, "").strip()
+    if v:
+        return v
+    kv = re.compile(r"^\s*(?:export\s+)?%s\s*=\s*(.*?)\s*$" % re.escape(key))
+    lab = re.compile(r"(?i)^[\s>*+-]*%s\s*:\s*(.*?)\s*$" % re.escape(label))
+    for f in env_files(project):
+        try:
+            for ln in open(f, errors="replace"):
+                m = kv.match(ln) or lab.match(ln.replace("*", "").replace("`", ""))
+                if m and m.group(1).strip("\"'"):
+                    return m.group(1).strip("\"'")
+        except OSError:
+            pass
+    try:
+        cl = open(os.path.join(project, "CLAUDE.local.md"), errors="replace").read()
+        m = re.search(r"A company brain is wired at `([^`]+)`", cl)
+        txt = open(os.path.join(m.group(1), "README.md"), errors="replace").read() if m else ""
+    except OSError:
+        txt = ""
+    for ln in re.sub(r"(?s)<!--.*?-->", "", txt).splitlines():
+        m = lab.match(ln.replace("*", "").replace("`", ""))
+        if m and m.group(1):
+            return m.group(1)
+    return ""
+
+
+def bug_email(project):
+    v = setting(project, "MXTK_BUG_EMAIL", "Bug email")
+    return v if RE_EMAIL.fullmatch(v) else ""
+
+
+def has_github_account(a):
+    v = os.environ.get("MXTK_GITHUB_ACCOUNT", "").strip().lower()
+    return bool(a.github_account) or v in ("1", "y", "yes", "true")
+
+
+BUNDLE_FMT = "mxtk-bug-bundle/1"
+BUNDLE_END = "<!-- mxtk-bug-end -->"
+RE_BUNDLE_BEGIN = re.compile(r"^<!-- mxtk-bug id=([A-Za-z0-9_-]+) target=([a-z]+) -->$")
+RE_BUNDLE_HEAD = re.compile(r"(?ms)^" + FENCE + r"mxtk-bug-bundle[ \t]*\n(.*?)^" + FENCE + r"[ \t]*$")
+
+
+def bundle_toolkit(project):
+    tv = toolkit_version(project)
+    m = tv and (RE_DESCRIBE.match(tv) or RE_VER.match(tv) or RE_SHA.match(tv))
+    return m.group(0)[:40] if m else "unknown"
+
+
+def write_bundle(r, project, path, todo, dest, a):
+    """One file holding every clean row, title and body exactly as --json gives them; rows the
+    redaction held back are left out (same rule as posting). Bundled rows get status=bundled."""
+    today = datetime.date.today().isoformat()
+    default = not dest
+    dest = os.path.abspath(dest or os.path.join(project, "toolkit-bugs-%s.md" % today))
+    n = 1
+    while default and os.path.exists(dest):   # never overwrite a bundle that may not be mailed yet
+        n += 1
+        dest = os.path.join(project, "toolkit-bugs-%s-%d.md" % (today, n))
+    items, held = [], []
+    for _, d in todo:
+        target = d.get("target")
+        if not (isinstance(target, str) and target in TARGETS):
+            sys.stderr.write("file-bugs: %s has target %s, not one of %s; skipped\n" %
+                             (d.get("id"), json.dumps(target)[:40], "/".join(TARGETS)))
+            continue
+        title, body, problems = build(r, d)
+        if problems or any(RE_BUNDLE_BEGIN.match(x) or x.strip() == BUNDLE_END for x in body.splitlines()):
+            held.append(str(d.get("id")))
+            continue
+        items.append((str(d.get("id")), target, title, body))
+    for h in held:
+        print("%s  held back: the redaction scan did not pass (run the dry run to see why); not in the bundle" % h)
+    if not items:
+        print("file-bugs: no clean open bugs to bundle; no file written")
+        return
+    addr = bug_email(project)
+    who = ("**Mail this file to %s.**" % addr) if addr else "**Send this file to whoever gave you the toolkit.**"
+    out = ["# Toolkit bug reports (%d)" % len(items), "",
+           who + " It holds %d bug report(s) from `bin/file-bugs.sh --bundle`, redacted exactly as a GitHub issue "
+           "would be. No GitHub account is needed. Optional: put the project's name after `project:` below so the "
+           "maintainer can credit the project (never a person)." % len(items), "",
+           FENCE + "mxtk-bug-bundle", "format: " + BUNDLE_FMT, "toolkit: " + bundle_toolkit(project),
+           "created: " + today, "count: %d" % len(items), "ids: " + " ".join(i[0] for i in items), "project:", FENCE, ""]
+    for bid, target, title, body in items:
+        out += ["<!-- mxtk-bug id=%s target=%s -->" % (bid, target), "## %s -> %s" % (bid, TARGETS[target]), "",
+                "Title: " + title, "", body, BUNDLE_END, ""]
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "w", encoding="utf-8") as f:
+        f.write("\n".join(out))
+    if sh(["git", "-C", os.path.dirname(dest), "rev-parse", "--is-inside-work-tree"]).returncode == 0 and \
+            sh(["git", "-C", os.path.dirname(dest), "check-ignore", "-q", dest]).returncode != 0:
+        if default:
+            gi = os.path.join(project, ".gitignore")
+            pre = "\n" if os.path.isfile(gi) and open(gi, "rb").read()[-1:] not in (b"", b"\n") else ""
+            with open(gi, "a") as f:
+                f.write(pre + "# Bug bundles from bin/file-bugs.sh --bundle: mailed, never committed\n/toolkit-bugs-*.md\n")
+            print("(added /toolkit-bugs-*.md to the project's .gitignore)")
+        else:
+            print("NOTE: %s is not gitignored; do not commit it." % dest)
+    for bid, _, _, _ in items:
+        write_back(path, bid, {"status": "bundled", "bundled": today})
+    print("file-bugs: wrote %d bug(s) and marked them bundled in docs/bugs.jsonl" % len(items))
+    if not addr:
+        print("(set MXTK_BUG_EMAIL or a `Bug email:` line in toolkit.env to name the address)")
+    # the LAST line, so an agent that ran --auto relays it as is
+    print("Bundle written: %s \u2014 mail it to %s" % (dest, addr or "whoever gave you the toolkit"))
+    return dest
+
+
+def parse_bundle(fp):
+    """(header dict, [(id, target, title, body)]) or sys.exit when the file is not an intact bundle."""
+    try:
+        txt = open(fp, encoding="utf-8", errors="replace").read().replace("\r\n", "\n")
+    except OSError as e:
+        sys.exit("file-bugs: cannot read %s (%s); nothing filed" % (fp, e.strerror))
+    m = RE_BUNDLE_HEAD.search(txt)
+    head = {}
+    for ln in (m.group(1).splitlines() if m else []):
+        k, _, v = ln.partition(":")
+        head[k.strip().lower()] = v.strip()
+    if head.get("format") != BUNDLE_FMT:
+        sys.exit("file-bugs: %s is not a bug bundle (no %smxtk-bug-bundle header with format: %s); nothing filed"
+                 % (fp, FENCE, BUNDLE_FMT))
+    bugs, lines, i = [], txt[m.end():].split("\n"), 0
+    while i < len(lines):
+        b = RE_BUNDLE_BEGIN.match(lines[i])
+        i += 1
+        if not b:
+            continue
+        j = i
+        while j < len(lines) and lines[j] != BUNDLE_END:
+            j += 1
+        sec = lines[i:j]
+        k = next((n for n, x in enumerate(sec) if x.startswith("Title: ")), None)
+        if j >= len(lines) or k is None:
+            sys.exit("file-bugs: %s is damaged: bug %s has no Title line or no end marker; nothing filed" % (fp, b.group(1)))
+        bugs.append((b.group(1), b.group(2), sec[k][7:], "\n".join(sec[k + 2:])))
+        i = j + 1
+    ids = head.get("ids", "").split()
+    if ids != [x[0] for x in bugs] or head.get("count") != str(len(bugs)):
+        sys.exit("file-bugs: %s is damaged or edited: the header lists %s (count %s), the file holds %s; nothing filed"
+                 % (fp, " ".join(ids) or "none", head.get("count", "?"), " ".join(x[0] for x in bugs) or "none"))
+    return head, bugs
+
+
+def repo_labels(gh, repo, want):
+    p = sh([gh, "label", "list", "--repo", repo, "--limit", "200", "--json", "name"])
+    try:
+        have = {str(x.get("name", "")).lower() for x in json.loads(p.stdout or "[]")} if p.returncode == 0 else set()
+    except (ValueError, AttributeError):
+        have = set()
+    return [w for w in want if w in have]
+
+
+ZWJ = "\u200d"
+IMPORT_MAX = 20
+
+
+def neutralise(t):
+    """No @mention, team ping or #N / owner/repo#N / GH-N / github.com issue or PR URL cross-reference
+    from reporter text: a zero-width joiner after the @, # or GH-, and before the number in the URL. GitHub then links nothing and notifies nobody; the text reads the same."""
+    t = re.sub(r"@(?=[A-Za-z0-9])", "@" + ZWJ, t)
+    t = re.sub(r"(?i)\b(GH-)(?=\d)", r"\1" + ZWJ, t)
+    t = re.sub(r"(?i)(github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/)(?=\d)", r"\1" + ZWJ, t)
+    return re.sub(r"#(?=\d)", "#" + ZWJ, t)
+
+
+def import_bundle(fp, project, names, dry, cap):
+    """Maintainer side: re-redact every bug, search for duplicates, file the rest with gh. Always to
+    the toolkit repo: a bundle's target= is the reporter's guess, never a reason to post upstream."""
+    head, bugs = parse_bundle(fp)
+    if len(bugs) > cap:
+        sys.exit("file-bugs: %s holds %d bugs, more than the cap of %d per import; pass --max %d if that is "
+                 "intended; nothing filed" % (fp, len(bugs), cap, len(bugs)))
+    ask = not dry and sys.stdin.isatty()
+    r = Redactor(project, names)
+    if r.bad_deny or not r.deny:
+        msg = ("invalid deny pattern (%s)" % "; ".join(r.bad_deny)) if r.bad_deny else \
+              "no deny list at all (LEAKGUARD_DENY, <project>/.leakguard-deny or the toolkit clone's .leakguard-deny)"
+        if not dry:
+            sys.exit("file-bugs: --import needs a working deny list to re-redact: %s; nothing filed" % msg)
+        print("NOTE: %s; a real import is refused until it is fixed.\n" % msg)
+    srcproj = re.sub(r"[^A-Za-z0-9 ._-]", "", head.get("project", "")).strip()[:60]
+    if srcproj and (r.scan(srcproj) or r.redact(srcproj) != srcproj):
+        srcproj = ""
+    if head.get("reporter", "").strip():
+        print("NOTE: this bundle has an old `reporter:` value; it is dropped, never written to a public issue "
+              "(credit is the source project, `project:`).")
+    repos = {TARGETS["toolkit"]}
+    gh = None
+    if not dry:
+        gh, why = gh_path(repos)
+        if not gh:
+            sys.exit("file-bugs: --import cannot file: %s; nothing filed" % why)
+    filed, dups, refused, held, cache = [], [], [], [], {}
+    for bid, target, title0, body0 in bugs:
+        repo = TARGETS["toolkit"]
+        title = re.sub(r"\s+", " ", r.redact(title0)).strip()
+        body = r.redact(body0)
+        problems = r.scan(title + "\n" + body)
+        print("=" * 72 + "\n%s -> %s%s" % (bid, repo, "   [dry run, nothing is filed]" if dry else ""))
+        if problems:
+            print("REFUSED: after re-redaction it still looks unsafe (%s); not filed." % ", ".join(problems))
+            refused.append(bid)
+            continue
+        if (title, body) != (title0, body0):
+            print("NOTE: the re-redaction changed this bug's text; the redacted text is what gets filed.")
+        print("TITLE: " + title)
+        dp = dupes(repo, title)
+        if dp is None:
+            print("Duplicates: search unavailable (gh missing or not authenticated); not filed.")
+            held.append(bid)
+            continue
+        same = [x for x in dp if re.sub(r"\s+", " ", str(x.get("title", ""))).strip().lower() == title.lower()
+                and re.match(r"https://github\.com/%s/issues/\d+$" % re.escape(repo), str(x.get("url", "")))]
+        if same:
+            print("Duplicate: %s has the same title; skipped." % same[0]["url"])
+            dups.append(same[0]["url"])
+            continue
+        rel = [x.get("number") for x in dp if str(x.get("number", "")).isdigit()]
+        body += "\n\n---\n"
+        if target != "toolkit":
+            body += "The reporter marked this as an %s bug; filed here for triage, not upstream.\n" % \
+                    re.sub(r"[^a-z]", "", target)[:20]
+        body += ("Reported from: %s (via email bundle)" % srcproj) if srcproj else "Reported via email bundle"
+        if rel:
+            body += "\nPossibly related: " + ", ".join("#%s" % n for n in rel) + "."
+        again = r.scan(title + "\n" + body)
+        if again:
+            print("REFUSED: the footer failed the scan (%s); not filed." % ", ".join(again))
+            refused.append(bid)
+            continue
+        if dry:
+            print("would file (Possibly related: %s)" % (", ".join("#%s" % n for n in rel) or "none"))
+            filed.append(bid)
+            continue
+        if ask:
+            sys.stdout.write("Post this to %s? [y/N] " % repo)
+            sys.stdout.flush()
+            if sys.stdin.readline().strip().lower() != "y":
+                print("skipped.")
+                held.append(bid)
+                continue
+        if repo not in cache:
+            cache[repo] = repo_labels(gh, repo, [AUTO_LABEL, "via-email"])
+        cut = body.rfind("\n\n---\n")   # our footer keeps its Possibly related links; the reporter's text does not
+        title, body = neutralise(title), neutralise(body[:cut]) + body[cut:]
+        p = gh_create(repo, title, body, cache[repo])
+        if cache[repo] and p.returncode != 0:
+            p = gh_create(repo, title, body)
+        m = re.search(r"https://github\.com/%s/issues/\d+" % re.escape(repo), p.stdout or "")
+        if p.returncode != 0 or not m:
+            print("gh issue create failed: " + (p.stderr or p.stdout).strip()[:300])
+            held.append(bid)
+            continue
+        print("filed: " + m.group(0))
+        filed.append(m.group(0))
+    print("\nfile-bugs --import%s: %s %d, skipped duplicates %d%s, refused %d, not filed %d" % (
+        " (dry run)" if dry else "", "would file" if dry else "filed", len(filed), len(dups),
+        (" (" + " ".join(dups) + ")") if dups else "", len(refused), len(held)))
 
 
 def log_tail(r, path, n):
@@ -740,13 +1195,25 @@ def main():
                "posting, need a deny list (<project>/.leakguard-deny or $LEAKGUARD_DENY). --auto is the one way an "
                "agent posts: only in a project whose PROJECT.md has the line `Bug filing: auto` (the person's "
                "decision), every open row that passes the scan, with the person's own gh login, no y/N; without "
-               "that line it is a dry run. No gh or not signed in: it prints the --links instead and exits 0.")
+               "that line it is a dry run. gh unusable (the run says why): the --links with --github-account, else a --bundle "
+               "file to mail (no GitHub needed; a Mendix account is not a GitHub account); exit 0. The maintainer files "
+               "a mailed bundle with --import BUNDLE [--dry-run].")
     ap.add_argument("--project", default=".")
     ap.add_argument("--file", action="append", default=[], metavar="PBUG-NN")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--auto", action="store_true", help="post every open row that passes the scan, no y/N; only when "
                     "PROJECT.md says `Bug filing: auto`, otherwise a dry run")
     ap.add_argument("--links", action="store_true")
+    ap.add_argument("--bundle", nargs="?", const="", default=None, metavar="PATH",
+                    help="no GitHub needed: write every clean open bug (redacted as --json) to ONE file to mail, default "
+                    "toolkit-bugs-<date>.md in the project root (gitignored); rows are marked bundled (--all re-bundles them)")
+    ap.add_argument("--import", dest="import_file", metavar="BUNDLE", help="maintainer: file a mailed bundle with your own "
+                    "gh -- re-redacted, duplicate search first, labels auto-filed/via-email only when they exist")
+    ap.add_argument("--dry-run", action="store_true", help="with --import: show what would be filed, file nothing")
+    ap.add_argument("--max", type=int, default=IMPORT_MAX, metavar="N", help="with --import: refuse a bundle of more "
+                    "than N bugs (default %d)" % IMPORT_MAX)
+    ap.add_argument("--github-account", action="store_true", help="you have a GitHub account (also MXTK_GITHUB_ACCOUNT=1): "
+                    "when gh cannot be used, --auto falls back to --links instead of --bundle")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--name", action="append", default=[], help="extra project name to redact")
     ap.add_argument("--to", choices=sorted(TARGETS), help="file to this repo instead of the row's target: a finding that is "
@@ -759,6 +1226,14 @@ def main():
     for k in ("target", "title", "repro", "expected", "actual", "workaround", "mxcli", "mendix", "toolkit-version"):
         ap.add_argument("--" + k)
     a = ap.parse_args()
+    if a.import_file is not None:
+        if a.add or a.auto or a.all or a.links or a.json or a.file or a.to or a.bundle is not None:
+            sys.exit("file-bugs: --import takes only --project, --name, --dry-run and --max")
+        return import_bundle(a.import_file, os.path.abspath(a.project), a.name, a.dry_run, a.max)
+    if a.dry_run:
+        sys.exit("file-bugs: --dry-run goes with --import (every other run without --file/--all/--auto is already a dry run)")
+    if a.bundle is not None and (a.auto or a.links or a.json or a.add or a.to):
+        sys.exit("file-bugs: --bundle cannot be combined with --auto, --links, --json, --add or --to")
     if a.log and not a.add:
         sys.exit("file-bugs: --log goes with --add")
     if a.auto and (a.all or a.links or a.json or a.add or a.to):
@@ -776,7 +1251,11 @@ def main():
     want = set(a.file)
     sid = lambda d: str(d.get("id"))
     also = lambda d: bool(a.to) and a.to != d.get("target")   # a second submission, to the other repo
-    todo = [(i, d) for i, d in rows if (d.get("status", "open") == "open" or (also(d) and d.get("status") == "filed"))
+    # a bundled row is mailed, not filed: --file, --all, --links and --json still reach it (and --bundle --all
+    # bundles it again); the plain dry run and --auto leave it to the maintainer's --import
+    reb = bool(want or a.all or a.links or a.json)
+    todo = [(i, d) for i, d in rows if (d.get("status", "open") == "open" or (also(d) and d.get("status") == "filed")
+                                        or (reb and d.get("status") == "bundled"))
             and not (also(d) and (d.get("also") or {}).get(a.to)) and (not want or sid(d) in want)]
     for w in want:
         if not any(sid(d) == w for _, d in rows):
@@ -796,7 +1275,7 @@ def main():
                   "person decides that line, in a commit; until then a human files with "
                   "`!bin/file-bugs.sh --file PBUG-NN`.\n" % info)
             a.auto = False
-    posting = bool(want or a.all or a.auto) and not (a.links or a.json or auto_off)
+    posting = bool(want or a.all or a.auto) and not (a.links or a.json or auto_off or a.bundle is not None)
     tty = None
     r = Redactor(project, a.name)
     for w in r.warnings:
@@ -804,22 +1283,30 @@ def main():
     if r.bad_deny:
         msg = ("invalid deny pattern (%s): fix it in the deny list. Posting, --links and --json are refused "
                "until then; nothing posted." % "; ".join(r.bad_deny))
-        if posting or a.links or a.json:
+        if posting or a.links or a.json or a.bundle is not None:
             sys.exit("file-bugs: " + msg)
         print("NOTE: " + msg + "\n")
-    nodeny = not r.deny and not r.bad_deny
+    nodeny = not r.own_deny and not r.bad_deny
     if nodeny:
-        if posting or a.links or a.json:
-            sys.exit("file-bugs: " + NODENY_MSG + " Posting, --links and --json are refused until then; nothing posted.")
+        if posting or a.links or a.json or a.bundle is not None:
+            sys.exit("file-bugs: " + NODENY_MSG + " Posting, --links, --json and --bundle are refused until then; nothing posted.")
         print("NOTE: " + NODENY_MSG + " Posting, --links and --json are refused until then.\n")
     gh, labels, tally = None, {}, {"filed": 0, "refused": 0, "held": 0}
+    repos = {TARGETS[d["target"]] for _, d in todo if isinstance(d.get("target"), str) and d["target"] in TARGETS}
+    if a.bundle is not None:
+        return write_bundle(r, project, path, todo, a.bundle, a)
     if a.auto:
-        gh, why = gh_ready()
-        if not gh:
+        gh, why = gh_path(repos)
+        if not gh and has_github_account(a):
             # never a failure: the rows stay open with their workarounds; links let anyone file them
             print("NOTE: --auto cannot post: %s. Nothing posted; here are the pre-filled links instead "
                   "(anyone with a GitHub account can open one):\n" % why)
             a.auto, a.links, posting = False, True, False
+        elif not gh:
+            print("NOTE: --auto cannot post: %s. Nothing posted; writing a bundle to mail instead (no GitHub needed; "
+                  "with a GitHub account, add --github-account for one-click links).\n%s\n" % (why, UPGRADE_HINT))
+            write_bundle(r, project, path, todo, "", a)
+            return
     elif posting:
         tty = tty_open()
         if tty is None:
@@ -912,6 +1399,13 @@ def main():
         print(json.dumps(out, indent=2, ensure_ascii=False))
     elif not out and not a.links:
         print("file-bugs: no open bugs")
+    if not (posting or a.links or a.json) and out:
+        gh, why = gh_path(repos)
+        if gh:
+            print("\nFiling path: gh is installed and signed in, so --auto (opted-in project) or --file posts directly.")
+        else:
+            print("\nFiling path: %s, so use --links (with a GitHub account) or --bundle (no GitHub: mail the file).\n%s"
+                  % (why, UPGRADE_HINT))
     if a.auto and out:
         print("\nfile-bugs --auto: %d filed, %d refused by the redaction scan (never posted: run the dry run, fix the row), "
               "%d not posted (duplicate recorded, search unavailable or gh failed)" % (tally["filed"], tally["refused"], tally["held"]))

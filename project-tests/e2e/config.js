@@ -82,17 +82,36 @@ const PORT = STACK.port;
 const CREDS = PROJ.credentials();
 
 // Where the test password came from, never the password itself (#278, #302 follow-up).
-//   env                  — TEST_PASS (or its APP_PASS alias)
-//   project.config.js    — a password the project set there (the template tells every
-//                          project to put its real demo password in DEFAULT_PASS)
+//   env                  — TEST_PASS (or its APP_PASS alias, or DEMO_PASSWORD from git-ignored .env)
+//   project.config.js    — a password the project set there (still accepted, but do not commit
+//                          a real one: export DEMO_PASSWORD from git-ignored .env instead, #893)
 //   template placeholder — the value the shipped template carries, i.e. nobody set one
-// Only the last is refused by journey-runner's preflight. Refusing every non-env password
+//   unset                — the resolved password is blank (#929): e.g. a credentials() that reads
+//                          the project's own ROLE_<KEY>_PASS and fails closed to '' when it is not
+//                          exported. Checked FIRST — a blank password is never 'env' just because
+//                          TEST_PASS happens to be set, nor 'project.config.js' because nothing is.
+//   <credentials().source> — a label the project's own credentials() returns beside user/pass
+//                          (e.g. 'env:ROLE_ADMIN_PASS'); preferred over the guess below. A label
+//                          starting with 'env' counts as passFromEnv.
+// 'template placeholder' and 'unset' are refused by journey-runner's preflight, verify-module's
+// credential probe, monkey.js, page-audit.js and design-audit.js ('unset' only when the app does
+// not open already signed in, ALLOW_NO_LOGIN / allowNoLogin, #886). Refusing every non-env password
 // (as #302 first did) broke every project whose real password lives in project.config.js,
 // because nothing in the toolkit loads an env file before verify-module runs the journeys.
 const TEMPLATE_PASSWORDS = ['Demo2025!'];   // project.config.template.js DEFAULT_PASS
+// DEMO_PASSWORD (git-ignored .env, #893) is used only where the config password is still the
+// placeholder: an older project.config.js never reads it, and a real DEFAULT_PASS must keep working.
+function effectivePass({ env = process.env, creds = CREDS } = {}) {
+  if (env.TEST_PASS || env.APP_PASS) return creds.pass;   // the config already read these
+  if (env.DEMO_PASSWORD && TEMPLATE_PASSWORDS.includes(creds.pass)) return env.DEMO_PASSWORD;
+  return creds.pass;
+}
 function passwordSource({ env = process.env, creds = CREDS } = {}) {
+  if (!effectivePass({ env, creds })) return 'unset';
   if (env.TEST_PASS || env.APP_PASS) return 'env';
+  if (env.DEMO_PASSWORD && effectivePass({ env, creds }) === env.DEMO_PASSWORD) return 'env';
   if (TEMPLATE_PASSWORDS.includes(creds.pass)) return 'template placeholder';
+  if (creds.source && typeof creds.source === 'string') return creds.source;   // after the placeholder: a label never hides it
   return 'project.config.js';
 }
 
@@ -170,18 +189,23 @@ const cfg = {
   // does fail, check Administration → Accounts before believing the password
   // is wrong: the login page shows the same generic message either way.
   user: CREDS.user,
-  pass: CREDS.pass,
+  pass: effectivePass(),
   // Whether the test password came from the environment (TEST_PASS, or its APP_PASS alias),
   // and passSource (see passwordSource above). journey-runner's preflight refuses to log in on
   // the TEMPLATE PLACEHOLDER only (#278): a runner started without the project's env-loading
   // step submitted the template password, then the admin fallback, and locked two demo
   // accounts for ~5 min each. A password the project set in project.config.js is accepted.
-  passFromEnv: !!(process.env.TEST_PASS || process.env.APP_PASS),
+  passFromEnv: /^env\b/.test(passwordSource()),
   passSource: passwordSource(),
   // Last-resort identity so a credential problem degrades to a reported finding
   // instead of a zero-coverage run. Set FALLBACK_USER='' to disable.
   fallbackUser: CREDS.fallbackUser,
   fallbackPass: CREDS.fallbackPass,
+  // An app that really has no sign-in (anonymous access only). Without this, login() refuses
+  // a root URL that opens already signed in (no login form, no credential sent): that session
+  // is the app's choice — often a dev auto-login as the administrator — never the configured
+  // persona (#859). Opt in with ALLOW_NO_LOGIN=1, or `allowNoLogin: true` in project.config.js.
+  allowNoLogin: process.env.ALLOW_NO_LOGIN === '1' || PROJ.allowNoLogin === true,
   // HEADLESS by default. Verification runs are read by their report, not watched,
   // and a window that steals focus makes the machine unusable for the length of a
   // run. Opt in with HEADED=1 for the demo/watch-me mode this harness also serves.
@@ -233,4 +257,39 @@ function resolveTarget() {
   return t;
 }
 
-module.exports = { cfg, NAV, TARGETS, resolveTarget, resolveAdmin, passwordSource, TEMPLATE_PASSWORDS };
+// The NAV project.config.template.js used to ship: a sample app's, not this project's (#679).
+// The template now ships NAV empty, but a project.config.js installed before that still carries
+// this one and navigates menu captions the app does not have, so a monkey run reaches nothing
+// and measures nothing. Kept as the signature that recognises it; compared like TEMPLATE_PASSWORDS.
+// Stored as a sha256 of the normalised NAV, not as the captions themselves: the sample was a
+// real app's menu and a public repo should not list it. Same test as before, entry for entry.
+const TEMPLATE_NAV_SHA256 = '7d6ab4e600e93ca269a33433e65a6798017b0671dafb3391534e9abb81cc354d';
+const navHash = o => require('crypto').createHash('sha256')
+  .update(JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]))).digest('hex');
+// True when every NAV entry is the template's, entry for entry (key order ignored).
+// ALLOW_TEMPLATE_NAV=1 overrides, for the one app whose menu really is the sample's.
+function navIsTemplate({ nav = NAV, env = process.env } = {}) {
+  if (env.ALLOW_TEMPLATE_NAV === '1' || !nav) return false;
+  return navHash(nav) === TEMPLATE_NAV_SHA256;
+}
+
+// Why this run must not sign in, or null (#929, #944). For the instruments with no preflight of
+// their own — monkey.js and design-audit.js — so they refuse up front (exit 2 / fault: not
+// measured) instead of submitting a login the app rejects. Same rules as journey-runner's
+// preflight: a blank user or password ('unset') is refused unless the app opens already signed in
+// (allowNoLogin, #886); the template placeholder unless ALLOW_CONFIG_CREDENTIALS=1 (#278).
+function loginCredentialProblem(c = cfg, env = process.env) {
+  if (c.allowNoLogin) return null;
+  const fix = 'Set TEST_USER / TEST_PASS in git-ignored .env (or the variables your project.config.js ' +
+              'credentials() reads) and load it first (`set -a; . ./.env; set +a`)';
+  if (!String(c.user || '').trim()) return `persona credentials not set: the sign-in user name is blank. ${fix}; an app that opens already signed in sets ALLOW_NO_LOGIN=1`;
+  if (c.passSource === 'unset') return `persona credentials not set: the password for "${c.user}" is blank. ${fix}; an app that opens already signed in sets ALLOW_NO_LOGIN=1`;
+  if (c.passSource === 'template placeholder' && env.ALLOW_CONFIG_CREDENTIALS !== '1') {
+    return `TEST_PASS is unset: the password for "${c.user}" is project.config.template.js's placeholder. ${fix}, or ALLOW_CONFIG_CREDENTIALS=1 if the placeholder is the real demo password`;
+  }
+  return null;
+}
+
+module.exports = { cfg, NAV, TARGETS, resolveTarget, resolveAdmin, passwordSource, effectivePass, TEMPLATE_PASSWORDS,
+                   loginCredentialProblem,
+                   TEMPLATE_NAV_SHA256, navHash, navIsTemplate };

@@ -32,6 +32,11 @@ Bound: every line below is a `PROJECT.md` register line, `CONFIRMED` or `ASSUMED
    launcher rejects JDK 17, `Java 11 is required`). Budget the one-time fixes
    (marketplace and widget updates, Java API edits): on the field-service template they cost more than the
    seam itself (increment 4).
+   Booting the 9.24.2 runtime headless (increment 4): it needs Java 11 (17 is refused, `Java 11 is
+   required`) and `MX_INSTALL_PATH` (else `Error finding mx install path.`); pass every constant in
+   `update_configuration` (else it fails on `MendixSSO.TokenEncryptionKey`); mxbuild 9.24 builds with
+   `--java-home=<jdk17>`. The Java API edits on the 10.24 copy: `final` generated parameters
+   (DeepClone) and `rollbackTransAction` → `rollbackTransaction`.
 4. **Lanes are OData and REST only.** No Event Broker licence, so Business Events is not a lane; an
    edge that is neither OData nor REST blocks.
 5. **Scope interview** (`interview-protocol.md`; ask, then stop): why split (team, cadence, licence,
@@ -202,7 +207,7 @@ became **one journey per crossing kind**, because per edge was undefined for 536
 | 2 seam-live | every behaviour-carrying stub replaced by a working REST/OData call, or handed off with a written reason when external entities cannot carry it (XPath, aggregates) — hand-offs counted separately from stubs; security Production, roles mapped |
 | 3 strangled | monolith in-edges rewired or handed off (Stage 4 step 4); modules deleted from the monolith (Stage 5b); one journey per crossing kind (read, write, join, sync pull, offline forward) passes with data checked in both databases, and passes again on a second consecutive run (idempotent) |
 
-Calling level 1 "done" hides the stubs. Journeys follow `project-tests/e2e/journey-runner.js`:
+Calling level 1 "done" hides the stubs. Journeys follow `project-tests/e2e/journey-runner.js` (installed in a project as `tests/e2e/journey-runner.js`):
 landing guard and ledger pointer per step, data effects checked by `mxcli oql`, exit 2 for an
 instrument fault. Measured: increment 7's journey across both apps passed 16/16 steps on two
 consecutive runs.

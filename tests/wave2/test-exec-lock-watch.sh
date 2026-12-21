@@ -22,6 +22,14 @@
 #           statements not found in any shipped script are grepped out of the bug log / pending
 #           issue that recorded them verbatim); the post-exec line in a real run; theme SCSS
 #           newer than the run --local record (the captured handshake fixture) means restart.
+#   #686:   E1 a restart-class script that changed nothing in the model (model-scope.py: 0 real)
+#           asks for no restart; E2 the same script that did change it still does; E3 a full gate
+#           built in place with an app recorded asks app-restart.sh --if-client-gone and reports the
+#           restart done; E4 a full gate built in the copy (.mxtk/build/) asks nothing; E5 a Java
+#           action written with 0 units changed, E6 an opaque --patch script → restart still asked.
+#   #820:   args after the script — --help/-h print usage (exit 2), anything else exits 2; neither
+#           calls mxcli, snapshots or writes BUILD-LOG; bare --help exits 0; a plain run still reaches mxcli; args after a
+#           --patch script still pass through to it.
 #
 # NOTHING here touches a real .mpr, mxcli, mxbuild or app. Throwaway git repos with stubs, as
 # in test-bug07-08.sh.
@@ -64,6 +72,7 @@ echo "Snapshot saved: $D"
 SNAP
   cat > "$P/mxcli" <<'MXCLI'
 #!/usr/bin/env bash
+[ -n "${MXCLI_LOG:-}" ] && echo "$*" >> "$MXCLI_LOG"
 case "${1:-}" in check) exit 0 ;; exec) echo "fake mxcli exec"; exit 0 ;; esac
 exit 0
 MXCLI
@@ -245,6 +254,43 @@ has "  and named" "$OUT" "'--bogus'"
 hasnt "  and nothing executed" "$OUT" "fake mxcli exec"
 ( cd "$P" && git checkout -q -- mprcontents )
 
+echo "-- arguments after the script (#820): --help prints usage (exit 2), anything else is refused"
+# Field finding (simulated build, 2026-11-20): an agent ran `exec.sh <script> --help` to read the
+# usage and the script was applied to the model — args after the script were silently ignored.
+ML="$WORK/mxcli.calls"
+blog() { cat "$P/docs/BUILD-LOG.md" 2>/dev/null | cksum; }
+for t in "--help" "-h" "--commit-first --help"; do
+  rm -f "$ML"; B0="$(blog)"; NSNAP="$(ls "$P/.mpr-snapshots" | grep -c .)"
+  case "$t" in --commit-first*) OUT="$(MXCLI_LOG="$ML" run "$P" --commit-first mdlsource/test.mdl --help)" ;;
+    *) OUT="$(MXCLI_LOG="$ML" run "$P" mdlsource/test.mdl "$t")" ;; esac; RC=$?
+  [ "$RC" -eq 2 ] && ok "script $t: exit 2 (usage only, not run)" || bad "script $t: rc $RC (want 2)"
+  has "  prints the usage" "$OUT" "Usage: ./bin/exec.sh"
+  [ ! -s "$ML" ] && ok "  mxcli never called" || bad "  mxcli was called: $(cat "$ML")"
+  [ "$(blog)" = "$B0" ] && ok "  BUILD-LOG unchanged" || bad "  BUILD-LOG changed"
+  [ "$(ls "$P/.mpr-snapshots" | grep -c .)" = "$NSNAP" ] && ok "  no snapshot taken" || bad "  a snapshot was taken"
+done
+rm -f "$ML"; B0="$(blog)"; NSNAP="$(ls "$P/.mpr-snapshots" | grep -c .)"
+OUT="$(MXCLI_LOG="$ML" run "$P" --help)"; RC=$?
+[ "$RC" -eq 0 ] && ok "bare exec.sh --help: exit 0" || bad "bare --help: rc $RC (want 0)"
+has "  prints the usage" "$OUT" "Usage: ./bin/exec.sh"
+[ ! -s "$ML" ] && ok "  mxcli never called" || bad "  mxcli was called: $(cat "$ML")"
+[ "$(blog)" = "$B0" ] && ok "  BUILD-LOG unchanged" || bad "  BUILD-LOG changed"
+[ "$(ls "$P/.mpr-snapshots" | grep -c .)" = "$NSNAP" ] && ok "  no snapshot taken" || bad "  a snapshot was taken"
+OUT="$(MXCLI_LOG="$ML" run "$P" mdlsource/test.mdl --bogus)"; RC=$?
+[ "$RC" -eq 2 ] && ok "script --bogus: exit 2" || bad "script --bogus: rc $RC (want 2)"
+has "  names the argument and says nothing ran" "$OUT" "unexpected argument after the script: '--bogus' — nothing was executed"
+[ ! -s "$ML" ] && ok "  mxcli never called" || bad "  mxcli was called: $(cat "$ML")"
+[ "$(blog)" = "$B0" ] && ok "  BUILD-LOG unchanged" || bad "  BUILD-LOG changed"
+[ "$(ls "$P/.mpr-snapshots" | grep -c .)" = "$NSNAP" ] && ok "  no snapshot taken" || bad "  a snapshot was taken"
+[ ! -e "$LOCK" ] && ok "  no lock left" || bad "  lock left behind"
+OUT="$(MXCLI_LOG="$ML" run "$P" --subjects mdlsource/test.mdl extra)"; RC=$?
+[ "$RC" -eq 2 ] && ok "an advisory mode with a trailing arg is refused too (rc 2)" || bad "--subjects s.mdl extra: rc $RC"
+rm -f "$ML"; B0="$(blog)"
+OUT="$(MXCLI_LOG="$ML" run "$P" mdlsource/test.mdl)"; RC=$?
+[ "$RC" -eq 0 ] && ok "control: plain exec.sh s.mdl still runs (rc 0)" || bad "control run failed (rc $RC): $(printf '%s' "$OUT" | tail -3)"
+grep -q '^exec' "$ML" 2>/dev/null && ok "  and reaches mxcli exec" || bad "  mxcli exec not called: $(cat "$ML" 2>/dev/null)"
+[ "$(blog)" != "$B0" ] && ok "  and writes its BUILD-LOG row" || bad "  no BUILD-LOG row"
+
 echo "-- two-tree checkout (.mpr under app/): lock and --commit-first (#304 review; CLAUDE.md field-proof rule 2)"
 T="$WORK/twotree"; mkproj "$T"
 ( cd "$T" && mkdir app && git mv Fixture.mpr app/ && git mv mprcontents app/ \
@@ -308,9 +354,9 @@ grep -m1 -oE 'alter entity M\.Item add attribute Flag: Boolean;' \
   "$TOOLKIT/bug-logs/pending-github-issues/exec-non-transactional-silent-skip.md" > "$WORK/attr.mdl"
 [ -s "$WORK/attr.mdl" ] && expect "$WORK/attr.mdl" "restart needed" "attribute added" "alter entity ... add attribute (pending issue, verbatim)" \
                         || bad "golden 'alter entity ... add attribute' line not found in the pending issue"
-grep -q 'alter page … { set Url = '"'"'…'"'"'; }' "$TOOLKIT/bug-logs/mxcli-bugs.md" \
+grep -q 'alter page … { set Url = '"'"'…'"'"'; }' "$TOOLKIT/bug-logs/mxcli-bugs.md" "$TOOLKIT"/bug-logs/archive-resolved-*.md \
   && ok "[golden] bug log records 'alter page … { set Url = '…'; }' as a working statement" \
-  || bad "[golden] the set Url row is gone from bug-logs/mxcli-bugs.md"
+  || bad "[golden] the set Url row is gone from bug-logs/mxcli-bugs.md and the archives"
 printf "alter page Shop.Order_Overview { set Url = 'orders'; }\n" > "$WORK/url.mdl"
 expect "$WORK/url.mdl" "restart needed" "page URL" "alter page { set Url = ... } (bug-log shape)"
 printf -- "-- create microflow Shop.ACT_X in a comment\nalter page Shop.P { set Caption = 'create microflow X; grant' on t1 }\n" > "$WORK/noise.mdl"
@@ -347,6 +393,61 @@ expect "$WORK/const.mdl" "$UNK" "create constant" "create constant"
 grep -q '^move page' "$WORK/movefolder.mdl" && expect "$WORK/movefolder.mdl" "watch can apply this" "" "move page ... to folder + alter page is not 'unknown'" \
   || bad "golden 'move page ... to folder' line not found"
 
+# #738: widget action / data source edits inside ALTER PAGE|SNIPPET. Goldens: the issue's own repro
+# (verbatim from the issue body), bug102's ALTER PAGE ... SET DataSource, and the ALTER form the
+# rest-integration skill documents (grepped out of those files). NOT RUN: the runtime half
+# (restart needed after an action change) rests on the issue's report; no Mendix app was run.
+printf "mdl 1;\nalter page BugRepro.SomePage { set ('action': call microflow BugRepro.ACT_Save) on swOn; };\n" > "$WORK/act738.mdl"
+expect "$WORK/act738.mdl" "restart needed" "widget action changed" "alter page set ('action': call microflow ...) (issue #738 repro, verbatim)"
+awk '/^ALTER PAGE M.Tasks/{p=1} p{print} p&&/^\} ON/{exit}' \
+  "$TOOLKIT/bug-logs/pending-github-issues/bug102-alter-page-set-datasource-datagrid-silent-noop.md" > "$WORK/ds102.mdl"
+[ -s "$WORK/ds102.mdl" ] && expect "$WORK/ds102.mdl" "watch can apply this" "" "alter page set DataSource = DATABASE ... (bug102, verbatim) stays watch" \
+                         || bad "golden bug102 ALTER PAGE block not found"
+grep -m1 -oE 'alter page … \{ set DataSource = microflow … on dgRoutes \}' "$TOOLKIT/skills/rest-integration-first-time-right.md" >/dev/null \
+  && printf "alter page Mod.Route_List { set DataSource = microflow Mod.DS_Routes on dgRoutes }\n" > "$WORK/dsmf.mdl" \
+  && expect "$WORK/dsmf.mdl" "$UNK" "data source" "alter page set DataSource = microflow (shape from rest-integration skill)" \
+  || bad "golden 'set DataSource = microflow' shape not found in rest-integration-first-time-right.md"
+printf "alter page Shop.P { set Action = MICROFLOW Shop.ACT_Save on btnSave }\n" > "$WORK/act2.mdl"
+expect "$WORK/act2.mdl" "restart needed" "widget action changed" "alter page set Action = MICROFLOW ... (SET Action form in the mxcli ALTER PAGE help, bug155 patch)"
+grep -m1 -oE "SET 'Row size' = 'Small' ON lvOrders" "$TOOLKIT/bug-logs/submitted-prs/mxcli/2026-09-28-alter-page-set-rendermode/0001-fix-pages-ALTER-PAGE-SNIPPET-SET-RenderMode-on-a-dyn.patch" | sed 's/^/alter snippet Shop.S { /; s/$/ }/' > "$WORK/quotedkey.mdl"
+expect "$WORK/quotedkey.mdl" "watch can apply this" "" "alter snippet with a quoted key and a plain value stays watch"
+# What stays watch-safe: the plain edits ui-loop.md lists (captions, classes, ImageUrl).
+expect "$PFM/alter-multiline-alter.mdl" "watch can apply this" "" "alter page set (Caption, ButtonStyle) multi-line stays watch-safe (alter-multiline-alter)"
+# #738 review: words inside strings, comments and names never classify. These inputs are the
+# reviewer's reproductions (hand-written, not captured): the claim is "stays watch", not a parse.
+neg() {  # $1 label  $2 MDL text (printf format)
+  printf "$2" > "$WORK/neg.mdl"; expect "$WORK/neg.mdl" "watch can apply this" "" "stays watch: $1"
+}
+neg "caption string spanning two lines"  "alter page M.P {\n  set Caption = 'Multi\nline action call' on btn1;\n};\n"
+neg "multi-line string holding call microflow / Action: / onclick" "alter page M.P {\n  set Caption = 'Multi\nline Action: x call microflow M.X onclick' on btn1;\n};\n"
+neg "caption 'Call customer'"            "alter page M.P { set Caption = 'Call customer' on btn }\n"
+neg "Caption: 'Take action'"             "alter page M.P { replace t with { textbox t1 (Caption: 'Take action') } }\n"
+neg "widgets btnAction, callLog, microflowLabel" "alter page M.P { set Caption = 'x' on btnAction\n set Class = 'y' on callLog\n set Caption = 'z' on microflowLabel }\n"
+neg "comments -- // /* */ with action/call" "alter page M.P {\n -- action call here\n // call microflow X\n /* onclick\n action */\n set Caption = 'x' on b }\n"
+neg "doubled quote 'it''s an action'"    "alter page M.P { set Caption = 'it''s an action' on b }\n"
+neg "doubled quote across a line break" "alter page M.P { set Caption = 'it''s\nan action call' on b }\n"
+neg "attribute named Action"            "alter page M.P { set Attribute: Action on b }\n"
+neg "widget named call"                 "alter page M.P { set Caption = 'x' on call\n}\n"
+# Narrowing (#738 review): close_page/show_page buttons, and a create-or-replace page with a microflow
+# button (real shipped file), keep master's verdict.
+expect "$GAL/11-buttons.mdl" "watch can apply this" "" "gallery 11-buttons (action: close_page x9) stays watch"
+expect "$PFM/demo-overview.mdl" "watch can apply this" "unless the page is new" "create or replace page with a microflow button keeps its note (demo-overview)"
+neg "alter page set Action = close_page" "alter page M.P { set Action = close_page on btn }\n"
+neg "alter page set OnChange = save_changes" "alter page M.P { set OnChange = save_changes on sw }\n"
+printf "alter page M.P {\n set Caption = 'never closed\n set Class = 'x' on b;\n" > "$WORK/open.mdl"
+expect "$WORK/open.mdl" "$UNK" "unterminated" "a string that never closes is unknown, never watch-safe"
+# Field run 2026-11-20: the head of a demo-user statement printed its literals blank —
+# `create or modify demo user '' ( Password: '', ...` — reading as an empty user name. A blanked
+# literal now shows as '…'; the literal itself (here a password) is never printed.
+printf "create or modify demo user 'demo_administrator' ( Password: 'Fx-Secret-9', Entity: Administration.Account, UserRoles: ('Administrator') );\n" > "$WORK/demouser.mdl"
+OUT="$(cd "$WORK" && bash "$SUBJECT" --watch-compat demouser.mdl 2>&1)"
+case "$OUT" in *"demo user '…' ( Password: '…'"*) ok "watch line marks blanked literals '…' (not an empty '')" ;;
+  *) bad "watch line still blanks literals to '': $OUT" ;; esac
+OUT2="$(cd "$WORK" && bash "$SUBJECT" --change-class demouser.mdl 2>&1)"
+case "$OUT2" in *"demo user '…'"*) ok "change-class line marks them the same way" ;; *) bad "change-class line: $OUT2" ;; esac
+case "$OUT $OUT2" in *Fx-Secret-9*|*demo_administrator*) bad "a string literal (the password) was printed" ;;
+  *) ok "no literal printed: the password stays masked" ;; esac
+
 echo "-- watch-compat in a real run"
 cp "$GAL/05-demo-data.mdl" "$P/mdlsource/demo.mdl"
 OUT="$(run "$P" mdlsource/demo.mdl)"; RC=$?
@@ -368,6 +469,99 @@ has "a page-only script after an SCSS edit → restart, naming the file" "$OUT" 
 touch "$P/.mxcli/run-local.json"
 OUT="$(run "$P" mdlsource/page.mdl)"
 has "same script, SCSS older than the boot → watch applies it" "$OUT" "→ Watch: watch can apply this"
+
+echo "-- #686: restart only when the change needs it"
+# model-scope.py counts what this exec changed against HEAD (the model was committed when it
+# started). The stub `mxcli exec` writes nothing unless FAKE_WRITE=1, so a GRANT-carrying script
+# re-applied (the second run of "exec every change twice") changed nothing: no restart for it.
+cp "$TOOLKIT/project-bin/model-scope.py" "$TOOLKIT/project-bin/mxpatch.py" "$TOOLKIT/project-bin/mxunit_bson.py" "$P/bin/"
+cat > "$P/mxcli" <<'MXCLI'
+#!/usr/bin/env bash
+case "${1:-}" in check) exit 0 ;; exec) echo "fake mxcli exec"; [ -n "${FAKE_WRITE:-}" ] && printf 'x' >> mprcontents/a.mxunit; exit 0 ;; esac
+exit 0
+MXCLI
+chmod +x "$P/mxcli"
+cp "$GAL/05-demo-data.mdl" "$P/mdlsource/grant.mdl"
+( cd "$P" && git add mdlsource bin && git -c user.email=t@t -c user.name=t commit -qm grant ) >/dev/null 2>&1
+OUT="$(run "$P" mdlsource/grant.mdl)"
+has "E1 restart-class script that changed nothing → no restart for it" "$OUT" "→ Watch: no restart for this exec — it changed nothing in the model (0 unit file(s) changed, 0 real"
+hasnt "E1   and no restart prompt" "$OUT" "restart needed"
+has "E1   an earlier exec's restart still stands" "$OUT" "A restart an earlier exec asked for still stands"
+OUT="$(FAKE_WRITE=1 run "$P" mdlsource/grant.mdl)"
+has "E2 the same script when it did change the model → restart needed, naming the grants" "$OUT" "→ Watch: restart needed: "
+has "E2   (the grants)" "$OUT" "access rule changed (GRANT)"
+hasnt "E2   no 'nothing changed'" "$OUT" "changed nothing in the model"
+( cd "$P" && git add -A mprcontents && git -c user.email=t@t -c user.name=t commit -qm w ) >/dev/null 2>&1
+# A full gate with an app recorded: exec asks app-restart.sh --if-client-gone (stubbed here; its
+# own behaviour is tests/wave2/test-app-readiness.sh). When it restarted the app, the restart this
+# script needs is done and exec says so instead of asking for another.
+cat > "$P/bin/app-restart.sh" <<'AR'
+#!/usr/bin/env bash
+echo "$*" >> "$(dirname "$0")/../.ar-calls"
+echo "→ app-restart: after the full build :8180 is not serving (client bundle → HTTP 404)."
+echo "  The toolkit started this app (pid 4242), so it restarts it now."
+echo "✓ app-restart: serving on :8180 after 3s — bundle http://127.0.0.1:8180/dist/index.js answers"
+AR
+chmod +x "$P/bin/app-restart.sh"
+OUT="$(FAKE_WRITE=1 run "$P" mdlsource/grant.mdl)"
+if grep -q -- '--if-client-gone' "$P/.ar-calls" 2>/dev/null; then
+  ok "E3 a full gate with an app recorded asks app-restart.sh --if-client-gone"
+  has "E3   its answer is shown" "$OUT" "so it restarts it now"
+  has "E3   the script's own restart is reported done, not asked again" "$OUT" "done: the app was restarted after the full build"
+  hasnt "E3   no second restart prompt" "$OUT" "Restart this app only"
+else
+  bad "E3 app-restart.sh --if-client-gone was not called after the full gate: $(printf '%s' "$OUT" | grep -iE 'gate|watch|full' | tail -4)"
+fi
+( cd "$P" && git add -A mprcontents && git -c user.email=t@t -c user.name=t commit -qm w2 ) >/dev/null 2>&1
+# E3 is the in-place case (no bin/build-tree.py here). Installed, the gate builds a copy under
+# .mxtk/build/ and the app's deployment/ is not touched, so there is no client to check (#686).
+rm -f "$P/.ar-calls"; cp "$TOOLKIT/project-bin/build-tree.py" "$P/bin/"
+( cd "$P" && git add bin && git -c user.email=t@t -c user.name=t commit -qm bt ) >/dev/null 2>&1
+OUT="$(FAKE_WRITE=1 run "$P" mdlsource/grant.mdl)"
+has "E4 with build-tree.py the full gate builds the copy" "$OUT" "full build ran in .mxtk/build/"
+[ -f "$P/.ar-calls" ] && bad "E4 app-restart.sh was asked about a client the build never touched" || ok "E4 no client check, no restart after a build in the copy"
+has "E4 the script's own restart need is still reported" "$OUT" "→ Watch: restart needed: "
+[ ! -e "$P/.mpr-snapshots/.build.lock" ] && ok "E4 the copy's build lock is gone after the exec" || bad "E4 exec left .mpr-snapshots/.build.lock behind"
+rm -f "$P/bin/app-restart.sh" "$P/.ar-calls" "$P/bin/build-tree.py"
+( cd "$P" && git add -A mprcontents bin && git -c user.email=t@t -c user.name=t commit -qm w3 ) >/dev/null 2>&1
+# #721 review: 0 units changed is not "no restart" when the exec wrote beside the model (a Java
+# action, theme, userlib, widgets) or ran an opaque --patch script.
+mkdir -p "$P/javasource/shop/actions"; printf 'class A {}\n' > "$P/javasource/shop/actions/A.java"
+( cd "$P" && git add javasource && git -c user.email=t@t -c user.name=t commit -qm java ) >/dev/null 2>&1
+cat > "$P/mxcli" <<'MXCLI'
+#!/usr/bin/env bash
+case "${1:-}" in check) exit 0 ;; exec) echo "fake mxcli exec"; [ -n "${FAKE_JAVA:-}" ] && printf 'class A { int x; }\n' > javasource/shop/actions/A.java; exit 0 ;; esac
+exit 0
+MXCLI
+chmod +x "$P/mxcli"
+OUT="$(FAKE_JAVA=1 run "$P" mdlsource/grant.mdl)"
+has "E5 0 units changed but a Java action rewritten → restart needed" "$OUT" "→ Watch: restart needed: "
+hasnt "E5   not 'changed nothing'" "$OUT" "changed nothing in the model"
+( cd "$P" && git add javasource && git -c user.email=t@t -c user.name=t commit -qm java2 ) >/dev/null 2>&1
+printf '#!/usr/bin/env bash\nexit 0\n' > "$P/mdlsource/noop-patch.sh"; chmod +x "$P/mdlsource/noop-patch.sh"
+( cd "$P" && git add mdlsource && git -c user.email=t@t -c user.name=t commit -qm patch ) >/dev/null 2>&1
+OUT="$(run "$P" --patch mdlsource/noop-patch.sh)"
+case "$OUT" in *"→ Watch:"*)
+  has "E6 a --patch script that changed no unit → still restart needed (opaque)" "$OUT" "→ Watch: restart needed: --patch script"
+  hasnt "E6   not 'changed nothing'" "$OUT" "changed nothing in the model" ;;
+  *) bad "E6 [setup] the --patch exec did not reach the watch advisory: $(printf '%s' "$OUT" | tail -4)" ;;
+esac
+# #820: args after a --patch script still pass through to it (only an MDL run refuses them).
+printf '#!/usr/bin/env bash\nshift; printf "%%s\\n" "$@" > "$(dirname "$0")/../.patch-args"\n' > "$P/mdlsource/args-patch.sh"
+( cd "$P" && git add mdlsource && git -c user.email=t@t -c user.name=t commit -qm argspatch ) >/dev/null 2>&1
+rm -f "$P/.patch-args"
+OUT="$(run "$P" --patch mdlsource/args-patch.sh --help --x 1)"; RC=$?
+[ "$(cat "$P/.patch-args" 2>/dev/null | tr '\n' ' ')" = "--help --x 1 " ] && ok "#820 --patch <script> --help --x 1: args reach the patch script" \
+  || bad "#820 --patch args not passed through (rc $RC): $(cat "$P/.patch-args" 2>/dev/null) $(printf '%s' "$OUT" | tail -3)"
+hasnt "#820   --patch did not print exec.sh usage instead" "$OUT" "Usage: ./bin/exec.sh"
+rm -f "$P/.patch-args"
+# E5b: the same Java rewrite in a project whose path holds a space. An unquoted `find $_side`
+# split the path, failed silently and called the model "same" (#721 review).
+SP="$WORK/my proj"; cp -a "$P" "$SP"
+( cd "$SP" && git add -A javasource mdlsource && git -c user.email=t@t -c user.name=t commit -qm sp ) >/dev/null 2>&1
+OUT="$(FAKE_JAVA=1 run "$SP" mdlsource/grant.mdl)"
+has "E5b a space in MODEL_DIR: Java action rewritten → restart needed" "$OUT" "→ Watch: restart needed: "
+hasnt "E5b   not 'changed nothing'" "$OUT" "changed nothing in the model"
 
 echo "-- lint-gate's SEC014 note reaches a clean exec (#312)"
 # The note line is lint-gate.sh's own text in PR #312 (project-bin/lint-gate.sh, stderr, rc 0).

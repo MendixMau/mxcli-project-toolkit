@@ -2,7 +2,7 @@
 // ============================================================================
 // journey-runner.js — walk a persona down a golden path and check all four rungs
 // ----------------------------------------------------------------------------
-//   node tests/e2e/journey-runner.js journeys/FieldScan.journey.json
+//   node tests/e2e/journey-runner.js journeys/Sales.journey.json
 //   node tests/e2e/journey-runner.js journeys/*.journey.json --positive-control
 //
 // A suite PREFLIGHT runs before the browser opens (see "Suite preflight" below): admin
@@ -99,14 +99,23 @@ const walks = [];
 // report while dropping fields it does not know. A strength that lives only in a new
 // field would therefore be invisible in the artefact a human actually reads — which is
 // the same "green cell that means less than it looks like" this rung exists to retire.
+// Once a journey's timeout fires its walk is abandoned but still running; whatever it records
+// afterwards ("page closed" when the browser is torn down) is noise that would turn one hang into
+// FAIL 2. recordsFrozen drops those late rows; the runner's own rows go through runnerRecord.
+let recordsFrozen = false;
+function freezeRecords() { recordsFrozen = true; }
 function record(rung, name, verdict, detail, req, evidenceStrength) {
+  if (recordsFrozen) { if (process.env.DEBUG_JOURNEY) console.log(`  (debug) dropped late record after timeout: [${rung}] ${name}`); return; }
+  return runnerRecord(rung, name, verdict, detail, req, evidenceStrength);
+}
+function runnerRecord(rung, name, verdict, detail, req, evidenceStrength) {
   let text = String(detail ?? '');
   if (evidenceStrength === 'weak') text = text ? `${text}  [WEAK EVIDENCE]` : '[WEAK EVIDENCE]';
   const row = { rung, name, verdict, detail: text, requirement: req || '' };
   if (evidenceStrength) row.evidenceStrength = evidenceStrength;
   results.push(row);
   const mark = { PASS: '\x1b[32mPASS\x1b[0m', FAIL: '\x1b[31mFAIL\x1b[0m', INVALID: '\x1b[33mINVL\x1b[0m' }[verdict];
-  console.log(`  ${mark} [${rung}] ${name}${text ? '  — ' + text : ''}`);
+  console.log(`  ${mark} [${rung}] ${shown(name)}${text ? '  — ' + text : ''}`);
 }
 // Adapter so otel.js's reporter signature (name, ok, detail) can write into `record`.
 const otelReporter = (req) => (name, ok, detail) =>
@@ -132,6 +141,13 @@ function resolveSeeds(j) {
 }
 const subst = (v, vars) =>
   typeof v === 'string' ? v.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m)) : v;
+// #668: what is DISPLAYED (console step header and check lines, the walk's action labels) resolves
+// seed placeholders the same way execution does; a placeholder with no seed stays visible as written.
+// DISPLAY ONLY: the stored `name` of a result row and a walk step stays raw, because report-normalize.js
+// matches rows to the journey contract by that exact string.
+let displayVars = {};
+const shown = s => String(subst(s, displayVars));
+const setDisplayVars = v => { displayVars = v || {}; };
 
 // ── Step actions ────────────────────────────────────────────────────────────
 // A small, closed vocabulary addressed by Mendix widget name, not raw CSS — the
@@ -171,11 +187,12 @@ async function shoot(page, name) {
 
 function describeAct(a, vars) {
   const v = x => String(subst(x, vars));
+  const lab = a.label !== undefined ? v(a.label) : a.label;
   switch (a.do) {
     case 'nav':      return { verb: 'Navigate', target: [a.group, a.item].filter(Boolean).join(' › '), selector: null };
-    case 'click':    return { verb: 'Click', target: (a.label || a.widget) + (a.row !== undefined ? ` in the row "${v(a.row)}"` : ''), selector: `.mx-name-${a.widget}` };
-    case 'fill':     return { verb: 'Type', target: `"${v(a.value)}" into ${a.label || a.widget}`, selector: `.mx-name-${a.widget}` };
-    case 'combobox': return { verb: 'Select', target: `"${v(a.match)}" in ${a.label || a.widget}`, selector: `.mx-name-${a.widget}` };
+    case 'click':    return { verb: 'Click', target: (lab || a.widget) + (a.row !== undefined ? ` in the row "${v(a.row)}"` : ''), selector: `.mx-name-${a.widget}` };
+    case 'fill':     return { verb: 'Type', target: `"${v(a.value)}" into ${lab || a.widget}` + (a.row !== undefined ? ` in the row "${v(a.row)}"` : ''), selector: `.mx-name-${a.widget}` };
+    case 'combobox': return { verb: 'Select', target: `"${v(a.match)}" in ${lab || a.widget}`, selector: `.mx-name-${a.widget}` };
     case 'wait':     return { verb: 'Wait', target: `${a.ms || 0}ms`, selector: null };
     case 'back':     return { verb: 'Browser Back', target: '', selector: null };
     case 'offline':  return { verb: 'Go offline', target: 'browser network', selector: null };
@@ -228,7 +245,12 @@ async function act(page, a, vars, note) {
       break;
     }
     case 'fill': {
-      const el = page.locator(`.mx-name-${a.widget} input, .mx-name-${a.widget} textarea`).first();
+      // `row` / `in` scope a fill exactly as they scope a click (#760): a list view or grid repeats
+      // one textbox name per item, and the bare locator types into row 1, so a step meant for row 2
+      // could PASS on the wrong row. Neither field → the old page-wide first match, unchanged.
+      const el = (a.row !== undefined || a.in)
+        ? (await scopedWidget(page, a, vars)).locator('input, textarea').first()
+        : page.locator(`.mx-name-${a.widget} input, .mx-name-${a.widget} textarea`).first();
       if (!(await H.visibleWithin(el, 6000)))
         throw new Error(`.mx-name-${a.widget} input not visible`);
       await el.fill(String(subst(a.value, vars)));
@@ -239,7 +261,7 @@ async function act(page, a, vars, note) {
       // position:fixed OUTSIDE the widget container, so a locator scoped to
       // .mx-name-<widget> finds nothing and a plain fill() does not commit a
       // selection. Toggle, then keyboard-select — the technique proven in
-      // spec-fieldscan-otel.js.
+      // a field project's OTel spec.
       const box = w(a.widget);
       if (!(await H.visibleWithin(box, 6000)))
         throw new Error(`.mx-name-${a.widget} not visible`);
@@ -368,20 +390,33 @@ async function act(page, a, vars, note) {
 // them (React grids) still match. No row → throw; two or more → throw "ambiguous", never a pick.
 // Neither field → the old first-match locator, unchanged.
 const ROW_SEL = ':is(tr, [role="row"], .mx-listview-item, .mx-templategrid-item)';
+// #665 fallback, used ONLY when ROW_SEL finds no row that says the text. The pluggable List view renders
+// each item as `<li class="mx-name-index-N">` (no `.mx-listview-item`; read from the compiled widget of a
+// demo app's deployed client, not a saved page). The class may also sit on widgets inside a repeated
+// context, so it is not a row marker by itself: the `:has(target)` filter keeps only an index-carrying
+// element that contains the widget being acted on, so a cell widget can never be "the innermost row".
+// Never consulted when ROW_SEL hits.
+const ROW_INDEX_SEL = '[class*="mx-name-index-"]';
+const rowHits = (rows, text) => rows.evaluateAll((els, t) => {
+  const esc = t.replace(/\s+/g, ' ').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc}(?:[^\\p{L}\\p{N}]|$)`, 'u');
+  const says = e => [e, ...e.querySelectorAll('*')]
+    .some(n => re.test(String(n.innerText != null && n.innerText !== '' ? n.innerText : n.textContent || '').replace(/\s+/g, ' ').trim()));
+  const m = els.filter(says);
+  return els.map((e, i) => (m.includes(e) && !m.some(o => o !== e && e.contains(o))) ? i : -1).filter(i => i >= 0);
+}, text).catch(() => []);
 async function scopedWidget(page, a, vars = {}) {
   let base = page;
   if (a.in) base = page.locator(`.mx-name-${a.in}`).first();
   if (a.row !== undefined) {
     const text = String(subst(a.row, vars));
-    const rows = base.locator(ROW_SEL);
-    const hits = await rows.evaluateAll((els, t) => {
-      const esc = t.replace(/\s+/g, ' ').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc}(?:[^\\p{L}\\p{N}]|$)`, 'u');
-      const says = e => [e, ...e.querySelectorAll('*')]
-        .some(n => re.test(String(n.innerText != null && n.innerText !== '' ? n.innerText : n.textContent || '').replace(/\s+/g, ' ').trim()));
-      const m = els.filter(says);
-      return els.map((e, i) => (m.includes(e) && !m.some(o => o !== e && e.contains(o))) ? i : -1).filter(i => i >= 0);
-    }, text).catch(() => []);
+    let rows = base.locator(ROW_SEL);
+    let hits = await rowHits(rows, text);
+    if (!hits.length) {
+      const alt = base.locator(`${ROW_INDEX_SEL}:has(.mx-name-${a.widget})`);
+      const altHits = await rowHits(alt, text);
+      if (altHits.length) { rows = alt; hits = altHits; }
+    }
     const where = a.in ? ` in .mx-name-${a.in}` : '';
     if (!hits.length) throw new Error(`no row${where} says "${text}"`);
     if (hits.length > 1) throw new Error(`ambiguous: ${hits.length} rows${where} say "${text}"`);
@@ -399,11 +434,16 @@ function backLeftApp(url, baseUrl) {
 
 // The opt-in `ui.no5xx` row (#564): every answer >= 500 between the step's first action and its
 // landing guard. Mendix can render a page's frame while every data source on it failed (HTTP 560
-// on /xas/), and the landing guard alone then reads PASS.
-function no5xxVerdict(hits) {
+// on /xas/), and the landing guard alone then reads PASS. `feedback` holds the 551 answers whose
+// body is Mendix validation feedback (#818, helpers.isValidationFeedback): a refused save on a
+// negative-path step is the app working, so they are a note on the row, never a hit.
+function no5xxVerdict(hits, feedback = []) {
+  const note = feedback.length
+    ? ` (${feedback.length} validation answer(s), HTTP 551 datavalidation, not counted: ${feedback.slice(0, 3).join('; ')}${feedback.length > 3 ? '; …' : ''})`
+    : '';
   return hits.length
-    ? { verdict: 'FAIL', detail: `${hits.length} answer(s) >= 500: ${hits.slice(0, 5).join('; ')}${hits.length > 5 ? '; …' : ''}` }
-    : { verdict: 'PASS', detail: 'no answer >= 500' };
+    ? { verdict: 'FAIL', detail: `${hits.length} answer(s) >= 500: ${hits.slice(0, 5).join('; ')}${hits.length > 5 ? '; …' : ''}${note}` }
+    : { verdict: 'PASS', detail: `no answer >= 500${note}` };
 }
 
 // ── Device, network and position (#521) ─────────────────────────────────────
@@ -525,6 +565,35 @@ function pseudoVerdict(texts, want) {
   return texts.some(t => t.includes(want))
     ? { verdict: 'PASS', detail: '' }
     : { verdict: 'FAIL', detail: `no rendered ::before/::after says it (${texts.length} with text${texts.length ? `: ${texts.slice(0, 3).map(t => JSON.stringify(t)).join(', ')}` : ''})` };
+}
+
+// Scoped text (#864): `ui.textPresentIn` / `ui.textAbsentIn`, { <bare widget name>: [strings] }.
+// Page-wide textPresent cannot state the outcome of an approve / move: the stale row left in the
+// source list still carries the text, so it PASSes a page that never refreshed, and a page-wide
+// textAbsent FAILs the correct page, where the row now shows in the target list. Scoping the read
+// to one widget's innerText states both halves. A widget that is not on the page is FAIL for
+// either key — a missing list proves nothing about what it holds or lacks.
+function scopedTextVerdict(text, want, absent, widget) {
+  if (text === null)
+    return { verdict: 'FAIL', detail: `widget ${widget} is not on the page, so nothing was measured in it` };
+  const has = text.includes(want);
+  if (absent) return has
+    ? { verdict: 'FAIL', detail: `still shown in ${widget} — the list was not refreshed after the action` }
+    : { verdict: 'PASS', detail: '' };
+  return has ? { verdict: 'PASS', detail: '' } : { verdict: 'FAIL', detail: `not in the rendered text of ${widget}` };
+}
+// The widget's innerText, re-read until the claim holds or `ms` runs out (the same 4 s `checks`
+// waits): a refresh that lands a moment after the click is not a defect. null = never visible.
+async function scopedText(page, widget, want, absent, ms = 4000) {
+  const end = Date.now() + ms;
+  const loc = page.locator(`.mx-name-${widget}`).first();
+  if (!(await H.visibleWithin(loc, ms))) return null;
+  for (;;) {
+    const t = await loc.innerText({ timeout: 1000 }).catch(() => null);
+    if (t !== null && t.includes(want) !== absent) return t;
+    if (Date.now() >= end) return t;
+    await page.waitForTimeout(250);
+  }
 }
 
 // offline / online. A `wait` whose label names context.setOffline(true|false) is the
@@ -747,8 +816,8 @@ function checkOql(q, vars) {
 // construction, and immune to an UPDATE — unlike a stamped DateTime.
 //
 // `newRowsBy: "PlacedOn"` (or any stamped DateTime) also works and is the fallback if the
-// runtime's OQL will not aggregate `id`, with one documented weakness: FieldScan's Move
-// RE-STAMPS PlacedOn (mdlsource/fieldscan/04-microflows.mdl:165), so a pre-existing row
+// runtime's OQL will not aggregate `id`, with one documented weakness: a field app's Move
+// microflow RE-STAMPS PlacedOn, so a pre-existing row
 // that some other actor moves during the step re-enters scope. `id` cannot do that.
 //
 // A declared scope that cannot be measured is INVALID, never a quiet fall back to the
@@ -890,16 +959,25 @@ function controlMutants(j) {
   // the one genuine product defect this harness has found was luck.
   add('ui-text', 'expect text the page never renders', (c) => {
     const s = c.steps.find(x => x.ui && x.ui.textPresent);
-    if (!s) return false;
-    s.ui.textPresent = ['__text_this_page_will_never_render__'];
-    delete s.ui.textAbsent;                   // isolate: only the textPresent claim
+    if (s) {
+      s.ui.textPresent = ['__text_this_page_will_never_render__'];
+      delete s.ui.textAbsent;                 // isolate: only the textPresent claim
+      return;
+    }
+    // A journey that states its text only scoped (#864) proves the rung through the scoped
+    // read: the same never-rendered text, asked of the first widget it names.
+    const sc = c.steps.find(x => x.ui && x.ui.textPresentIn && Object.keys(x.ui.textPresentIn).length);
+    if (!sc) return false;
+    const w = Object.keys(sc.ui.textPresentIn)[0];
+    sc.ui.textPresentIn = { [w]: ['__text_this_page_will_never_render__'] };
+    delete sc.ui.textAbsentIn;
   }, named('page says'));
 
   // Rung 3a — span ORDER. assertFired is existence-only; ordering is the claim.
   add('trace-order', 'expect a microflow that never fires', (c) => {
     const s = c.steps.find(x => x.spans && x.spans.ordered);
     if (!s) return false;
-    s.spans.ordered = ['FieldScan.__ACT_This_Microflow_Does_Not_Exist__'];
+    s.spans.ordered = ['Sample.__ACT_This_Microflow_Does_Not_Exist__'];
     delete s.spans.mustNotFire;
   }, named('ordered'));
 
@@ -996,6 +1074,7 @@ async function runJourney(page, j) {
   console.log(`\n=== JOURNEY ${j.id} — ${j.title || ''}`);
   console.log(`    persona: ${j.persona || cfg.user}   requirements: ${(j.requirement || []).join(', ') || '(none declared)'}`);
 
+  displayVars = {};
   const seeded = resolveSeeds(j);
   if (!seeded.ok) {
     record('data', `${j.id}: seeds resolved`, 'INVALID',
@@ -1005,6 +1084,7 @@ async function runJourney(page, j) {
     return;
   }
   const vars = seeded.vars;
+  displayVars = vars;
   if (Object.keys(vars).length) console.log(`    seeds: ${JSON.stringify(vars)}`);
 
   // Baselines for every declared data effect, captured BEFORE the journey runs.
@@ -1023,7 +1103,7 @@ async function runJourney(page, j) {
   walks.push(walk);
 
   for (const [i, step] of j.steps.entries()) {
-    console.log(`\n  --- step ${i + 1}/${j.steps.length}: ${step.name}`);
+    console.log(`\n  --- step ${i + 1}/${j.steps.length}: ${shown(step.name)}`);
     const req = (step.requirement || j.requirement || []).join(', ');
     const t0 = Date.now();
     const from = results.length;   // every check recorded from here belongs to this step
@@ -1033,6 +1113,8 @@ async function runJourney(page, j) {
                     landsOn: (step.ui && step.ui.ready) || null,
                     pageSays: (step.ui && step.ui.textPresent) || [],
                     pageDoesNotSay: (step.ui && step.ui.textAbsent) || [],
+                    pageSaysIn: (step.ui && step.ui.textPresentIn) || {},
+                    pageDoesNotSayIn: (step.ui && step.ui.textAbsentIn) || {},
                     microflows: (step.spans && step.spans.ordered) || [],
                     writes: step.data && step.data.creates
                       ? { entity: step.data.creates, delta: step.data.delta ?? null,
@@ -1047,15 +1129,24 @@ async function runJourney(page, j) {
     // what it managed, or the walk goes quiet exactly where it matters most.
     // ui.no5xx (opt-in, #564): watch every response from the first action to the landing guard.
     const watch5xx = !!(step.ui && step.ui.no5xx === true);
-    const hits5xx = [];
-    const on5xx = (r) => { if (r.status() >= 500) hits5xx.push(`${r.status()} ${r.request().method()} ${r.url().slice(0, 120)}`); };
+    const hits5xx = [], feedback5xx = [], pending5xx = [];
+    const on5xx = (r) => {
+      const st = r.status();
+      if (st < 500) return;
+      const line = `${st} ${r.request().method()} ${r.url().slice(0, 120)}`;
+      if (st !== 551) { hits5xx.push(line); return; }
+      // Only a 551's body is read (#818); one that cannot be read stays a hit.
+      pending5xx.push(r.text().catch(() => '')
+        .then(body => (H.isValidationFeedback(st, body) ? feedback5xx : hits5xx).push(line)));
+    };
     let no5xxDone = !watch5xx;
     // Recorded before any bail-out, so a 5xx that is WHY the page never landed shows beside it.
-    const record5xx = () => {
+    const record5xx = async () => {
       if (no5xxDone) return;
       no5xxDone = true;
       page.off('response', on5xx);
-      const v = no5xxVerdict(hits5xx);
+      await Promise.all(pending5xx.splice(0));
+      const v = no5xxVerdict(hits5xx, feedback5xx);
       record('ui', `${step.name}: no HTTP 5xx during the step`, v.verdict, v.detail, req);
     };
     if (watch5xx) page.on('response', on5xx);
@@ -1104,7 +1195,7 @@ async function runJourney(page, j) {
     } catch (e) {
       record('ui', `${step.name}: actions completed`, 'FAIL', e.message.split('\n')[0], req);
       leg.shot = await shoot(page, `${j.id}-step${i + 1}-ACTION-FAILED`);
-      record5xx();
+      await record5xx();
       seal();
       return; // the journey's state is now unknown; later steps would measure noise
     }
@@ -1126,7 +1217,7 @@ async function runJourney(page, j) {
       }
       leg.reached = onPage;
     }
-    record5xx();
+    await record5xx();
 
     // The success shot, taken HERE: after the actions and the landing guard, before
     // the text/trace/data rungs. That ordering is the whole point — this image is the
@@ -1150,7 +1241,7 @@ async function runJourney(page, j) {
 
     // What the page SAYS, not just which widgets exist. Every other rung answers
     // "did the machine do the work"; only this one answers "does the screen tell the
-    // user the truth about it". FieldScan's Receive commits the row correctly and
+    // user the truth about it". A field app's Receive commits the row correctly and
     // then renders "No placements yet" on the panel listing that very row — a defect
     // that mxbuild, the microflow span, the activity spans and the OQL delta all
     // agree is fine, because by their own lights it is.
@@ -1167,6 +1258,16 @@ async function runJourney(page, j) {
       record('ui', `${step.name}: page does NOT say "${bad}"`,
              body.includes(bad) ? 'FAIL' : 'PASS',
              body.includes(bad) ? 'rendered — the screen contradicts the data' : '', req);
+    }
+    // The same claims, scoped to one widget (#864) — the form an approve / move step needs.
+    for (const [key, absent] of [['textPresentIn', false], ['textAbsentIn', true]]) {
+      for (const [w, texts] of Object.entries((step.ui && step.ui[key]) || {})) {
+        for (const t of texts || []) {
+          const s = String(subst(t, vars));
+          const v = scopedTextVerdict(await scopedText(page, w, s, absent), s, absent, w);
+          record('ui', `${step.name}: in ${w}, page ${absent ? 'does NOT say' : 'says'} "${s}"`, v.verdict, v.detail, req);
+        }
+      }
     }
 
     // CSS-authored text (#276): an empty-state sentence written as ::before / ::after content is
@@ -1440,8 +1541,8 @@ function preflight(journeys, { env = process.env, probe = runAdminProbe, admin =
   // (nobody set TEST_PASS, nobody edited project.config.js's DEFAULT_PASS) then tries the admin
   // fallback; each rejected submit counts toward Mendix's 3-attempt lockout, and in the field
   // two demo accounts were locked for ~5 min each. So no login is attempted at all.
-  // A password the PROJECT set in project.config.js is accepted: the template tells every
-  // project to put its real demo password there, and nothing in the toolkit loads an env file
+  // A password the PROJECT set in project.config.js is still accepted (older projects put it
+  // there; new ones keep it in git-ignored .env as DEMO_PASSWORD, #893), and nothing in the toolkit loads an env file
   // before verify-module runs the journeys — refusing it (#302 as first shipped) faulted every
   // journeys rung after the next sync. ALLOW_CONFIG_CREDENTIALS=1 overrides when the
   // placeholder really is the demo password. An admin object without passSource (older
@@ -1452,10 +1553,25 @@ function preflight(journeys, { env = process.env, probe = runAdminProbe, admin =
   if (placeholder && env.ALLOW_CONFIG_CREDENTIALS !== '1') {
     setup('credentials', `TEST_PASS is unset — the run would log in as "${admin.user}" with ` +
       "project.config.template.js's placeholder password and then try the fallback account, and each " +
-      'rejected attempt counts toward the account lockout. Put the real demo password in ' +
-      "project.config.js's DEFAULT_PASS, or load the project env first (export TEST_USER / " +
-      'TEST_PASS, e.g. `set -a; . ./.env; set +a`), or set ALLOW_CONFIG_CREDENTIALS=1 if the ' +
+      'rejected attempt counts toward the account lockout. Keep the real demo password in ' +
+      "git-ignored .env as DEMO_PASSWORD (never in the committed project.config.js) and load it first (export TEST_USER / " +
+      'TEST_PASS or DEMO_PASSWORD, e.g. `set -a; . ./.env; set +a`), or set ALLOW_CONFIG_CREDENTIALS=1 if the ' +
       'placeholder is the real demo password. Suite ABORTED before any login');
+    return { lines, rows, skip, abort: 2 };
+  }
+  // 0a. a BLANK user or password (#929): a credentials() that reads the project's own variables
+  // (ROLE_<KEY>_USER / _PASS) fails closed to '' when they are not exported, and config.js used to
+  // label that 'project.config.js', so the walk submitted a blank login — a rejected attempt that
+  // counts toward the lockout when the user name is real. Refused whatever ALLOW_CONFIG_CREDENTIALS
+  // says. An app that opens already signed in (ALLOW_NO_LOGIN / allowNoLogin, #886) sends no
+  // credential at all, so it is not refused.
+  const blankUser = typeof admin.user === 'string' && !admin.user.trim();
+  if ((blankUser || admin.passSource === 'unset') && !admin.allowNoLogin) {
+    setup('credentials', `the sign-in ${blankUser ? 'user name' : 'password'} is blank — the run would ` +
+      `submit a blank login${blankUser ? '' : ` as "${admin.user}"`}, and each rejected attempt counts toward the account lockout. ` +
+      'Set TEST_USER / TEST_PASS in git-ignored .env (or the variables your project.config.js credentials() reads) ' +
+      'and load it first (`set -a; . ./.env; set +a`); an app that opens already signed in sets ALLOW_NO_LOGIN=1. ' +
+      'Suite ABORTED before any login');
     return { lines, rows, skip, abort: 2 };
   }
 
@@ -1693,6 +1809,40 @@ function flagAppDown(rows, detail) {
 // ── Exports for the rung-4 scope unit test ──────────────────────────────────
 // The SQL builders are pure and exported so their behaviour can be proven against
 // fixture rows without a running app. See tests/e2e/journey-rung4-scope.test.js.
+// ── Per-journey timeout ──────────────────────────────────────────────────────
+// A journey that never finishes (the runtime stopped serving mid-walk, a step waits on a widget
+// that will never render) used to hold the whole run: speed-night run 3 sat ~10 min on one, and
+// experiment A's longest healthy batch of 3-4 journeys was 244 s. Each journey is now raced against
+// JOURNEY_TIMEOUT_S seconds (default 120; JOURNEY_TIMEOUT_MS also read; 0 disables, printed in the
+// run header). The loser is reported as a NAMED FAIL, "runtime not serving / journey TIMEOUT", the
+// remaining journeys as INVALID "not run", and the runner exits 124 -- never a silent hang, never
+// green-by-absence.
+const JOURNEY_TIMEOUT_DEFAULT_S = 120;
+function journeyTimeoutMs(env = process.env) {
+  const raw = env.JOURNEY_TIMEOUT_MS != null && env.JOURNEY_TIMEOUT_MS !== '' ? { v: env.JOURNEY_TIMEOUT_MS, unit: 1 }
+            : env.JOURNEY_TIMEOUT_S != null && env.JOURNEY_TIMEOUT_S !== '' ? { v: env.JOURNEY_TIMEOUT_S, unit: 1000 } : null;
+  if (!raw) return { ms: JOURNEY_TIMEOUT_DEFAULT_S * 1000, source: 'default' };
+  const n = Number(raw.v);
+  if (!Number.isFinite(n) || n < 0) return { ms: JOURNEY_TIMEOUT_DEFAULT_S * 1000, source: 'default', warn: `ignored JOURNEY_TIMEOUT value "${raw.v}" (want a number >= 0)` };
+  return { ms: Math.round(n * raw.unit), source: 'env' };
+}
+// Resolves { timedOut:false, value } or { timedOut:true }. The losing promise is left running (a
+// hung page cannot be cancelled) with its rejection swallowed so a later failure is not unhandled.
+async function raceTimeout(promise, ms) {
+  if (!ms) return { timedOut: false, value: await promise };
+  let tm;
+  const guard = new Promise(r => { tm = setTimeout(() => r({ timedOut: true }), ms); });
+  const winner = await Promise.race([promise.then(value => ({ timedOut: false, value })), guard]);
+  clearTimeout(tm);
+  if (winner.timedOut) promise.catch(() => {});
+  return winner;
+}
+const timeoutRows = (j, ms) => ({
+  name: `${j.id}: TIMEOUT`,
+  detail: `runtime not serving / journey TIMEOUT: no result in ${ms / 1000}s -- the journey was abandoned and the run stopped. ` +
+          'The app stopped answering or a step hung; restart the app and rerun this journey (raise JOURNEY_TIMEOUT_S only if it is genuinely slower).',
+});
+
 // runExitCode/judgeMutant are exported for tests/wave2/test-journey-control-exit.sh, personaMismatch
 // for tests/wave2/test-journey-persona.sh, the preflight/ordering set for
 // tests/wave2/test-journey-preflight.sh, namedControlGaps/findControls/outcomeCheckName for
@@ -1706,9 +1856,11 @@ module.exports = {
   traceRung, controlMutants, forbiddenSample, probeApp, appGate, flagAppDown, LIVENESS_SKEW_MS,
   resolveDevice, runDevice, contextOptions, deviceLabel, judgeDevice, networkVerb, setNetwork, isOffline,
   ensureOnline, networkEndRow, resolveGeolocation, applyGeolocation, clearGeolocation, stepGeolocation,
-  act, describeAct, pseudoTexts, pseudoVerdict, scopedWidget,
+  act, describeAct, shown, setDisplayVars, pseudoTexts, pseudoVerdict, scopedWidget, scopedText, scopedTextVerdict,
   // For fixtures that walk a journey in a real browser against a stand-in page (#564).
-  runJourney, results,
+  runJourney, results, walks,
+  journeyTimeoutMs, raceTimeout, timeoutRows,
+  record, runnerRecord, freezeRecords,
 };
 
 // ── Fix-loop reruns (#492) ───────────────────────────────────────────────────
@@ -1718,7 +1870,7 @@ module.exports = {
 // the row shapes the runner writes for one (app up, precondition, persona, seeds resolved, a
 // control row, an end state), so a data or setup step named "Submit: …" is never read as an id.
 // With `loadedIds`, ids the journeys given do not have are dropped (a renamed or removed journey).
-const NEVER_WALKED = /^(\S+?)(?:: (?:app up|precondition|persona|seeds resolved|back online at the end)$| · | end state)/;
+const NEVER_WALKED = /^(\S+?)(?:: (?:app up|precondition|persona|seeds resolved|TIMEOUT|back online at the end)$| · | end state)/;
 function failedJourneyIds(findings, loadedIds) {
   if (!findings || findings.aborted) return { error: `the findings file is an aborted run (${findings && findings.aborted}) — nothing to rerun from; run the journeys in full` };
   const ids = new Set();
@@ -1953,7 +2105,11 @@ function journeyIdProblems(loaded, files) {
   // Identity, not presence. A silent degrade to admin bypasses the role grants the
   // journey exists to exercise, and every assertion below would be measuring an
   // access path no real user takes.
-  if (!li.ok && li.fault) {
+  if (!li.ok && li.noLogin) {
+    // No login form: the app opened already signed in and no credential was sent (#859).
+    // INVALID: every journey would measure the app's own session, not the declared persona.
+    record('ui', 'login', 'INVALID', `${li.reason} No rung below this ran.`);
+  } else if (!li.ok && li.fault) {
     // The runtime refused the login for a reason that is not the credential.
     // INVALID, not FAIL: nothing was measured, so there is no finding to report.
     record('ui', 'login', 'INVALID',
@@ -1981,8 +2137,27 @@ function journeyIdProblems(loaded, files) {
 
   const appDown = [], appDiedIn = [];
   const APP_PROBE = process.env.APP_PROBE !== '0';
+  const JT = journeyTimeoutMs();
+  if (JT.warn) console.log(`  WARN   ${JT.warn}; using ${JOURNEY_TIMEOUT_DEFAULT_S}s`);
+  console.log(`  journey timeout: ${JT.ms ? JT.ms / 1000 + 's per journey' + (JT.source === 'env' ? ' (env)' : '') : 'OFF (JOURNEY_TIMEOUT_S=0): a hung journey will hold this run'}`);
+  let timedOut = null;            // { id } of the journey that hit the cap
+  const reached = new Set();      // journeys the loop got to; the rest are named when it stops
+  const walkBounded = async (journey) => raceTimeout(runJourney(page, journey), JT.ms);
+  // Records the named FAIL, with whether the app still answers.
+  const onTimeout = async (j) => {
+    timedOut = { id: j.id };
+    freezeRecords();   // the abandoned walk's late rows are dropped from here on
+    const t = timeoutRows(j, JT.ms);
+    let probe = '';
+    try { const a = await Promise.race([probeApp(cfg.baseUrl), PAUSE(6000).then(() => null)]);
+          probe = a ? (a.up ? ` (${cfg.baseUrl} still answers: a step hung)` : ` (${cfg.baseUrl} NOT answering: ${a.detail})`) : ''; } catch (_) { /* detail only */ }
+    runnerRecord('ui', t.name, 'FAIL', t.detail + probe, (j.requirement || []).join(', '));
+    console.log(`  TIMEOUT  ${j.id} -- no result in ${JT.ms / 1000}s; runtime not serving / journey TIMEOUT, abandoned`);
+  };
   if (li.ok && !li.usedFallback) {
     for (const j of journeys) {
+      if (timedOut) break;
+      reached.add(j.id);
       // Already named once on the preflight SETUP line; no per-journey INVALID on top.
       if (pf.skip.has(j.id)) { state.settle(j, [], false); continue; }
       if (APP_PROBE) {
@@ -2048,7 +2223,9 @@ function journeyIdProblems(loaded, files) {
           }
           const before = results.length;
           await resetToStart(page);
-          await endJourneyEnv(page, m.journey, await runJourney(page, m.journey));
+          const w = await walkBounded(m.journey);
+          if (w.timedOut) { await onTimeout(j); break; }
+          await endJourneyEnv(page, m.journey, w.value);
           const v = judgeMutant(results.slice(before), m.expectFail);
           mutantLedger.push({ journey: j.id, rung: m.rung, supported: true, proven: v.proven });
           record('control', `${j.id} · ${m.rung}: ${m.what}`, v.verdict, v.detail);
@@ -2056,7 +2233,9 @@ function journeyIdProblems(loaded, files) {
       } else {
         const before = results.length;
         await resetToStart(page);
-        await endJourneyEnv(page, j, await runJourney(page, j));
+        const w = await walkBounded(j);
+        if (w.timedOut) { await onTimeout(j); state.settle(j, results.slice(before), false); continue; }
+        await endJourneyEnv(page, j, w.value);
         if (APP_PROBE) {
           const after = await probeApp(cfg.baseUrl);
           if (!after.up && flagAppDown(results.slice(before), after.detail)) appDiedIn.push(j.id);
@@ -2070,8 +2249,19 @@ function journeyIdProblems(loaded, files) {
   // browser does not end a Mendix session; on an unlicensed runtime the leaked
   // sessions accumulate across runs until every later login is refused, and the
   // UI reports that as a wrong password. Measured 2026-08-18.
-  await RELEASE();
-  await browser.close();
+  if (timedOut) {
+    // The journeys after the stuck one were not walked: INVALID rows (the `: precondition` shape
+    // --rerun-failed already recognises), never silence.
+    for (const x of journeys.filter(x => !reached.has(x.id)))
+      runnerRecord('setup', `${x.id}: precondition`, 'INVALID',
+        `NOT RUN -- the runner stopped at ${timedOut.id} (journey TIMEOUT). Rerun this journey after the app is serving.`, (x.requirement || []).join(', '));
+    // The page is hung: a logout or close that waits on it must not hold the exit.
+    await Promise.race([RELEASE(), PAUSE(8000)]).catch(() => {});
+    await Promise.race([browser.close(), PAUSE(8000)]).catch(() => {});
+  } else {
+    await RELEASE();
+    await browser.close();
+  }
 
   const n = v => results.filter(r => r.verdict === v).length;
   console.log('\n=== SUMMARY ===');
@@ -2150,6 +2340,10 @@ function journeyIdProblems(loaded, files) {
 
   // A control run's exit ignores non-control rows, so a journey the preflight held back
   // (its mutants never ran) must still keep the control verdict from reading clean.
+  if (timedOut) {
+    console.log(`  TIMEOUT: runtime not serving / journey TIMEOUT at ${timedOut.id} -- exit 124. Fix the app, then rerun with --rerun-failed.`);
+    process.exit(124);
+  }
   process.exit(POSITIVE_CONTROL && pf.rows.length ? 1 : runExitCode(POSITIVE_CONTROL, results, mutants));
 })().catch(async e => {
   console.error('ERR', e.stack?.split('\n').slice(0, 8).join('\n'));

@@ -1,6 +1,6 @@
 # Walking skeleton — prove the whole loop on one thin slice before any module
 
-**Applies to:** every entry mode (migration, requirements-driven, greenfield) — the first thing
+**Applies to:** every entry mode (migration, requirements-driven, change an existing app; a POC builds it as its first slice) — the first thing
 Stage 5 does, before the first module of the build plan. À-la-carte work on an existing app skips it.
 **Purpose:** one entity, one microflow, one page, one nav item, one demo user, one journey, one
 screenshot — proven end to end in the *running* app. It is not a feature. It is the proof that the
@@ -33,7 +33,7 @@ project convention splits security out.
 | 1 | One persistent entity, 2–3 attributes | The real central noun, not `Foo`. Using a throwaway name means the skeleton gets deleted, and with it the evidence. |
 | 2 | One microflow that changes state | Must write to the database (create or commit), so the data rung has something to assert. |
 | 3 | The smallest screen set that lets the action happen — usually an overview with a "New" button plus the form it opens | Built through `ui-preflight-pages.md`, on the app's owned layout; passes `project-bin/check-page-shell.sh`. This is the first place the design system is tested. |
-| 4 | One navigation item + one module role + one user role + one demo user | The journey logs in as the demo user and clicks the nav item. Admin-only reachability is a fail. |
+| 4 | One navigation item + one module role + one user role + one demo user | The journey logs in as the demo user and clicks the nav item. Admin-only reachability is a fail. Run `bin/demo-login-tiles.sh` once the demo user exists (sign-in tiles on localhost). |
 | 5 | One journey | Log in → click nav → fill the form → run the action → assert the row exists (OQL or SQL). Playwright via the project's harness, or `mxcli playwright verify`. |
 | 6 | One screenshot of the page, kept | `docs/looks/00-skeleton.png`, judged with the four `ui-loop.md` questions. |
 
@@ -75,7 +75,7 @@ first module fixes, known on day one instead of at module close.
 - Not the first module. The skeleton entity may be *absorbed* by the first module's script that
   owns that document (`create or modify`), never deleted.
 - Not a design review. One page, four questions. `module-review.md` still runs at module close.
-- Not optional in greenfield. Greenfield is where the machinery is newest and least proven.
+- Not optional for a new app. A new app is where the machinery is newest and least proven.
 
 ## Related
 

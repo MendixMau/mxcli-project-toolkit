@@ -146,7 +146,7 @@ row means "the walk did not get there", never "not applicable".
 |---|---|---|
 | `nav` | `group`, `item` | Anchor `title` attributes, clicked as a user would. Nav groups toggle — journeys must start from a reset state. **See `testing-shape.md` §4a rule 4 for the canonical statement of this trap.** |
 | `click` | `widget`, `row`?, `in`? | Waits for attached, scrolls into view, requires visible, then `click({force:true})`. Not visible → throws → step `FAIL`. A grid repeats one widget name per row, and the bare name clicks whichever row rendered first: `row` (substituted) picks the one innermost row (`tr`, `[role=row]`, list/template-grid item) that shows it as whole words (`Order 1` never matches `Order 10`), `in` scopes to one container widget by bare name. No row says it, or two rows do (`ambiguous`) → throws → step `FAIL`. |
-| `fill` | `widget`, `value` | Targets `input`/`textarea` inside the widget. `value` is substituted. |
+| `fill` | `widget`, `value`, `row`?, `in`? | Targets `input`/`textarea` inside the widget. `value` is substituted. `row` / `in` scope it exactly as for `click`; without them the first match on the page gets the text, so a repeated textbox in a list view or grid is filled in row 1. |
 | `combobox` | `widget`, `match` | The heavy one — see below. |
 | `dismissModal` | — | Clicks up to three modal-footer buttons. |
 | `wait` | `ms` | **`ms`, not `settleMs`.** |
@@ -174,8 +174,27 @@ the screenshot looked perfect.
 | `checks[]` | **bare widget names** | Visibility of `.mx-name-<name>`, 4s each. `FAIL`, not `INVALID`. |
 | `textPresent[]` | strings, substituted | Substring of `body.innerText`, case-sensitive. |
 | `textAbsent[]` | strings, substituted | Present → `FAIL` with `"the screen contradicts the data"`. |
+| `textPresentIn` / `textAbsentIn` | `{ "<bare widget name>": [strings] }`, substituted | One row per string, `in <widget>, page says "…"` / `does NOT say`: the same substring test over that widget's `innerText` only (`.mx-name-<widget>`, first match), re-read for up to 4 s until it holds. A widget that is not on the page is `FAIL` for both keys. The form a state change needs; see below. |
 | `no5xx` | `true` (opt-in) | One more row, `no HTTP 5xx during the step`: any answer ≥ 500 from the first action to the landing guard is `FAIL`. Mendix can draw a page's frame while every data source on it failed (560 on `/xas/`), and `ready` alone then reads `PASS`. |
 | `pseudoText[]` | strings, substituted | One row per string, `CSS content says "…"`: `PASS` when a rendered element's `::before` / `::after` content contains it. For sentences authored in CSS (an empty-state message as `content:`), which `innerText`, and so `textPresent`, never sees: a correct page FAILs `textPresent` there. Elements that are not rendered (`display:none`) are skipped. No control mutant yet. |
+
+**A page-wide `textPresent` is not an outcome check for a state change** (#864). After Approve, a
+page that never refreshed still shows the row in the source list, and that stale row carries the
+same text, so `textPresent` passes; a page-wide `textAbsent` fails the *correct* page, where the row
+now shows in the target list. Assert both halves, scoped, on the step that clicks, before any
+navigation (a reload would hide the missing refresh):
+
+```json
+{ "name": "Approve the report",
+  "actions": [{ "do": "click", "widget": "btnApprove", "in": "listNew", "row": "{{tag}}" }],
+  "ui": { "ready": ".mx-name-listBoard",
+          "textAbsentIn":  { "listNew":   ["{{tag}}"] },
+          "textPresentIn": { "listBoard": ["{{tag}}"] } } }
+```
+
+The bad version, green on a stale page: `"ui": { "textPresent": ["{{tag}}"] }`. A success message
+(what lint rule MXTK-UX003 asks for) is not the outcome either: assert the row moved. A journey whose
+only text claims are `textPresentIn` gets its `ui-text` control mutant through the first such widget.
 
 `ready` and `checks` take **different vocabularies**, and mixing them up is the easiest mistake in
 the format: `checks: [".mx-name-btnGo"]` becomes `.mx-name-.mx-name-btnGo`, which reports as a

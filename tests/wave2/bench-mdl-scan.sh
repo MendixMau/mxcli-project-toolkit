@@ -7,7 +7,7 @@
 #   fixtures (<id>.bad.mdl) AND uncovered/ (captured failures no scan rule targets, kept so the
 #   catch rate is not graded on its own homework). Selection: open bug-log entries whose bad
 #   MDL passes `mxcli check` and fails at mxbuild or Studio Pro open, i.e. each costs an apply.
-#   A file counts only if its `-- evidence:` line is verbatim in bug-logs/mxcli-bugs.md.
+#   A file counts only if its `-- evidence:` line is verbatim in bug-logs/mxcli-bugs.md or an archive-resolved-*.md.
 # Clean corpus: MDL that applied at 0 errors — examples/stylegallery (field run in its README)
 #   and the corrected forms (<id>.good.mdl) the same bug entries record as building clean,
 #   plus clean/ (valid MDL an earlier scanner revision flagged; independent review of #355).
@@ -22,6 +22,7 @@ TOOLKIT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCAN="${1:-$TOOLKIT/bin/mdl-scan.sh}"
 FX="$TOOLKIT/tests/wave2/fixtures/mdl-scan"
 LEDGER="$TOOLKIT/bug-logs/mxcli-bugs.md"
+ARCHIVES="$(ls "$TOOLKIT"/bug-logs/archive-resolved-*.md 2>/dev/null)"
 LOOP="$TOOLKIT/skills/iterative-build-loop.md"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/mdlbench.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
@@ -30,7 +31,7 @@ FAILN=0; CAUGHT=0; CBLOCK=0; MISSED=""; UNPROVEN=0
 for f in "$FX"/STOP-*.bad.mdl "$FX"/uncovered/*.mdl; do
   [ -f "$f" ] || continue
   ev="$(sed -n 's/^-- evidence: //p' "$f" | head -1)"
-  if [ -z "$ev" ] || ! grep -qF -- "$ev" "$LEDGER"; then UNPROVEN=$((UNPROVEN+1)); continue; fi
+  if [ -z "$ev" ] || ! grep -qF -- "$ev" "$LEDGER" $ARCHIVES; then UNPROVEN=$((UNPROVEN+1)); continue; fi
   FAILN=$((FAILN+1))
   bash "$SCAN" "$f" >/dev/null 2>&1; rc=$?
   case "$rc" in

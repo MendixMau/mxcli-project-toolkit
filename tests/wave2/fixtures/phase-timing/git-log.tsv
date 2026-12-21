@@ -1,0 +1,11 @@
+940d454	1797822136	Stage P-0
+8e65984	1797822332	Stages 1-4 artifacts
+ac6cb93	1797822490	model: commit pending model changes before exec.sh 01-catalogue-domain.mdl
+6417ea5	1797822519	Rows 2-3: Catalogue domain and pages	2,3
+78f760d	1797822669	Upgrade installed bin scripts
+ee82502	1797822765	Agent stubs filled
+e75c463	1797823228	Rows 5-7: Loans domain, flows, pages	5,6,7
+011fc87	1797823357	model: commit pending model changes before exec.sh 07-security-nav-seed.mdl
+c2e1f59	1797823408	Rows 9: Notifications, overdue sweep; project frame (security, nav, seed)	9
+9b806f7	1797823682	model: commit pending model changes before exec.sh 09-security-fixes.mdl
+2c6ca24	1797823802	Final LOOK, reports, security fixes

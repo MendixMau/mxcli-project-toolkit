@@ -26,8 +26,8 @@ drop demo user if exists 'demo_user';
 drop user role if exists User;
 alter user role Administrator add module roles (Catalogue.Steward, Loans.Steward, Notifications.Steward);
 alter app security ( SecurityLevel: production );
-create or modify demo user 'demo_borrower' ( Password: 'DemoPass1234!', UserRoles: (Borrower) );
-create or modify demo user 'demo_steward' ( Password: 'DemoPass1234!', UserRoles: (Steward) );
+create or modify demo user 'demo_borrower' ( Password: 'Demo-Pass1!', UserRoles: (Borrower) );
+create or modify demo user 'demo_steward' ( Password: 'Demo-Pass1!', UserRoles: (Steward) );
 
 alter settings runtime ( AfterStartupMicroflow: 'Loans.ASU_Seed' );
 grant execute on microflow Loans.ASU_Seed to Loans.Steward, Loans.Borrower;

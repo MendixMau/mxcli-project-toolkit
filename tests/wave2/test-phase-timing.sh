@@ -30,7 +30,7 @@ has()   { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1" "missing '$3' in: $2" ;; e
 hasnt() { case "$2" in *"$3"*) bad "$1" "unexpected '$3'" ;; *) ok "$1" ;; esac; }
 . "$TOOLKIT/bin/lib/portable.sh"; require_py; PYB="$PY"
 [ -f "$FIX/git-log.tsv" ] || { echo "fixture missing"; exit 2; }
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
 # settime <file> <epoch> — portable mtime (BSD touch has no `-d @epoch`)
 settime() { "$PYB" -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]), int(sys.argv[2])))' "$1" "$2"; }

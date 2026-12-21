@@ -1,5 +1,5 @@
-Captured verbatim on 2026-12-16 from MendixMau/ham-build-purchase-requests-lean, branch lean2-nobar
-(commit 0f7b161694), HAM experiment X1 "PurchaseRequests". This is an invented demo app built
+Captured verbatim on 2026-12-16 from a fork field build
+(repository name and commit redacted), experiment "PurchaseRequests". This is an invented demo app built
 requirements-driven from a one-line idea, so it holds no client data.
 
   F001-purchase-requests.brd.json  <- analysis/purchase-requests/knowledge-base/brd/F001-purchase-requests.brd.json

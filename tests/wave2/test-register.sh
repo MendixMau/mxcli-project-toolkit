@@ -3,11 +3,11 @@
 #
 #   usage: tests/wave2/test-register.sh bin/register.sh
 #
-# Golden input: two PROJECT.md registers CAPTURED from real unattended HAM-fork builds of invented
+# Golden input: two PROJECT.md registers CAPTURED from real unattended fork builds of invented
 # demo apps (PurchaseRequests, EquipmentLoans), tests/wave2/fixtures/decision-register/. Redacted, and
-# nothing else touched: the toolkit path (by the HAM fork), and in upstream the fork's model-engine
+# nothing else touched: the toolkit path (by the fork), and in upstream the fork's model-engine
 # name, version, commands and paths (lines 11-12 and 31-33, one Decisions-row Decision cell, one
-# Open-questions text, one "Waived artifact" line) — every Stage and Status cell is verbatim. The HAM fork's third capture is not
+# Open-questions text, one "Waived artifact" line) — every Stage and Status cell is verbatim. The fork's third capture is not
 # carried upstream (its origin is unconfirmed); its cases run on purchase-requests-lean. For each:
 #   - register.sh's ✋ count equals gate-check's "N ✋ decision(s)" line;
 #   - adding a CONFIRMED and an ASSUMED non-✋ row leaves every gate-check Stage line and the
@@ -19,7 +19,7 @@
 # letter) while "J. Smith" and "Dr. Jansen" are accepted; a line id naming
 # another file refused; a CONFIRMED row still stamped auto-mode keeps its real prior state.
 # (Upstream: interview-protocol.md's pointer, `confirm <project> <line-id> --by <person>`, is the
-# positional form the confirm cases below exercise; the HAM fork's example-runs case is not carried.)
+# positional form the confirm cases below exercise; the fork's example-runs case is not carried.)
 # Plus: a CRLF register keeps CRLF; the register under analysis/<name>/ (two-tree layout) is the
 # one written; two differing registers refuse (exit 2).
 set -uo pipefail

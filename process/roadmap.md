@@ -143,7 +143,7 @@ ever removed or re-costed. No release measured what the sum did to a build. A co
 | Lint + score after every exec | 18.3 min; the ratchet read ROSE on 123 of 147 rows and nobody read it — while 6 real SEC010 warnings sat in it |
 | Checks that never ran | `verify-module`, `gate-check`, the LOOK ledger: 0 runs (nothing calls them) |
 | `mxcli docker reload` | failed every time (curl not in the JRE image) → a container restart per change |
-| Outcome | stopped by the user after 10 h 50 min at row 121 of 147, no acceptance test; the HAM arm finished 137/137 and 12/12 in 602 min |
+| Outcome | stopped by the user after 10 h 50 min at row 121 of 147, no acceptance test; the comparison arm finished 137/137 and 12/12 in 602 min |
 | Lead tokens | 2,878 model calls, median 139,895 tokens of context per call, 399 M input tokens in total |
 | Fixed load per call | 40,161 tokens, incl. 188 skills, 7 user plugins and 4 MCP servers — **0** Skill and **0** MCP calls in the whole run |
 
@@ -191,4 +191,4 @@ is reported and below 35k tokens.
 - **Removing lint, the score or the mxbuild gate.** They find real defects (the 6 SEC010 above).
   The fix is when they run and who reads them, not whether they exist.
 - **Tuning for one arm of the cook-off.** The benchmark measures the toolkit on a fixed plan; it is
-  not a race against HAM or the cloud build.
+  not a race against another kit or the cloud build.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# parity-check.sh — keep a fork of this toolkit (the HAM kit) structurally the same as upstream.
+# parity-check.sh — keep a fork of this toolkit structurally the same as upstream.
 #
 #   bin/parity-check.sh <upstream-dir> <fork-dir> [--manifest FILE] [--seed]
 #
@@ -33,7 +33,7 @@
 # never the answer.
 #
 # Exit: 0 no FAIL · 1 at least one FAIL · 2 could not run (bad dirs, bad manifest, no Python 3).
-# Python 3 stdlib (bin/lib/portable.sh). Field run: upstream master against the HAM kit, 2026-12-16 (PR body).
+# Python 3 stdlib (bin/lib/portable.sh). Field run: upstream master against a fork, 2026-12-16 (PR body).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091

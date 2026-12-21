@@ -10,27 +10,27 @@
 # Table 1 should become the rule; until it passes, use the read-only mode to measure, and --write only
 # in the A/B's tool arm. (Owner decision, 2026-12-16: port the generic core only.)
 #
-# WHY (#956). Agents in 4 of 5 HAM-fork builds wrote a throwaway generator so their plan, `claims:`
+# WHY (#956). Agents in 4 of 5 fork field builds wrote a throwaway generator so their plan, `claims:`
 # and ledgers would agree; each one hard-coded its project and drifted from what the gates parse.
 # skills/coverage-ledger.md already says Table 1 is the join of the BRDs and the plan's `claims:`;
-# this renders that join once, generically. Ported from the HAM fork's reviewed bin/plan-render.sh
-# (ham-toolkit PR #78, head 5701286e) — its ledger half only. Its TEST-PLAN stubs are HAM-only
+# this renders that join once, generically. Ported from a fork's reviewed bin/plan-render.sh
+# — its ledger half only. Its TEST-PLAN stubs are fork-only
 # (upstream's requirement → test gap is bin/uc-coverage.sh) and its per-row briefs wait for #952.
 #
 # WHAT IT PRINTS, per ledger file (the per-BRD `architecture/modules/*/coverage-ledger/<BRD>.md` when
-# that file exists, else `architecture/coverage-ledger.md`, as the HAM version routes):
+# that file exists, else `architecture/coverage-ledger.md`, as the fork routes):
 #   - leaves claimed, split into EXACT pointers and WILDCARD-only (`/useCases/3/* (41)` makes
 #     "0 unclaimed" true while checking no acceptance criterion one by one), bad claims (phantom,
 #     container, malformed) and wildcard count mismatches;
 #   - compare: when the file holds a Table 1 not written by this script (every such table), how many of
 #     its (pointer, row) pairs the generated table reproduces — recall only; pairs the generated table adds
-#     are not counted. On the HAM captures those tables came from the builds' own generators, so "50 of 50"
+#     are not counted. On the field captures those tables came from the builds' own generators, so "50 of 50"
 #     means agreement with them, not with a hand-authored ledger;
 #   - engine: bin/coverage-check.sh --summary run on a COPY of the ledger with Table 1 replaced by the
 #     generated block. The verdict is always the engine's; this script judges nothing.
 #   --keep DIR keeps those copies (DIR/<ledger path>) for inspection.
 #
-# NOT ROUTED (as in the HAM source): the canonical architecture/modules/<M>/coverage-ledger.md and the flat
+# NOT ROUTED (as in the fork source): the canonical architecture/modules/<M>/coverage-ledger.md and the flat
 # <M>-coverage-ledger.md forms. When one exists it is named, nothing is compared against it, --write is refused.
 #
 # --write (A/B arm) splices the generated block between
@@ -45,7 +45,7 @@
 #   *.brd.json                  Stage 2, any entry mode, found by bin/lib/discover-brds.sh
 #
 # Exit: 0 rendered · 1 --check found drift · 2 could not run (no plan, no BRD, no Python 3, bad JSON).
-# Field input: tests/wave2/fixtures/plan-render/ — two HAM builds captured verbatim (CAPTURE.md); a third (no claims:) ran but is not committed.
+# Field input: tests/wave2/fixtures/plan-render/ — two fork field builds captured verbatim (CAPTURE.md); a third (no claims:) ran but is not committed.
 # Bash 3.2 + Python 3 (bin/lib/portable.sh); every path to Python goes through native_path (Git Bash).
 set -uo pipefail
 
@@ -311,7 +311,7 @@ def hand_table1(text, start_at=0):
 
 cell = lambda s: str(s).replace("|", "\\|").replace("\n", " ")
 
-# ---------------------------------------------------------------- ledger targets (HAM routing)
+# ---------------------------------------------------------------- ledger targets (fork routing)
 per_brd = {}
 mods = os.path.join(P, "architecture", "modules")
 if os.path.isdir(mods):
@@ -324,7 +324,7 @@ if os.path.isdir(mods):
             if b and b["primary"] not in per_brd: per_brd[b["primary"]] = os.path.join(d, fn)
 proj_ledger = os.path.join(P, "architecture", "coverage-ledger.md")
 # The canonical per-module and flat forms (skills/coverage-ledger.md "Where the ledger lives") are NOT routed by
-# this prototype (the HAM source's own caveat). A project that has one is named, compared against nothing, and
+# this prototype (the fork source's own caveat). A project that has one is named, compared against nothing, and
 # --write is refused, so a second ledger the gate would also measure is never created (review of #962).
 unrouted = []
 if os.path.isdir(mods):

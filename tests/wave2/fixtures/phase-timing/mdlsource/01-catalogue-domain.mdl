@@ -1,0 +1,96 @@
+-- rows: 2,3
+-- 01-catalogue-domain.mdl — Catalogue module: domain, roles, grants, pages
+mdl 1;
+create module Catalogue;
+
+create enumeration Catalogue.ItemCategory (
+  Laptop 'Laptop',
+  Projector 'Projector',
+  Camera 'Camera',
+  Other 'Other'
+);
+
+create enumeration Catalogue.ItemCondition (
+  Fresh 'New',
+  Good 'Good',
+  Worn 'Worn',
+  Damaged 'Damaged'
+);
+
+create persistent entity Catalogue.Item (
+  Name: string(100) not null,
+  Category: Catalogue.ItemCategory default Other,
+  Serial: string(100),
+  Condition: Catalogue.ItemCondition default Good,
+  Available: boolean default true
+);
+
+create module role Catalogue.Borrower description 'Borrows items';
+create module role Catalogue.Steward description 'Manages the catalogue and loans';
+
+grant read * on entity Catalogue.Item to Catalogue.Borrower;
+grant create, delete, read *, write * on entity Catalogue.Item to Catalogue.Steward;
+
+create page Catalogue.Item_Browse
+(
+  title: 'Catalogue',
+  layout: Atlas_Core.Atlas_Default
+)
+{
+  dynamictext heading (content: 'Equipment catalogue', rendermode: H2)
+  datagrid ItemGrid (
+    datasource: database from Catalogue.Item sort by Name asc,
+    PagingPosition: bottom
+  ) {
+    column (attribute: Name, caption: 'Name') { textfilter f1 }
+    column (attribute: Category, caption: 'Category') { }
+    column (attribute: Condition, caption: 'Condition') { }
+    column (attribute: Available, caption: 'Available') { }
+  }
+};
+
+create page Catalogue.Item_NewEdit
+(
+  params: ( $Item: Catalogue.Item ),
+  title: 'Item',
+  layout: Atlas_Core.PopupLayout
+)
+{
+  dataview dv (datasource: $Item) {
+    textbox txtName (label: 'Name', attribute: Name)
+    combobox cbCategory (label: 'Category', attribute: Category)
+    textbox txtSerial (label: 'Serial', attribute: Serial)
+    combobox cbCondition (label: 'Condition', attribute: Condition)
+    checkbox chkAvailable (label: 'Available', attribute: Available)
+    footer {
+      actionbutton btnSave (caption: 'Save', action: save changes, buttonstyle: success)
+      actionbutton btnCancel (caption: 'Cancel', action: cancel changes)
+    }
+  }
+};
+
+create page Catalogue.Item_Admin
+(
+  title: 'Catalogue admin',
+  layout: Atlas_Core.Atlas_Default
+)
+{
+  dynamictext heading (content: 'Catalogue admin', rendermode: H2)
+  actionbutton btnNew (caption: 'New item', action: create object Catalogue.Item then show page Catalogue.Item_NewEdit, buttonstyle: primary)
+  datagrid AdminGrid (
+    datasource: database from Catalogue.Item sort by Name asc,
+    PagingPosition: bottom
+  ) {
+    column (attribute: Name, caption: 'Name') { textfilter f2 }
+    column (attribute: Serial, caption: 'Serial') { }
+    column (attribute: Condition, caption: 'Condition') { }
+    column (caption: 'Actions') {
+      actionbutton btnEdit (caption: 'Edit', action: show page Catalogue.Item_NewEdit("Item" = $currentObject))
+      actionbutton btnDelete (caption: 'Delete', action: delete, buttonstyle: danger)
+    }
+  }
+};
+
+grant view on page Catalogue.Item_Browse to Catalogue.Borrower, Catalogue.Steward;
+grant view on page Catalogue.Item_Admin to Catalogue.Steward;
+grant view on page Catalogue.Item_NewEdit to Catalogue.Steward;

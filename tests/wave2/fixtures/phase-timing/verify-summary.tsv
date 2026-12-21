@@ -1,0 +1,18 @@
+instrument	verdict	rc	elapsed	log
+stack (test-stack-up --check)	PASS	0	0s	.claude/loop/verify/Catalogue/00-stack.log
+conformance (ledger claims vs live model)	FINDING	3	0s	.claude/loop/verify/Catalogue/10-conformance.log
+graph sweep (orphans + wiring shape)	FAULT	2	0s	.claude/loop/verify/Catalogue/11-graph.log
+coverage (BRD leaves: UNCLAIMED/PHANTOM/DOUBLE) — waived: field build: 3-BRD fictional app; leaf-level ledger not hand-authored (time-boxed); plan claims: blocks cover use-case main flows only	INFO	1	1s	.claude/loop/verify/Catalogue/12-coverage.log
+review (model vs decided — report.json)	FAULT	2	60s	.claude/loop/verify/Catalogue/13-review.log
+canvas facts (mf-canvas-facts — informational)	INFO	0	0s	.claude/loop/verify/Catalogue/14-canvas-facts.log
+harness scan (hand-rolled test scripts — informational)	INFO	0	0s	.claude/loop/verify/Catalogue/15-harness-scan.log
+page scope (denominator for the design audit)	INFO	0	1s	.claude/loop/verify/Catalogue/39-page-scope.log
+e2e harness dependency	FAULT	2	-	(not installed: axe-core)
+e2e credentials	FAULT	2	-	(credentials: TEST_PASS unset, template placeholder password)
+journeys	FAULT	2	-	(no journeys/Catalogue.journey.json (nor journeys/Catalogue/*.journey.json))
+monkey	SKIPPED	0	-	(--skip-monkey)
+design audit (rungs 6-7 — UI/a11y, static-only — REDUCED EVIDENCE)	FAULT	2	0s	.claude/loop/verify/Catalogue/40-design-audit.log
+look (module-review.md §4)	SKIPPED	0	-	(judgement pass — not performed by this chain; review-agent owns it)
+report (normalize → docs/report.json)	INFO	0	0s	.claude/loop/verify/Catalogue/50-report-normalize.log
+report (render → docs/verification/report.html)	INFO	0	0s	.claude/loop/verify/Catalogue/51-report-render.log
+verdict	INCOMPLETE	-	-	(6 fault(s), 1 with findings)

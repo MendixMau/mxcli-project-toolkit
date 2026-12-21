@@ -302,11 +302,12 @@ if [ -n "$ONLY_BIN" ]; then
         ob_plan="$ob_plan refresh:$s"; continue
       fi
       if [ -n "$ob_hold" ] && [ "$NO_REFRESH" -eq 0 ]; then
-        echo "⚠️  bin/$s is an unedited toolkit copy of ${kind#stock:}, NOT refreshed: bin/$ob_hold is" >&2
+        echo "⚠️  OUTDATED (unedited): bin/$s is an older toolkit copy of ${kind#stock:}, NOT refreshed: bin/$ob_hold is" >&2
         echo "   locally edited and $s depends on it. Accept both together: $0 $PROJECT_DIR --upgrade-bin all" >&2
         echo "   Scoped: $0 $PROJECT_DIR --only-bin $ob_hold --only-bin $s --upgrade-bin $ob_hold --upgrade-bin $s" >&2
       else
-        echo "Refused: bin/$s is an unedited toolkit copy of ${kind#stock:} and --no-refresh keeps it." >&2
+        echo "Refused: OUTDATED (unedited): bin/$s is an older toolkit copy of ${kind#stock:} and --no-refresh keeps it." >&2
+        echo "   Upgrade it (nothing local to lose): $0 $PROJECT_DIR --only-bin $s --upgrade-bin $s" >&2
       fi
     else
       echo "Refused: bin/$s is LOCALLY MODIFIED. See what differs:  diff -u $src $dst" >&2
@@ -1395,11 +1396,12 @@ elif [ -d "$CRASHNET_SRC" ]; then
         CHANGES=$((CHANGES + 1))
       elif [ "${kind#stock:}" != "$kind" ]; then
         if [ -n "$BIN_HOLD" ]; then
-          warn "bin/$s is an unedited toolkit copy of ${kind#stock:}, NOT refreshed: bin/$BIN_HOLD is" \
+          warn "OUTDATED (unedited): bin/$s is an older toolkit copy of ${kind#stock:}, NOT refreshed: bin/$BIN_HOLD is" \
                "locally edited and $s depends on it. Accept both together: $0 $PROJECT_DIR --upgrade-bin all"
         else
-          warn "bin/$s is an unedited toolkit copy of ${kind#stock:} (--no-refresh kept it)." \
-               "Refresh: $0 $PROJECT_DIR"
+          warn "OUTDATED (unedited): bin/$s is an older toolkit copy of ${kind#stock:} (--no-refresh kept it)." \
+               "Upgrade it (nothing local to lose): $0 $PROJECT_DIR --upgrade-bin $s" \
+               "  (all outdated scripts at once: $0 $PROJECT_DIR --upgrade-bin all)"
         fi
       else
         warn "bin/$s is LOCALLY MODIFIED (+$add lines here / -$del lines only in the template)." \

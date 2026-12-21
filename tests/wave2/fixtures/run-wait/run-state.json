@@ -1,0 +1,44 @@
+{
+  "project": "/work/app/ThemeProbe.mpr",
+  "pid": 24597,
+  "detached": false,
+  "args": [
+    "run",
+    "--local",
+    "--watch",
+    "--test-endpoint",
+    "--db-type",
+    "hsqldb",
+    "--app-port",
+    "18080",
+    "--admin-port",
+    "18090",
+    "-p",
+    "/work/app/ThemeProbe.mpr"
+  ],
+  "phase": "running",
+  "watch": true,
+  "url": "http://127.0.0.1:18080/",
+  "appPort": 18080,
+  "adminPort": 18090,
+  "servePort": 6543,
+  "runtimeLog": "/work/app/.mxcli/runtime.log",
+  "started": "2026-12-21T05:00:42.134495284Z",
+  "ready": "2026-12-21T05:01:19.284333891Z",
+  "ended": "0001-01-01T00:00:00Z",
+  "gen": 2,
+  "building": false,
+  "buildingSource": "2026-12-21T05:01:36.190345129Z",
+  "scaffold": {
+    "mxtest": "2026-12-21T05:01:00.526965108Z"
+  },
+  "last": {
+    "gen": 2,
+    "ok": true,
+    "action": "reload",
+    "durationMs": 18070,
+    "source": "2026-12-21T05:01:36.190345129Z",
+    "at": "2026-12-21T05:01:54.287787113Z"
+  },
+  "updated": "2026-12-21T05:01:54.287787231Z"
+}

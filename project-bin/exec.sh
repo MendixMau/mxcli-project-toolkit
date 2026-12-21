@@ -1093,6 +1093,7 @@ if [ "$PATCH_MODE" != "1" ] && [ -x "$PROJECT_ROOT/bin/row-groups.sh" ]; then
       result_line refused no skipped 1
       echo "✗ Row-group gate: refusing exec. NOTHING was locked, snapshotted or written."
       echo "  See the groups: bin/row-groups.sh. Override with a reason: MXTK_ROWS_OVERRIDE=\"<why>\" ./bin/exec.sh $SCRIPT"
+      echo "  No browser for the LOOK? bin/gate-check.sh . --waive look/<Module> --reason \"...\" waives the LOOK only (stays WAIVED on the dashboard); lint and the close report remain owed."
       log_build "🚫 blocked" "row-group gate: $(printf '%s' "$_rg_out" | head -1 | tr '|' '/' | cut -c1-200) — nothing written" row-group-gate
       exit 1
     fi
@@ -1285,8 +1286,9 @@ commit_model_first() {
     printf '%s\n' "$_cout" | sed 's/^/    /'
     result_line refused no skipped 1
     echo "✗ --commit-first: git commit was refused — nothing was executed. The model paths are left staged."
-    echo "  If the model-stamp hook refused it: ./bin/verify-model.sh (one mxbuild, stamps a clean model),"
-    echo "  then re-run with --commit-first."
+    echo "  If the model-stamp hook refused it (no verification stamp), the order is:"
+    echo "    1. ./bin/verify-model.sh              (one mxbuild; stamps a clean model)"
+    echo "    2. ./bin/exec.sh --commit-first $SCRIPT   (commits the model paths, then runs the script)"
     log_build "🚫 blocked" "--commit-first: git commit refused" commit-first
     return 1
   fi
@@ -1307,6 +1309,9 @@ if [ -n "$MPR_DIRTY" ]; then
   echo ""
   echo "  → git add $MPR $MODEL_DIR/mprcontents && git commit -m 'Commit model changes before exec'"
   echo "  → or let exec.sh make exactly that commit, model files only: ./bin/exec.sh --commit-first $SCRIPT"
+  echo "  First run on a model nobody has verified (the commit hook refuses it without a verification stamp), the order is:"
+  echo "    1. ./bin/verify-model.sh              (one mxbuild; stamps a clean model)"
+  echo "    2. ./bin/exec.sh --commit-first $SCRIPT   (commits the model paths, then runs the script)"
   echo "  Override (accepts silent-loss risk): FORCE_EXEC=1 ./bin/exec.sh $SCRIPT"
   if [ "$FORCE" != "1" ]; then
     # A refusal here is otherwise invisible in docs/BUILD-LOG.md — nothing runs
@@ -3173,6 +3178,42 @@ after_full_build() {
     echo "  $MXTK_WATCH_NOTE"
   fi
 }
+# What the watcher DID, not what the table above guesses (2026-12-21). A `run --local --watch
+# --detach` app (mxcli v0.33+) records .mxcli/run-state.json, and `mxcli run wait` blocks until the
+# watcher has applied the current source, then prints one line: "applied: build #N via reload in
+# 4.5s" | "... via restart in 31.2s ..." | "failed: build #N ..." | "timeout: ...". Field probe
+# (v0.33.1, small app, 2026-12-21): a page edit hot-applied in 5-9 s, a microflow created, dropped
+# or dropped-and-recreated in 3-5 s (the new body served: `mxcli test --attach` saw it), an entity
+# restarted the runtime itself in 31-38 s — while the table above said "restart needed" for the
+# microflows (a needless 40 s restart) and for the entity (a second restart on top of the watcher's).
+# Sets WT_KIND=reload|restart|failed|none and WT_LINE. Advisory: never changes the exit code.
+# The wait runs AFTER the gate (a reload adds 3-5 s, a restart 30-40 s); MXTK_WATCH_WAIT=<s> bounds it
+# (default 45, 0 = never ask), enforced by timeout/gtimeout when one exists, else by mxcli's own --timeout.
+watch_truth() {
+  WT_KIND=none; WT_LINE=""
+  [ "${MXTK_WATCH_WAIT:-45}" != 0 ] && [ -n "${PMXCLI:-}" ] || return 0
+  _rs=""
+  for _d in "$(cd "${MPR%/*}" && pwd)" "$MODEL_DIR"; do
+    [ -f "$_d/.mxcli/run-state.json" ] && { _rs="$_d/.mxcli/run-state.json"; break; }
+  done
+  [ -n "$_rs" ] || return 0
+  grep -Eq '"watch": *true' "$_rs" && grep -Eq '"phase": *"running"' "$_rs" || return 0
+  _wpid="$(sed -n 's/^ *"pid": *\([0-9][0-9]*\).*/\1/p' "$_rs" | head -1)"
+  [ -n "$_wpid" ] && kill -0 "$_wpid" 2>/dev/null || return 0
+  _wrc=0
+  _wn="${MXTK_WATCH_WAIT:-45}"; _wt=""
+  for _tc in timeout gtimeout; do command -v "$_tc" >/dev/null 2>&1 && { _wt="$_tc"; break; }; done
+  _wout="$( ${_wt:+"$_wt" "$((_wn + 5))"} "$PMXCLI" run wait -q -p "$MPR" --timeout "${_wn}s" 2>&1 < /dev/null)" || _wrc=$?
+  WT_LINE="$(grep -E '^(applied|failed|timeout|up to date)' <<<"$_wout" | head -1)"
+  case "$WT_LINE" in
+    applied*"via reload"*)  WT_KIND=reload ;;
+    applied*"via restart"*) WT_KIND=restart ;;
+    failed*)                WT_KIND=failed
+                            WT_LINE="$(grep -A3 -E '^failed' <<<"$_wout" | head -4)" ;;
+    *)                      WT_LINE="" ;;
+  esac
+  return 0
+}
 print_watch_compat() {
   if [ "$PATCH_MODE" = 1 ]; then
     _wc="restart	--patch script (opaque to the classifier — assume it needs one)"
@@ -3188,7 +3229,28 @@ print_watch_compat() {
     [ "${_wc%%	*}" = restart ] && _why="$_why; " || _why=""
     _wc="restart"; _why="${_why}theme SCSS/JS changed since the app booted: ${_theme% }"
   fi
+  WT_KIND=none; WT_LINE=""
+  if [ -z "$_theme" ] && [ "${_wc%%	*}" != same ] && [ "$GATE_STATE" = pass ]; then watch_truth || true; fi
   echo ""
+  if [ "$WT_KIND" = failed ]; then
+    echo "→ Watch: the watcher could NOT apply this — the gate passed, but the running app still serves the old model:"
+    printf '%s\n' "$WT_LINE" | sed 's/^/  /'
+    echo "  Read the errors above (mxcli run wait -p $(basename "$MPR") prints them again), fix, re-exec."
+    return 0
+  fi
+  if [ "$WT_KIND" = restart ] && [ "${_wc%%	*}" != same ]; then
+    echo "→ Watch: the watcher already restarted the runtime for this: ${WT_LINE#applied: }"
+    echo "  Do not run app-restart.sh on top of it. Browser sessions were dropped: sign in again before the next LOOK."
+    return 0
+  fi
+  if [ "$WT_KIND" = reload ] && [ "${_wc%%	*}" = restart ] && [ -n "$_why" ] \
+     && [ -z "$(sed -E 's/microflow (created or recreated|dropped) \(line [0-9]+\)//g; s/[; ]//g' <<<"$_why")" ]; then
+    echo "→ Watch: ${WT_LINE#applied: } — no restart needed for this microflow change"
+    echo "  (measured by mxcli run wait; the static table says restart, but v0.33+ hot-applies microflows)."
+    return 0
+  fi
+  [ "$WT_KIND" = reload ] && [ "${_wc%%	*}" = watch ] && _why="${WT_LINE#applied: }${_why:+ — $_why}"
+  [ "$WT_KIND" = reload ] && [ "${_wc%%	*}" = restart ] && _why="$_why [watcher reports ${WT_LINE#applied: }; for this class a stale runtime still shows as a security error, a deep link on Home or old behaviour — restart then]"
   case "${_wc%%	*}" in
     same)
       echo "→ Watch: no restart for this exec — it changed nothing in the model (${SCOPE_NOTE#scope: })."

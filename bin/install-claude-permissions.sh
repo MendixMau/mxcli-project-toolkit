@@ -64,6 +64,14 @@
 # joins it against the pages bin/exec.sh built. It ignores every non-image Read, never blocks,
 # and exits 0 even when look-ledger.sh is not installed yet (it logs that once).
 #
+# THE THIRD HOOK (2026-12-11): bin/raw-exec-guard.sh, run from $CLAUDE_PROJECT_DIR (GUARD_HOOK
+# below), on PreToolUse, matcher `Bash`. THE ONE DENY above is a prefix match on the command as
+# typed, so `~/.local/bin/mxcli exec`, `mxcli -p App.mpr exec`, `cd app && ../mxcli exec` and
+# `mxcli -c "CREATE ..."` all went past it (field: two days of writes on one project, 34 raw
+# execs in another's history). The hook reads the command like a shell and BLOCKS a model write
+# that is not ./bin/exec.sh; its header has the rules. It exits 0 when the script is not
+# installed, so a hook line synced ahead of the script never blocks anything.
+#
 # MERGE PATTERN reused from bin/install-claude-hooks.sh (~line 112-206): Python via
 # lib/portable.sh's require_py, a timestamped backup before any write, and a merge that keeps
 # every entry already there — hand-written or `mxcli`-seeded — untouched. The one addition: a
@@ -106,7 +114,7 @@
 #   bin/install-claude-permissions.sh <project-root> --uninstall   # remove only entries this
 #                                                                   # script added; back up first
 #   bin/install-claude-permissions.sh <project-root> --hooks-only [--check]
-#                                                                   # only the two hooks: no allow,
+#                                                                   # only the hooks: no allow,
 #                                                                   # deny or ask key created, nothing
 #                                                                   # pruned, no .bak, a hand-formatted
 #                                                                   # file is not rewritten (exit 3,
@@ -318,9 +326,13 @@ SESSION_HOOK="bash bin/session-check.sh || true"
 # run is logged ONCE per distinct message to .claude/loop/look/hook.log and printed to stderr.
 LOOK_HOOK='d="${CLAUDE_PROJECT_DIR:-$PWD}"; l="$d/.claude/loop/look/hook.log"; w() { grep -qsF "$1" "$l" && return 0; if [ -d "$d/.claude" ] && mkdir -p "${l%/*}" && printf "%s\t%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$l"; then echo "look hook: $1 (logged once to $l)" >&2; else echo "look hook: $1" >&2; fi; }; if [ -f "$d/bin/look-ledger.sh" ]; then (cd "$d" && PROJECT_ROOT="$PWD" bash bin/look-ledger.sh seen) || w "bin/look-ledger.sh seen failed (exit $?)"; else w "no bin/look-ledger.sh under $d"; fi; exit 0'
 LOOK_HOOK_OLD="bash bin/look-ledger.sh seen || true"
+# Runs from the project root like the look hook; stdin (the tool call) passes through, and so does
+# the guard's exit 2, which is what makes Claude Code refuse the call.
+GUARD_HOOK='d="${CLAUDE_PROJECT_DIR:-$PWD}"; [ -f "$d/bin/raw-exec-guard.sh" ] || exit 0; CLAUDE_PROJECT_DIR="$d" bash "$d/bin/raw-exec-guard.sh"'
 # event <TAB> matcher ("" = none) <TAB> command [<TAB> older form this replaces in place], one per line.
 HOOKS="SessionStart		$SESSION_HOOK
-PostToolUse	Read	$LOOK_HOOK	$LOOK_HOOK_OLD"
+PostToolUse	Read	$LOOK_HOOK	$LOOK_HOOK_OLD
+PreToolUse	Bash	$GUARD_HOOK"
 
 require_py
 
@@ -492,7 +504,7 @@ orig_text = None
 if os.path.exists(settings_path):
     with open(settings_path, encoding="utf-8") as f:
         orig_text = f.read()
-    # --hooks-only is a pure insertion of two hook lines, so it leaves no .bak behind (the file
+    # --hooks-only is a pure insertion of hook lines, so it leaves no .bak behind (the file
     # is untouched otherwise, and a stray untracked backup is noise in a project's git status).
     if not HOOKS_ONLY:
         shutil.copy(settings_path, settings_path + ".bak-permissions-install")
@@ -658,7 +670,7 @@ fi
 if [ "$HOOKS_ONLY" -eq 1 ]; then
   # Hooks alone: no allow, deny or ask entries, nothing in settings.local.json, no pruning. A
   # project whose settings predate the hooks (or whose `mxcli init` rewrote the file) gets the
-  # two hook lines back without its profile or its hand-edited allow-list being touched.
+  # hook lines back without its profile or its hand-edited allow-list being touched.
   export MXTK_HOOKS_ONLY=1
   _merge_group "$SETTINGS" "$SIDECAR" "$MODE" "$HOOKS" 0 0
   exit $?

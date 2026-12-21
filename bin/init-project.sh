@@ -57,6 +57,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # to push. --track-sources is for the case where the source genuinely belongs in this repo.
 SOURCES_MODE="ask"
 PROJECT_DIR=""
+REPOINT=0          # --repoint: rewrite an old toolkit root in CLAUDE.local.md / .claude/settings*.json (#996)
 COMPANY_BRAIN=""   # --company <dir>: wire a company brain (skills/company-brain.md) after scaffolding
 
 while [ $# -gt 0 ]; do
@@ -64,13 +65,14 @@ while [ $# -gt 0 ]; do
     --ignore-sources) SOURCES_MODE="ignore" ;;
     --track-sources)  SOURCES_MODE="track" ;;
     --company)        COMPANY_BRAIN="${2:-}"; shift ;;
+    --repoint)        REPOINT=1 ;;
     -h|--help)
-      echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>]"
+      echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint]"
       exit 0
       ;;
     -*)
       echo "Unknown option: $1" >&2
-      echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>]" >&2
+      echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint]" >&2
       exit 1
       ;;
     *)
@@ -85,7 +87,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$PROJECT_DIR" ]; then
-  echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>]" >&2
+  echo "Usage: $0 <project-dir> [--ignore-sources|--track-sources] [--company <company-brain-dir>] [--repoint]" >&2
   exit 1
 fi
 
@@ -323,6 +325,21 @@ EOF
   # (bin/lib/skill-routing.tsv), rendered by one function, so a skill added to the table
   # reaches a brand-new project and every existing one (via sync-project.sh) alike.
   routing_sync_claude_local "$CLAUDE_LOCAL" "$TOOLKIT_ROOT" || true
+fi
+
+# Toolkit root recorded in the project vs the toolkit running now (#996 D2). Re-running init from
+# another clone otherwise leaves CLAUDE.local.md and the .claude/settings*.json hooks on the old
+# root without a word. --repoint rewrites exactly that path; without it, one line says so.
+. "$SCRIPT_DIR/lib/repoint.sh"
+if _rp_old="$(mxtk_repoint_check "$PROJECT_DIR" "$TOOLKIT_ROOT")"; then
+  if [ "$REPOINT" -eq 1 ]; then
+    . "$SCRIPT_DIR/lib/portable.sh"; require_py
+    mxtk_repoint_apply "$PROJECT_DIR" "$_rp_old" "$TOOLKIT_ROOT"
+  else
+    echo "Note: this project points at another toolkit root ($_rp_old), not $TOOLKIT_ROOT. Re-run with --repoint to rewrite CLAUDE.local.md and .claude/settings*.json."
+  fi
+elif [ "$REPOINT" -eq 1 ]; then
+  echo "Repoint: nothing to do (no differing toolkit root recorded in CLAUDE.local.md)."
 fi
 
 # Company brain (--company <dir>): one marked pointer block in CLAUDE.local.md, nothing copied.

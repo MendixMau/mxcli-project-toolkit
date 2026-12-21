@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Final LOOK 2026-12-21</title></head><body>
+<h1>Final LOOK: 6 of 8 pages, 2 of 2 roles</h1>
+<p>VALID AT: 9b806f7</p>
+<p>Yardstick: wireframe (design/wireframes) plus unaided rubric rows 1-9. UNREACHED: 2 of 8 pages (the two popup/edit pages), because playwright-cli is not installable here (dl.deno.land blocked); they are not claimed as reviewed.</p>
+<h2>Findings</h2>
+<ul>
+<li>P2 Loans.Loan_Queue: Borrower column blank (System.Account read ceiling). Row 9 and 7 fail.</li>
+<li>P2 Sidebar nav labels clipped (row 8).</li>
+<li>P3 Loan_Desk and Notification_My empty in demo: no Approved loan seeded; empty state is true but unproven with data.</li>
+<li>P3 vs wireframe: Request button lives on Loans.Loan_My, not on Catalogue.Item_Browse (layer direction).</li>
+</ul>
+<h2>Per page (rubric rows 1-9: 1 primary action: ok. 2 rhythm: ok. 3 alignment: ok. 4 type hierarchy: ok. 5 width: ok. 6 unfinished: none. 7 customer tomorrow: NO as shown (see finding). 8 shell: nav sidebar labels clipped. 9 fields: see finding)</h2>
+<ul>
+<li>Catalogue.Item_Browse vs wireframe. Rows 1-6 ok, 8 clipped nav.</li>
+<li>Catalogue.Item_Admin vs wireframe. Rows 1-6 ok, 8 clipped nav.</li>
+<li>Loans.Loan_My vs wireframe. Rows 1-6 ok, 8 clipped nav.</li>
+<li>Loans.Loan_Queue vs wireframe. Row 9 FAIL (Borrower blank), row 7 no.</li>
+<li>Loans.Loan_Desk vs wireframe. Rows 1-6 ok, 9 unproven (empty).</li>
+<li>Notifications.Notification_My unaided. Rows 1-6 ok, 9 unproven (empty).</li>
+</ul>
+<pre>
+PROOF-OF-LOOK: Catalogue.Item_Browse = shots/2026-12-21/Catalogue.Item_Browse.png
+PROOF-OF-LOOK: Catalogue.Item_Admin = shots/2026-12-21/Catalogue.Item_Admin.png
+PROOF-OF-LOOK: Loans.Loan_My = shots/2026-12-21/Loans.Loan_My.png
+PROOF-OF-LOOK: Loans.Loan_Queue = shots/2026-12-21/Loans.Loan_Queue.png
+PROOF-OF-LOOK: Loans.Loan_Desk = shots/2026-12-21/Loans.Loan_Desk.png
+PROOF-OF-LOOK: Notifications.Notification_My = shots/2026-12-21/Notifications.Notification_My.png
+</pre></body></html>

@@ -1,0 +1,46 @@
+-- no plan row yet: project frame (security, navigation, demo seed) — Rows 10 follow
+mdl 1;
+create microflow Loans.ASU_Seed ()
+returns boolean
+begin
+  retrieve $Existing from Catalogue.Item limit 1;
+  if $Existing = empty then
+    $I1 = create Catalogue.Item (Name = 'Projector P1', Category = Catalogue.ItemCategory.Projector, Serial = 'SN-001', Condition = Catalogue.ItemCondition.Good, Available = true);
+    commit $I1 without events;
+    $I2 = create Catalogue.Item (Name = 'Laptop L1', Category = Catalogue.ItemCategory.Laptop, Serial = 'SN-002', Condition = Catalogue.ItemCondition.Good, Available = true);
+    commit $I2 without events;
+    retrieve $B from Administration.Account where [Name = 'demo_borrower'] first;
+    if $B != empty then
+      $R = create Loans.LoanRequest (RequestedFrom = [%CurrentDateTime%], RequestedTo = addDays([%CurrentDateTime%], 5), Reason = 'Offsite workshop', Status = Loans.LoanStatus.Requested);
+      change $R (LoanRequest_Item = $I1, LoanRequest_Account = $B);
+      commit $R without events;
+    end if;
+  end if;
+  return true;
+end;
+
+create user role Borrower (ModuleRoles: (Catalogue.Borrower, Loans.Borrower, Notifications.Borrower, System.User, Administration.User), Description: 'Requests and returns items');
+create user role Steward (ModuleRoles: (Catalogue.Steward, Loans.Steward, Notifications.Steward, System.User, Administration.User), Description: 'Approves, checks out and in, manages the catalogue');
+
+drop demo user if exists 'demo_user';
+drop user role if exists User;
+alter user role Administrator add module roles (Catalogue.Steward, Loans.Steward, Notifications.Steward);
+alter app security ( SecurityLevel: production );
+create or modify demo user 'demo_borrower' ( Password: 'Demo-Pass1!', UserRoles: (Borrower) );
+create or modify demo user 'demo_steward' ( Password: 'Demo-Pass1!', UserRoles: (Steward) );
+
+alter settings runtime ( AfterStartupMicroflow: 'Loans.ASU_Seed' );
+grant execute on microflow Loans.ASU_Seed to Loans.Steward, Loans.Borrower;
+
+create or modify navigation Responsive
+  app title 'LoanBox'
+  home page Catalogue.Item_Browse
+  home page Loans.Loan_Queue for Steward
+{
+  menu item 'Browse' ( OnClick: show page Catalogue.Item_Browse )
+  menu item 'My loans' ( OnClick: show page Loans.Loan_My )
+  menu item 'Notifications' ( OnClick: show page Notifications.Notification_My )
+  menu item 'Approval queue' ( OnClick: show page Loans.Loan_Queue )
+  menu item 'Check-out / check-in' ( OnClick: show page Loans.Loan_Desk )
+  menu item 'Catalogue admin' ( OnClick: show page Catalogue.Item_Admin )
+};

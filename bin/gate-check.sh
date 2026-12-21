@@ -1946,6 +1946,11 @@ stage4_content() {
   unset -f _s4_add
   r="$(stage4_literal_passwords "$plan" "$arch")"
   [ -n "$r" ] && notes="${notes:+$notes; }$r"
+  r="$(stage4_shell_rows "$plan")"
+  if [ -n "$r" ]; then
+    if w="$(artifact_waived build-plan-shell)"; then notes="${notes:+$notes; }build-plan-shell finding waived — $w"
+    else notes="${notes:+$notes; }$r"; fi
+  fi
   if [ -n "$why" ]; then
     echo "FAIL|$why — fix the plan/ledger/brief, or excuse one: gate-check.sh <project> --waive artifact/<id> --reason \"...\" (ids: build-plan, module-brief, wireframes, coverage-ledger)${notes:+ ($notes)}"
   else
@@ -2158,6 +2163,26 @@ stage4_coverage_measure() {
   elif [ "$n" -gt 0 ]; then
     echo "coverage ledger clean ($n measured)"
   fi
+}
+
+# stage4_shell_rows <build-plan.md> → a NOTE, or nothing: the plan has BUILD rows but none for the
+# app scaffold, project security (roles/grants) or navigation. NOTE, never FAIL, on purpose: this
+# check is new, and a FAIL would flip every already-approved plan from PASS on the next
+# sync-project.sh, while a plan built without those rows is a defect nobody loses work to at Stage 4
+# (the cost is paid at build, where each missing row needs MXTK_ROWS_OVERRIDE). Same standing as
+# stage4_literal_passwords. Field case #995: scripts 07, 08, 09 (scaffold/security/navigation) all
+# had to be forced past the row-group gate because the plan never listed them. A plan with no Kind
+# column or no BUILD row is not judged. Excused by `Waived artifact build-plan-shell: <reason>`.
+stage4_shell_rows() {
+  local plan="$1" rows miss=""
+  rows="$(tr -d '\r' < "$plan" | grep -E '^\|[[:space:]]*`?[0-9]+[A-Za-z.]*`?[[:space:]]*\|' \
+          | grep -E '\|[[:space:]]*`?BUILD`?[[:space:]]*\|')"
+  [ -n "$rows" ] || return 0
+  grep -qiE 'scaffold|app[- ]shell' <<<"$rows" || miss="${miss:+$miss, }scaffold"
+  grep -qiE 'security|\broles?\b|\bgrant|demo user' <<<"$rows" || miss="${miss:+$miss, }security"
+  grep -qiE 'navigation|\bmenu\b|nav profile' <<<"$rows" || miss="${miss:+$miss, }navigation"
+  [ -n "$miss" ] && printf 'no BUILD row for: %s (brd-to-build-plan.md: scaffold, security and navigation are rows of the plan; unlisted, each script needs MXTK_ROWS_OVERRIDE at build — add the row or excuse with Waived artifact build-plan-shell: <reason>)' "$miss"
+  return 0
 }
 
 # stage4_closing_rows <build-plan.md> → "OK|<what was counted>" or "FAIL|<what is missing>".

@@ -5,12 +5,14 @@
 # the only detector was a human re-reading release notes. This reads the upstream releases and
 # each awaited item in docs/upstream-watch.tsv, and keeps ONE tracking issue up to date.
 #
-#   bin/upstream-watch.sh [--dry-run] [--watch FILE] [--repo OWNER/REPO] [--upstream OWNER/REPO]
+#   bin/upstream-watch.sh [--capture] [--dry-run] [--watch FILE] [--repo OWNER/REPO] [--upstream OWNER/REPO]
 #
 # Checks per watch row: upstream issue/PR closed (or merged), and/or the probe string appears in
 # a release's notes. Writes (create or PATCH the tracking issue) only when the latest release or
 # the set of actionable rows differs from the marker in the tracking issue's last body — that body
 # is the only state; CI commits nothing. --dry-run prints the body instead of writing.
+# --capture touches only upstream (no read or write on our repo): prints the raw releases JSON and
+# each watch row's issue JSON between BEGIN/END markers, to harvest golden fixtures from CI logs.
 # Exit 0 ok (written or not), 2 the release list could not be read.
 #
 # PRODUCER/CONSUMER (CLAUDE.md "Shipping an instrument", rule 5): the consumer of
@@ -30,12 +32,14 @@ WATCH="$ROOT/docs/upstream-watch.tsv"
 REPO="${GITHUB_REPOSITORY:-MendixMau/mxcli-project-toolkit}"
 UP="mendixlabs/mxcli"
 DRY=0
+CAPTURE=0
 TITLE="mxcli upstream watch: awaited items and new releases"
 LABEL="upstream-watch"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
+    --capture) CAPTURE=1 ;;
     --watch) WATCH="${2:-}"; shift ;;
     --repo) REPO="${2:-}"; shift ;;
     --upstream) UP="${2:-}"; shift ;;
@@ -51,6 +55,15 @@ mkdir -p "$W/issues"
 
 if ! "$GH" api "repos/$UP/releases?per_page=20" > "$W/releases.json" 2> "$W/err"; then
   echo "ERROR: could not read releases of $UP: $(head -c 300 "$W/err")" >&2; exit 2
+fi
+
+if [ "$CAPTURE" = 1 ]; then
+  echo "=== BEGIN releases?per_page=3 ==="; "$GH" api "repos/$UP/releases?per_page=3"; echo; echo "=== END releases?per_page=3 ==="
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    echo "=== BEGIN issues/$n ==="; "$GH" api "repos/$UP/issues/$n" || echo "(unreadable)"; echo; echo "=== END issues/$n ==="
+  done < <("${ENGINE[@]}" numbers --watch "$WATCH")
+  exit 0
 fi
 
 while IFS= read -r n; do

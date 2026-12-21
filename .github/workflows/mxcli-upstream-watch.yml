@@ -2,28 +2,51 @@
 # Logic and state rules live in bin/upstream-watch.sh; the watch list is docs/upstream-watch.tsv.
 # It keeps ONE tracking issue (label `upstream-watch`) up to date and writes only on a change.
 # Motivating miss: #727 waited on `--reuse-build`, which shipped and nobody noticed.
+# On a pull_request touching these files only the `capture` job runs: read-only, it prints the raw
+# upstream JSON so real captures can be committed as fixtures.
 name: mxcli upstream watch
 
 on:
   schedule:
     - cron: "17 6 * * 1"   # Mondays 06:17 UTC; off the hour on purpose
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/mxcli-upstream-watch.yml"
+      - "bin/upstream-watch.sh"
+      - "bin/lib/upstream-watch.py"
+      - "docs/upstream-watch.tsv"
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
-  group: mxcli-upstream-watch
+  group: mxcli-upstream-watch-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
-  watch:
+  capture:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Print raw upstream JSON (no reads or writes on this repo)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bin/upstream-watch.sh --capture
 
+  watch:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Check upstream releases and the watch list
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

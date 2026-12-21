@@ -11,7 +11,7 @@
 # --reuse-build bullet), wrapped in the documented shape of `gh api repos/mendixlabs/mxcli/releases`.
 # The builder's session could not reach api.github.com for that repo, so the wrapper keys
 # (tag_name, body, draft, html_url, ...) and issue-*.json are hand-shaped, NOT captured. PENDING:
-# replace with `gh api repos/mendixlabs/mxcli/releases?per_page=3` and `.../issues/<n>` captures.
+# PENDING capture from the first PR CI run (the workflow's `capture` job prints the raw JSON between BEGIN/END markers): replace the hand-shaped files with it.
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -94,6 +94,11 @@ if [ "$RC" = 2 ] && ! wrote; then ok "fails loud, writes nothing"; else bad "fai
 echo "case 8: the shipped watch list parses and every row has a check"
 n="$("$PY" -I "$(dirname "$SUT")/lib/upstream-watch.py" numbers --watch "$(dirname "$SUT")/../docs/upstream-watch.tsv" | wc -l | tr -d ' ')"
 if [ "$n" -ge 1 ]; then ok "docs/upstream-watch.tsv yields $n upstream numbers"; else bad "watch list empty"; fi
+
+echo "case 9: --capture prints markers and touches only upstream"
+: > "$GH_LOG"
+OUT="$(FX_RELEASES="$FX/releases-v0.38.0.json" "$SUT" --capture --watch "$FX/watch.tsv" 2>&1)"; RC=$?
+if [ "$RC" = 0 ] && has "$OUT" "=== BEGIN releases?per_page=3 ===" && has "$OUT" "=== END issues/9001 ===" && ! wrote; then ok "capture markers, no write"; else bad "capture (rc=$RC)"; fi
 
 echo "SCORE: $PASS/$((PASS+FAIL))"
 [ "$FAIL" = 0 ]

@@ -41,7 +41,7 @@ if '\\' in old:
     pairs.append((old.replace('\\', '\\\\'), new.replace('\\', '\\\\')))
 n = 0
 for o, w in pairs:
-    pat = re.compile(re.escape(o) + r'(?![A-Za-z0-9_.-])')
+    pat = re.compile(r'(?<![A-Za-z0-9_.-])' + re.escape(o) + r'(?![A-Za-z0-9_.-])')
     data, k = pat.subn(lambda m: w, data)
     n += k
 if n:

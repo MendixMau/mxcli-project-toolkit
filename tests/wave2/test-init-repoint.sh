@@ -26,7 +26,7 @@ plant() {   # $1 = project dir: make it look scaffolded from $OLD
   local p="$1"
   sed "s#^\(| Toolkit root | \`\)[^\`]*#\1$OLD#" "$p/CLAUDE.local.md" > "$p/CLAUDE.local.md.t" && mv "$p/CLAUDE.local.md.t" "$p/CLAUDE.local.md"
   mkdir -p "$p/.claude"
-  printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"bash %s/bin/gate-hook.sh"}]}]},"x":"%s/bin/other.sh","y":"./bin/exec.sh"}\n' "$OLD" "$DECOY" > "$p/.claude/settings.json"
+  printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"bash %s/bin/gate-hook.sh"}]}]},"x":"%s/bin/other.sh","z":"/mnt%s/bin/suffix.sh","y":"./bin/exec.sh"}\n' "$OLD" "$DECOY" "$OLD" > "$p/.claude/settings.json"
   printf '{"permissions":{"allow":["Bash(%s/bin/exec.sh *)"]}}\n' "$OLD" > "$p/.claude/settings.local.json"
 }
 
@@ -43,9 +43,10 @@ for layout in single two; do
   grep -qF "$OLD/bin/gate-hook.sh" "$P/.claude/settings.json" && grep -qF "$OLD" "$P/CLAUDE.local.md" && ok "no flag: old root left in place" || bad "no flag rewrote the old root"
   OUT="$(bash "$SUBJECT" "$P" --repoint </dev/null 2>&1)"
   grep -q "Repointed: CLAUDE.local.md" <<<"$OUT" && grep -q "Repointed: .claude/settings.json" <<<"$OUT" && grep -q "Repointed: .claude/settings.local.json" <<<"$OUT" && ok "--repoint reports each file" || bad "report: $OUT"
-  grep -qF "$OLD/" "$P/CLAUDE.local.md" "$P/.claude/settings.json" "$P/.claude/settings.local.json" && bad "old root still present" || ok "old root gone from all three files"
+  grep -hv "/mnt$OLD/" "$P/CLAUDE.local.md" "$P/.claude/settings.json" "$P/.claude/settings.local.json" | grep -qF "$OLD/" && bad "old root still present" || ok "old root gone from all three files"
   grep -qF "bash $NEW/bin/gate-hook.sh" "$P/.claude/settings.json" && ok "hook command repointed" || bad "hook not repointed"
   grep -qF "$DECOY/bin/other.sh" "$P/.claude/settings.json" && ok "prefix-sharing path /old-2 untouched" || bad "decoy damaged"
+  grep -qF "/mnt$OLD/bin/suffix.sh" "$P/.claude/settings.json" && ok "old root as suffix of a longer path untouched" || bad "suffix path rewritten"
   grep -Eq '"y": ?"\./bin/exec.sh"' "$P/.claude/settings.json" && ok "project-relative path untouched" || bad "relative path damaged"
   "$PY" -c "import json,sys;json.load(open(sys.argv[1]));json.load(open(sys.argv[2]))" "$P/.claude/settings.json" "$P/.claude/settings.local.json" && ok "settings stay valid JSON" || bad "JSON broken"
   OUT="$(bash "$SUBJECT" "$P" --repoint </dev/null 2>&1)"

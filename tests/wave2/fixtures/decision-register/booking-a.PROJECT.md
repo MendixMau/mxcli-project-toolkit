@@ -121,7 +121,7 @@ Ruling: admin port 8292 instead of 8092 — MCP server already holds 8092 — co
 Ruling: Loan carries display copies (RequesterName, ItemName, ItemTag, CategoryName, ApproverName) and Person carries ManagerName — Data grid 2 columns and filters need an attribute, not an association path — cost if wrong: one rename migration, copies refreshed on save
 Ruling: state changes serialise on a row lock (SUB_Item_Lock / SUB_Loan_Lock write first, then re-read) instead of optimistic locking — app rule 1 without an app-wide setting — cost if wrong: race test T-13/T-14 would fail; fix is local to two SUB_ flows
 Ruling: approve/reject state changes run in the task page's button microflows (acting user from the session), the workflow outcomes only end the instance — rule 10 — cost if wrong: none for behaviour; workflow-count row 12 rewritten
-Ruling: a second team (lisa manages lars) and an overdue fixture exist only under People.DemoMode — needed to prove BR-11 and UC-07 — cost if wrong: two demo users to remove
+Ruling: a second team (manager1 manages employee1) and an overdue fixture exist only under People.DemoMode — needed to prove BR-11 and UC-07 — cost if wrong: two demo users to remove
 Ruling: phone width — grids keep their columns and scroll inside the grid (as the prototype does) — cost if wrong: per-grid column hiding at module polish
 
 Waived artifact journeys: the journeys are Playwright code (tests/journeys.js, T-01..T-12, controls under CONTROL=1, race tests/race/race.js T-13/T-14) recording to tests/results.jsonl through tests/lib.js; no *.journey.json runner is installed in this project — Assumed (auto-mode): code journeys — rejected: duplicating them as JSON

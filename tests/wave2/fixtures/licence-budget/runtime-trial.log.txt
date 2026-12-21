@@ -1,0 +1,22 @@
+# CAPTURE: verbatim excerpt of .mxcli/runtime.log, Mendix runtime 11.8.0, trial (unlicensed) start,
+# throwaway fictional app, `mxcli run --local --db-type hsqldb`. Lines 52-66 and 94-97 of the log;
+# nothing edited. The first timestamp column is replaced at test time (see test-licence-budget.sh).
+2026-12-21 03:23:15.678 INFO - Core: Initializing license subsystem.
+2026-12-21 03:23:15.736 INFO - LicenseService: PredefinedLicenseService, clear license: This license:
+- is a developer license: true
+- has concurrent user restrictions: true
+- license type: Unspecified
+- runtime mode: Unspecified
+- company: 
+- separate anonymous users: false
+- expiration date: Unspecified
+- components: 
+- products: Map()
+- user limitations: 6 Specified Named
+2026-12-21 03:23:15.736 WARNING - LicenseService: The runtime has been started using a trial license, the framework will be terminated when the maximum time is exceeded!
+2026-12-21 03:23:15.736 INFO - Core: Initialized license.
+2026-12-21 03:23:15.994 INFO - TaskQueue: Initializing task queue manager with configuration: System.MendixWorkflows-WorkflowExecution(cc8b48dd-2c7e-4aa0-a614-3c683349cb72) -> Parallelism: 5 (node local), System.MendixWorkflows-DefaultTaskExecution(9d554d4e-7cf8-4a35-9504-a9f600f28e41) -> Parallelism: 3 (node local), System.ScheduledEventsQueue(59651013-f9bc-4fc1-b435-276439b07899) -> Parallelism: 10 (node local).
+2026-12-21 03:23:16.492 INFO - Connector: Added request handler 'manifest.webmanifest' with class 'com.mendix.webui.requesthandling.WebAppManifestHandler'
+2026-12-21 03:23:16.525 INFO - M2EE: Added WebSocket endpoint '/mxdevtools/' with class 'com.mendix.webui.requesthandling.DevtoolsEndpoint'
+2026-12-21 03:23:16.541 INFO - Core: Mendix Runtime successfully started, the application is now available.
+2026-12-21 03:23:16.572 INFO - Jetty: Session workerName=node0

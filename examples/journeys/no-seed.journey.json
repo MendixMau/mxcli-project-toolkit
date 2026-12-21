@@ -4,7 +4,7 @@
     "persisted rows. Reference example for skills/journey-proof.md; tour in",
     "skills/journey-examples.md; preconditions in fixture-seeding.md.",
     "",
-    "Invented domain: a supplier catalogue browsed through a read-only integration. The",
+    "Invented domain: an equipment catalogue browsed through a read-only integration. The",
     "entities behind the grid are non-persistent, so there is no table for OQL to reach.",
     "",
     "THE POINT OF THIS FILE IS WHAT IT DOES NOT CLAIM. Rungs 4 and 5 are structurally",
@@ -13,7 +13,7 @@
     "rung is worse, because it dresses a missing instrument up as coverage."
   ],
   "id": "J-CAT-01",
-  "title": "Supplier catalogue — the approver can browse and refresh the integrated catalogue",
+  "title": "Equipment catalogue — the approver can browse and refresh the integrated catalogue",
   "persona": "approver_test_user",
   "requirement": [
     "F101#/useCases/1/mainFlow/0"
@@ -22,7 +22,7 @@
   "_seedNote": [
     "No seeds, and this is the WHY that an empty array cannot say on its own.",
     "",
-    "Every entity this journey touches (Procurement.CatalogueEntryReadModel and the four",
+    "Every entity this journey touches (Booking.CatalogueEntryReadModel and the four",
     "other read models behind the grid) is NON-PERSISTENT: the list is built in memory by",
     "ACT_Catalogue_Load from a REST call to the upstream system. There is no row to SELECT,",
     "so there is nothing for a {{placeholder}} to bind to and nothing a seed script could",
@@ -58,7 +58,7 @@
   ],
   "steps": [
     {
-      "name": "open the supplier catalogue",
+      "name": "open the equipment catalogue",
       "requirement": [
         "F101#/useCases/1/mainFlow/0",
         "F101#/security/rolesToPages/1"
@@ -66,8 +66,8 @@
       "actions": [
         {
           "do": "nav",
-          "group": "Procurement",
-          "item": "Supplier Catalogue",
+          "group": "Booking",
+          "item": "Equipment Catalogue",
           "settleMs": 2500
         }
       ],
@@ -77,7 +77,7 @@
           "btnRefreshCatalogue"
         ],
         "textPresent": [
-          "Supplier catalogue"
+          "Equipment catalogue"
         ],
         "textAbsent": [
           "No items found"
@@ -95,7 +95,7 @@
       },
       "spans": {
         "ordered": [
-          "Procurement.ACT_Catalogue_Load"
+          "Booking.ACT_Catalogue_Load"
         ],
         "mustNotFire": [
           "ACT_Catalogue_Write"
@@ -133,7 +133,7 @@
       },
       "spans": {
         "ordered": [
-          "Procurement.ACT_Catalogue_Load"
+          "Booking.ACT_Catalogue_Load"
         ],
         "_note": [
           "Re-declared so assertNoErrors runs again over THIS step's capture window. Each step",

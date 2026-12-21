@@ -3,7 +3,7 @@
 # evidence written and committed; plus the tracked look summary gate-check.sh reads from a copy.
 #
 # Golden input is captured, not imagined: the page names are the captured lab app's
-# (fixtures/look-shots/show-pages-Approval.out, a finished Purchasing/Approval app, mxcli v0.28.0),
+# (fixtures/look-shots/show-pages-Approval.out, a finished Booking/Approval app, mxcli v0.28.0),
 # the screenshots are that run's real PNGs, the owed ledger is written by the real
 # `look-ledger.sh owe` from a build script in the captured statement shapes, and the seen ledger
 # by the real `seen` hook from Claude Code's PostToolUse JSON. Nothing in .claude/loop/ is typed.

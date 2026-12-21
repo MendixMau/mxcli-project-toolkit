@@ -1,4 +1,4 @@
-# Coverage ledger — F001 Purchase request approval (single-BRD form)
+# Coverage ledger — F001 Booking request approval (single-BRD form)
 
 Generated from `architecture/build-plan.md` claims (Stage 4).
 

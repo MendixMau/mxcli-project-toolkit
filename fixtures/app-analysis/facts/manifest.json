@@ -6,7 +6,7 @@
   "refs": 400
  },
  "generated": "2026-09-15T12:00:00+02:00",
- "mpr": "PurchaseRequests.mpr",
+ "mpr": "Booking.mpr",
  "mpr_sha256_16": "0000000000000000",
  "mxcli": "mxcli version v0.21.0 (fixture)",
  "options": {

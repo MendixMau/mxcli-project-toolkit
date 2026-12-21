@@ -141,7 +141,7 @@ printf '%s\n' "$r" | grep -q 'RESHOOT	Orders.Order_Edit	--all' && ok "R7: --all 
 
 # ── S: journey screenshots as LOOK evidence (speed experiment E2) ──────────────────────────
 # Golden input is a real journey run: fixtures/look-shots/journey-findings.json and its PNGs were
-# written by journey-runner.js against a finished Purchasing/Approval lab app (mxcli v0.28.0), and
+# written by journey-runner.js against a finished Booking/Approval lab app (mxcli v0.28.0), and
 # the stub mxcli replays that app's captured `SHOW PAGES IN Approval` / `DESCRIBE PAGE` output.
 FXS="$TOOLKIT_ROOT/tests/wave2/fixtures/look-shots"
 if [ -d "$FXS" ] && command -v node >/dev/null 2>&1; then

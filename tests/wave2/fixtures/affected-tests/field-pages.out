@@ -19,11 +19,11 @@
 | FeedbackModule.ShareFeedback        | FeedbackModule | ShareFeedback        | false    | USE_ME/Pages                   | Share your feedback  |                   | 0      |
 | FeedbackModule.ShareFeedback_Logo   | FeedbackModule | ShareFeedback_Logo   | true     | Examples/WithCompanyLogo/Pages | Share your feedback  |                   | 0      |
 | MyFirstModule.Home_Web              | MyFirstModule  | Home_Web             | false    |                                | Homepage             |                   | 0      |
-| Purchasing.Request_Edit             | Purchasing     | Request_Edit         | false    | Requests                       | Purchase request     | request/{Request} | 1      |
-| Purchasing.Request_List             | Purchasing     | Request_List         | false    | Requests                       | My requests          | requests          | 0      |
-| Purchasing.RequestLine_Edit         | Purchasing     | RequestLine_Edit     | false    | Requests                       | Request line         |                   | 1      |
-| Purchasing.Supplier_Edit            | Purchasing     | Supplier_Edit        | false    | Suppliers                      | Supplier             |                   | 1      |
-| Purchasing.Supplier_List            | Purchasing     | Supplier_List        | false    | Suppliers                      | Suppliers            | suppliers         | 0      |
+| Booking.Request_Edit             | Booking     | Request_Edit         | false    | Requests                       | Booking request     | request/{Request} | 1      |
+| Booking.Request_List             | Booking     | Request_List         | false    | Requests                       | My requests          | requests          | 0      |
+| Booking.RequestLine_Edit         | Booking     | RequestLine_Edit     | false    | Requests                       | Request line         |                   | 1      |
+| Booking.Supplier_Edit            | Booking     | Supplier_Edit        | false    | Suppliers                      | Supplier             |                   | 1      |
+| Booking.Supplier_List            | Booking     | Supplier_List        | false    | Suppliers                      | Suppliers            | suppliers         | 0      |
 
 (24 pages)
 | Qualified Name                    | Module         | Name                   | Folder | Params |

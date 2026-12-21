@@ -4,7 +4,7 @@
     "seven --positive-control mutants. Reference example for skills/journey-proof.md;",
     "field-by-field tour in skills/journey-examples.md; preconditions in fixture-seeding.md.",
     "",
-    "The domain is invented: a purchase-request app where an approver picks a supplier,",
+    "The domain is invented: a booking-request app where an approver picks an equipment item,",
     "submits a request, and an approval record is written alongside it. Entities, widget",
     "names, microflow names and BRD ids are all fictional. examples/brd/F101.brd.json is the",
     "matching BRD fragment, so every requirement pointer below actually resolves.",
@@ -13,7 +13,7 @@
     "It has never been executed — see the honesty note at the bottom of journey-examples.md."
   ],
   "id": "J-PR-01",
-  "title": "Purchase request — pick a supplier, submit for approval, land back on the list",
+  "title": "Booking request — pick an equipment item, submit for approval, land back on the list",
   "persona": "approver_test_user",
   "_personaWarning": [
     "VERIFIED IN journey-runner.js: the runner never authenticates as `persona`. It logs in",
@@ -36,8 +36,8 @@
   ],
   "seeds": [
     {
-      "name": "supplierCode",
-      "sql": "SELECT SupplierCode AS c FROM Procurement.Supplier WHERE Active = true LIMIT 1",
+      "name": "equipmentCode",
+      "sql": "SELECT EquipmentCode AS c FROM Booking.Equipment WHERE Active = true LIMIT 1",
       "_note": [
         "Every OQL column must be aliased — helpers.oqlScalar reads the first SELECT alias of the",
         "first row, and mxcli rejects an unaliased SELECT. A seed that returns null or an empty",
@@ -45,12 +45,12 @@
       ]
     },
     {
-      "name": "supplierName",
-      "sql": "SELECT Name AS n FROM Procurement.Supplier WHERE SupplierCode = '{{supplierCode}}' LIMIT 1",
+      "name": "equipmentName",
+      "sql": "SELECT Name AS n FROM Booking.Equipment WHERE EquipmentCode = '{{equipmentCode}}' LIMIT 1",
       "_note": [
         "CHAINED ON PURPOSE. Two independent `LIMIT 1` queries are not guaranteed to return the",
-        "same row, and then the journey types supplier A into the combobox and asserts about",
-        "supplier B. Seeds are resolved in array order and may reference any EARLIER seed."
+        "same row, and then the journey types equipment A into the combobox and asserts about",
+        "equipment B. Seeds are resolved in array order and may reference any EARLIER seed."
       ]
     }
   ],
@@ -64,7 +64,7 @@
       "actions": [
         {
           "do": "nav",
-          "group": "Procurement",
+          "group": "Booking",
           "item": "Request List",
           "settleMs": 2500,
           "_note": [
@@ -101,7 +101,7 @@
         "ready": ".mx-name-dvRequestForm",
         "checks": [
           "tbRequestTitle",
-          "cbSupplier",
+          "cbEquipment",
           "btnSubmit"
         ]
       }
@@ -118,14 +118,14 @@
         },
         {
           "do": "combobox",
-          "widget": "cbSupplier",
-          "match": "{{supplierName}}",
-          "label": "Supplier",
+          "widget": "cbEquipment",
+          "match": "{{equipmentName}}",
+          "label": "Equipment",
           "settleMs": 800,
           "_note": [
             "The combobox action asserts as it goes: it reads aria-activedescendant while",
             "stepping the highlight, then re-reads the committed input value and requires it to",
-            "contain `match`. That produces a PASS row of its own ('combobox cbSupplier",
+            "contain `match`. That produces a PASS row of its own ('combobox cbEquipment",
             "committed the seeded value'). If no option matches, the action THROWS — the step",
             "is FAIL and the journey stops. That is deliberate: a fallback to option 0 once",
             "committed a valid neighbouring row and every downstream rung agreed with it."
@@ -137,7 +137,7 @@
       },
       "spans": {
         "ordered": [
-          "Procurement.ACT_Supplier_Lookup"
+          "Booking.ACT_Equipment_Lookup"
         ],
         "mustNotFire": [
           "ACT_Request_Submit"
@@ -179,7 +179,7 @@
         "ready": ".mx-name-dgRequests",
         "textPresent": [
           "Request submitted",
-          "{{supplierName}}"
+          "{{equipmentName}}"
         ],
         "textAbsent": [
           "No requests yet"
@@ -196,8 +196,8 @@
       },
       "spans": {
         "ordered": [
-          "Procurement.ACT_Request_Save",
-          "Procurement.ACT_Request_Submit"
+          "Booking.ACT_Request_Save",
+          "Booking.ACT_Request_Submit"
         ],
         "mustNotFire": [
           "ACT_Request_Delete"
@@ -209,7 +209,7 @@
         ]
       },
       "data": {
-        "creates": "Procurement.PurchaseRequest",
+        "creates": "Booking.BookingRequest",
         "delta": 1,
         "_deltaNote": [
           "Baseline is taken ONCE, before the walk starts, for every distinct `creates` entity",
@@ -220,19 +220,19 @@
         ],
         "assocMustBeSet": [
           {
-            "entity": "Procurement.PurchaseRequest",
-            "assoc": "Procurement.PurchaseRequest_Supplier",
-            "target": "Procurement.Supplier",
+            "entity": "Booking.BookingRequest",
+            "assoc": "Booking.BookingRequest_Equipment",
+            "target": "Booking.Equipment",
             "mustPointAt": {
-              "attr": "SupplierCode",
-              "value": "{{supplierCode}}"
+              "attr": "EquipmentCode",
+              "value": "{{equipmentCode}}"
             },
             "_note": [
               "TWO SEPARATE CLAIMS, AND THEY ARE NOT THE SAME CLAIM.",
               "  assocMustBeSet -> the FK is non-null. Measured as an assocGap: COUNT(*) minus",
               "                    COUNT over an INNER JOIN, because the join silently drops",
-              "                    null-FK rows. It passes for a request linked to ANY supplier.",
-              "  mustPointAt    -> the FK points at the SEEDED supplier. Without this, a run that",
+              "                    null-FK rows. It passes for a request linked to ANY equipment.",
+              "  mustPointAt    -> the FK points at the SEEDED equipment. Without this, a run that",
               "                    picked the wrong-but-valid neighbouring row is indistinguishable",
               "                    from a correct one on every instrument in the harness.",
               "SET-NESS IS NOT CORRECTNESS. Never present a green assocMustBeSet as evidence the",
@@ -246,9 +246,9 @@
             ]
           },
           {
-            "entity": "Procurement.ApprovalRecord",
-            "assoc": "Procurement.ApprovalRecord_PurchaseRequest",
-            "target": "Procurement.PurchaseRequest",
+            "entity": "Booking.ApprovalRecord",
+            "assoc": "Booking.ApprovalRecord_BookingRequest",
+            "target": "Booking.BookingRequest",
             "_note": [
               "`entity` may differ from `data.creates` — this asserts about a SIDE EFFECT of the",
               "step, the approval record written alongside the request. Omit `entity` and it",
@@ -259,8 +259,8 @@
         ],
         "oql": [
           {
-            "label": "an approval record exists for the seeded supplier's request",
-            "sql": "SELECT COUNT(*) AS n FROM Procurement.ApprovalRecord AS a INNER JOIN a/Procurement.ApprovalRecord_PurchaseRequest/Procurement.PurchaseRequest AS p INNER JOIN p/Procurement.PurchaseRequest_Supplier/Procurement.Supplier AS s WHERE s.SupplierCode = '{{supplierCode}}'",
+            "label": "an approval record exists for the seeded equipment's request",
+            "sql": "SELECT COUNT(*) AS n FROM Booking.ApprovalRecord AS a INNER JOIN a/Booking.ApprovalRecord_BookingRequest/Booking.BookingRequest AS p INNER JOIN p/Booking.BookingRequest_Equipment/Booking.Equipment AS s WHERE s.EquipmentCode = '{{equipmentCode}}'",
             "atLeast": 1,
             "_note": [
               "A floor, not an exact count: the fixture carries history, so 'at least one linked",
@@ -274,7 +274,7 @@
     }
   ],
   "outcome": {
-    "sql": "SELECT COUNT(*) AS n FROM Procurement.PurchaseRequest AS p INNER JOIN p/Procurement.PurchaseRequest_Supplier/Procurement.Supplier AS s WHERE s.SupplierCode = '{{supplierCode}}' AND p.Status = 'Submitted'",
+    "sql": "SELECT COUNT(*) AS n FROM Booking.BookingRequest AS p INNER JOIN p/Booking.BookingRequest_Equipment/Booking.Equipment AS s WHERE s.EquipmentCode = '{{equipmentCode}}' AND p.Status = 'Submitted'",
     "atLeast": 1,
     "_note": [
       "RUNG 5, one query over the END STATE. Per-step deltas can each be right while the net",

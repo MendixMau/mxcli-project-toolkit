@@ -1,7 +1,7 @@
 039-stub-supplier-edit.diff	REFUSED
 040-supplier-list.diff	REFUSED
 042-mf-supplier-save.diff	IDEMPOTENT
-011-purchasing-request-filter.diff	IDEMPOTENT
+011-booking-request-filter.diff	IDEMPOTENT
 051-mf-request-myrequests.diff	IDEMPOTENT
 049-stubs-request.diff	IDEMPOTENT
 050-request-list.diff	REFUSED
@@ -21,7 +21,7 @@
 067-polish-nav-icons.diff	IDEMPOTENT
 069-polish-layout-sidebar.diff	IDEMPOTENT
 070-polish-popup-fidelity.diff	IDEMPOTENT
-012-purchasing-requester-name.diff	IDEMPOTENT
+012-booking-requester-name.diff	IDEMPOTENT
 071-mf-inbox.diff	IDEMPOTENT
 070a-approval-decide-stub.diff	IDEMPOTENT
 070-approval-inbox.diff	CHANGES

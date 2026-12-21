@@ -24,7 +24,7 @@
 # report at module close / Stage 4 / pre-release (skills/mxcli-reports.md).
 # Exit 0 · 2 usage / no BRDs.
 # Golden input: tests/wave2/fixtures/mxcli-reports-0.35.0/handwritten-F001.brd.json (hand-written, five use
-# cases) and examples/brd/F101-purchase-requests.brd.json (the brd-generation.md shape).
+# cases) and examples/brd/F101-booking-requests.brd.json (the brd-generation.md shape).
 set -uo pipefail
 # libs resolve from this script's real location (symlinks followed), so a link from anywhere works
 _s="${BASH_SOURCE[0]}"; while [ -L "$_s" ]; do _t="$(readlink "$_s")"; case "$_t" in /*) _s="$_t" ;; *) _s="$(dirname "$_s")/$_t" ;; esac; done

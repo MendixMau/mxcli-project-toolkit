@@ -1,0 +1,8 @@
+-- no plan row: page URLs so LOOK can address each page (Stage 5 look obligation)
+mdl 1;
+alter page Catalogue.Item_Browse { set (Url: 'items'); };
+alter page Catalogue.Item_Admin { set (Url: 'items-admin'); };
+alter page Loans.Loan_My { set (Url: 'loans-my'); };
+alter page Loans.Loan_Queue { set (Url: 'loans-queue'); };
+alter page Loans.Loan_Desk { set (Url: 'loans-desk'); };
+alter page Notifications.Notification_My { set (Url: 'notifications'); };

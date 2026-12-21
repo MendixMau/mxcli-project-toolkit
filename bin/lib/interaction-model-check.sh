@@ -252,7 +252,7 @@ IM_EOF
       n_ucs="$(mxtk_jq -s '[.[] | (.useCases // [])[]] | length' "${files[@]}" 2>/dev/null || echo 0)"
       # Workflow user tasks first (#949 item 2): a BRD whose top-level `workflows[]` names
       # "UserTask <Name> (...)" steps (or step objects of type UserTask) owes an inbox entry per
-      # task NAME — that is what an interaction model lists (field: HAM X1, whose Step-2 rows are
+      # task NAME — that is what an interaction model lists (field: a requirements-driven build, whose Step-2 rows are
       # ManagerApproval / DirectorApproval / CfoApproval, not use-case ids). Only a BRD with no
       # workflow user task falls back to the approval-verb title match. brd-generation.md does
       # not define `workflows`; it is read when present and never required.

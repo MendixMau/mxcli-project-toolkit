@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # module-close.sh <Module> — the checks that run once per module, not once per script.
 #
-#   bin/module-close.sh Procurement
+#   bin/module-close.sh Booking
 #
 # Runs, in order, and writes one report: docs/progress/module-close/<Module>.md
 #   1. mxcli lint, whole model; the ⚠ lines that name this module are the module's findings

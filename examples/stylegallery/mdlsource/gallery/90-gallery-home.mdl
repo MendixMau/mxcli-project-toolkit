@@ -26,7 +26,7 @@
 -- Depends on: 00-module.mdl, 05-demo-data.mdl, 11-19/15b component snippets.
 -- ============================================================================
 
-/** UI component gallery home — the purchase-request-themed kitchen sink. */
+/** UI component gallery home — the booking-request-themed kitchen sink. */
 create page StyleGallery.Gallery_Home
 (
   title: 'Style Gallery',

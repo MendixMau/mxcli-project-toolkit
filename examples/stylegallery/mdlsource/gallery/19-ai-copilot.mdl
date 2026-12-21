@@ -1,7 +1,7 @@
 -- ============================================================================
 -- StyleGallery — AI Copilot panel (static containers) — MOCKUP ONLY
 -- ============================================================================
--- Purpose:  Visual mock of an embedded purchasing assistant (design-system
+-- Purpose:  Visual mock of an embedded booking assistant (design-system
 --           .copilot). NO AI logic — static bubbles + a mock ask bar. The
 --           .copilot .bubble.ai/.me classes handle left/right alignment. For
 --           a real, wired-up assistant surface see skills/mendix-agent-ui.md
@@ -15,7 +15,7 @@ create snippet StyleGallery.SNIPPET_Copilot
   container cop (class: 'copilot') {
     container copHead (class: 'c-head') {
       container copK (class: 'k') { dynamictext copKt (content: 'A') }
-      container copTitle (class: 't') { dynamictext copTt (content: 'Purchasing Assistant') }
+      container copTitle (class: 't') { dynamictext copTt (content: 'Booking Assistant') }
     }
     container copBody (class: 'c-body') {
       container copIntro (class: 'c-intro') { dynamictext copIt (content: 'I can draft requests and check budgets for you.') }

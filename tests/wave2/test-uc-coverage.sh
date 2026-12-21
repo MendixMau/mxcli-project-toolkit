@@ -5,7 +5,7 @@
 #
 #   tests/wave2/test-uc-coverage.sh /path/to/bin/uc-coverage.sh
 #
-# Inputs: the shipped worked examples examples/brd/F101-purchase-requests.brd.json and
+# Inputs: the shipped worked examples examples/brd/F101-booking-requests.brd.json and
 # examples/journeys/full.journey.json (validate-journeys.js reports 0 problems on that pair),
 # copied verbatim. docs/report.json rows are synthetic, in the schema of skills/report-schema.md
 # (journey, verdict, notAResult) — the captured tests/wave2/fixtures/stage6-report/report.json
@@ -25,7 +25,7 @@ mk() {   # $1 name, $2 "nested" → BRDs under analysis/app (the two-tree layout
   [ "${2:-}" = nested ] && kb="$d/analysis/app"
   mkdir -p "$kb/knowledge-base/brd" "$d/journeys" "$d/docs"
   printf '# PROJECT.md — fixture\n' > "$d/PROJECT.md"
-  cp "$TK/examples/brd/F101-purchase-requests.brd.json" "$kb/knowledge-base/brd/"
+  cp "$TK/examples/brd/F101-booking-requests.brd.json" "$kb/knowledge-base/brd/"
   cp "$TK/examples/journeys/full.journey.json" "$d/journeys/"
   echo "$d"
 }

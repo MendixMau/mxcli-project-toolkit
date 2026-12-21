@@ -313,7 +313,7 @@ V="$(t17 t17a "$MID")"
 case "$V" in *FAIL*) ;; *) bad "t17a setup: Stage 4 did not FAIL: $V" ;; esac
 case "$V" in *'APPROVED OVER'*|*'Approved over'*) bad "a mid-stage decision raised APPROVED OVER A FAILING GATE (#477): $V" ;;
              *) ok "a mid-stage CONFIRMED decision does not read as the stage approval" ;; esac
-V="$(t17 t17b "| 4 | Purchase requests above 5k need approval | CONFIRMED | |")"
+V="$(t17 t17b "| 4 | Booking requests above 5k need approval | CONFIRMED | |")"
 case "$V" in *'APPROVED OVER'*) bad "a domain decision mentioning approval raised the flag: $V" ;;
              *) ok "a domain decision that mentions approval is not a stage approval" ;; esac
 V="$(t17 t17c "$MID" "| 4 | Stage 4 approved | CONFIRMED | user in chat |")"
@@ -410,11 +410,11 @@ case "$V" in *FAIL*'WipStatus'*) ok "a BRD that contradicts a frozen name FAILs 
 echo "== T20: Stage 2 reads BRD shape through brd-report.sh — a deleted required section FAILs =="
 P="$(mkproj t20)"
 printf '# Validation\n\n## Stop condition\n\nClean.\n' > "$P/knowledge-base/reports/validation-report.md"
-printf '{"id":"F001","provenance":"requirements","modules":["Purchasing"],"pages":[]}\n' > "$P/knowledge-base/brd/F001.brd.json"
+printf '{"id":"F001","provenance":"requirements","modules":["Booking"],"pages":[]}\n' > "$P/knowledge-base/brd/F001.brd.json"
 V="$(verdict "$P" 2)"
 case "$V" in *PASS*) ok "useCases absent on a non-code-extracted BRD: a brd-report fault, not a gate FAIL (review of #618)" ;;
              *) bad "documents-style BRD without useCases FAILed: $V" ;; esac
-printf '{"id":"F001","provenance":"documents","modules":["Purchasing"]}\n' > "$P/knowledge-base/brd/F001.brd.json"
+printf '{"id":"F001","provenance":"documents","modules":["Booking"]}\n' > "$P/knowledge-base/brd/F001.brd.json"
 V="$(verdict "$P" 2)"
 case "$V" in *PASS*) ok "documents provenance, no useCases: PASS" ;; *) bad "documents BRD without useCases FAILed: $V" ;; esac
 printf '{"id":"F001","provenance":"code-extracted","modules":["Orders"],"domainEntities":[],"microflows":[],"useCases":[]}\n' > "$P/knowledge-base/brd/F001.brd.json"
@@ -424,7 +424,7 @@ case "$V" in *FAIL*'F001.brd.json: pages'*) ok "code-extracted BRD with its page
 printf '{"id":"F001","provenance":"documents","useCases":[]}\n' > "$P/knowledge-base/brd/F001.brd.json"
 V="$(verdict "$P" 2)"
 case "$V" in *FAIL*'F001.brd.json: modules'*) ok "a BRD naming no module FAILs" ;; *) bad "no-module BRD: $V" ;; esac
-printf '{"id":"F001","provenance":"documents","modules":["Purchasing"],"useCases":[]}\n' > "$P/knowledge-base/brd/F001.brd.json"
+printf '{"id":"F001","provenance":"documents","modules":["Booking"],"useCases":[]}\n' > "$P/knowledge-base/brd/F001.brd.json"
 V="$(verdict "$P" 2)"
 case "$V" in *PASS*) ok "a present-but-empty section is an answer, not a missing one: PASS" ;; *) bad "empty useCases read as missing: $V" ;; esac
 printf '{"id":"F001","provenance":"code-extracted","modules":["Orders"],"domainEntities":[],"microflows":[],"useCases":[]}\n' > "$P/knowledge-base/brd/F001.brd.json"
@@ -442,18 +442,18 @@ case "$V" in *FAIL*'not valid JSON'*) ok "a BRD that is not JSON FAILs Stage 2" 
 echo "== T21: Stage 4 reads what the plan points at — dependencies, the first brief, the coverage ledger =="
 s4proj() { # a Stage-4 PASS: closing rows, CONFIRMED, two modules, both briefs, field-shaped rows
   P="$(mkproj "$1")"; printf '| 4 | Build plan approved | CONFIRMED | |\n' >> "$P/PROJECT.md"
-  mkdir -p "$P/architecture/modules/Purchasing" "$P/architecture/modules/Approval"
-  printf '# brief\n' > "$P/architecture/modules/Purchasing/module-brief.md"
+  mkdir -p "$P/architecture/modules/Booking" "$P/architecture/modules/Approval"
+  printf '# brief\n' > "$P/architecture/modules/Booking/module-brief.md"
   printf '# brief\n' > "$P/architecture/modules/Approval/module-brief.md"
   printf '%s\n' '# Plan' '' '## Phase 1 — App scaffold and domain' '' \
     '| # | Kind | Step | Produces / Proves | Depends on | Skills | State |' '|---|---|---|---|---|---|---|' \
-    '| 1 | `BRIEF` | Check `architecture/modules/{Purchasing,Approval}/module-brief.md` exist; create if absent | Briefs | — | none | not built |' \
+    '| 1 | `BRIEF` | Check `architecture/modules/{Booking,Approval}/module-brief.md` exist; create if absent | Briefs | — | none | not built |' \
     '| 2 | `BUILD` | 010-domain.mdl | domain | 1 | none | not built |' '' \
     '| 3 | `BUILD` | 020-approval.mdl | domain | 2 | none | not built |' '' \
     '| 4 | `PROVE` | mxcli check | 0 errors | 2–3 | none | not built |' '' \
-    '| 5 | `HARNESS` | `bin/verify-module.sh Purchasing` | close | 4 | none | not built |' \
+    '| 5 | `HARNESS` | `bin/verify-module.sh Booking` | close | 4 | none | not built |' \
     '| 6 | `HARNESS` | `bin/verify-module.sh Approval` | close | 4 | none | not built |' \
-    '| 7 | `HARNESS` | process-coherence-pass.md on Purchasing + Approval | coherence | 5, 6 | none | not built |' \
+    '| 7 | `HARNESS` | process-coherence-pass.md on Booking + Approval | coherence | 5, 6 | none | not built |' \
     '| 8 | `RUN` | `gate-check.sh <project> 5` | gate | 7 | none | not built |' > "$P/architecture/build-plan.md"
 }
 s4proj t21
@@ -466,18 +466,18 @@ case "$V" in *FAIL*'row 4 → 99'*) ok "a row depending on row 99 FAILs and name
 grep -q '^Waived artifact build-plan: row 99 is the client-side' "$P/PROJECT.md" && ok "--waive artifact/<id> --reason writes the register line" || bad "--waive artifact/ did not write: $(grep -i waived "$P/PROJECT.md")"
 V="$(verdict "$P" 4)"
 case "$V" in *PASS*'build-plan finding waived'*) ok "'Waived artifact build-plan: <reason>' excuses it" ;; *) bad "build-plan waiver: $V" ;; esac
-s4proj t21b; rm "$P/architecture/modules/Purchasing/module-brief.md"
+s4proj t21b; rm "$P/architecture/modules/Booking/module-brief.md"
 V="$(verdict "$P" 4)"
-case "$V" in *FAIL*'no module brief for: Purchasing'*) ok "the first BRIEF row's module with no brief FAILs" ;; *) bad "missing first brief not caught: $V" ;; esac
-printf '%s\n' '' '## Module brief — Purchasing' '' 'Access table here.' >> "$P/architecture/build-plan.md"
+case "$V" in *FAIL*'no module brief for: Booking'*) ok "the first BRIEF row's module with no brief FAILs" ;; *) bad "missing first brief not caught: $V" ;; esac
+printf '%s\n' '' '## Module brief — Booking' '' 'Access table here.' >> "$P/architecture/build-plan.md"
 V="$(verdict "$P" 4)"
 case "$V" in *PASS*) ok "a '## Module brief — <M>' section in the plan is a brief" ;; *) bad "plan brief section not accepted: $V" ;; esac
-s4proj t21c; sed -i.bak 's/{Purchasing,Approval}/Purchasing/' "$P/architecture/build-plan.md"; rm -f "$P/architecture/build-plan.md.bak"
+s4proj t21c; sed -i.bak 's/{Booking,Approval}/Booking/' "$P/architecture/build-plan.md"; rm -f "$P/architecture/build-plan.md.bak"
 rm "$P/architecture/modules/Approval/module-brief.md"
 V="$(verdict "$P" 4)"
 case "$V" in *PASS*) ok "a later module's brief is just-in-time: not owed at Stage 4" ;; *) bad "JIT brief reported: $V" ;; esac
 s4proj t21d
-printf '{"id":"F001","modules":["Purchasing"],"useCases":[{"id":"UC1","title":"Submit"}]}\n' > "$P/knowledge-base/brd/F001.brd.json"
+printf '{"id":"F001","modules":["Booking"],"useCases":[{"id":"UC1","title":"Submit"}]}\n' > "$P/knowledge-base/brd/F001.brd.json"
 V="$(printf '%s\n' '| pointer | type | title | slice | writeMode | acceptance | status |' '|---|---|---|---|---|---|---|' '| /id | leaf | r | 1 | exec | r | x |' > "$P/architecture/coverage-ledger.md"; verdict "$P" 4)"
 case "$V" in *PASS*'coverage ledger not measured'*) ok "BRDs where coverage-preflight does not look (root knowledge-base/): not measured, said, not FAILed" ;; *) bad "unmeasurable ledger: $V" ;; esac
 mkdir -p "$P/analysis/src"; mv "$P/knowledge-base" "$P/analysis/src/knowledge-base"
@@ -512,12 +512,12 @@ s4proj t23a; sed -i.bak '/^| 4 | Build plan approved/d' "$P/PROJECT.md"; rm -f "
 printf '\nWaived stage 4: decided in the client workshop\n' >> "$P/PROJECT.md"
 V="$(verdict "$P" 4)"
 case "$V" in *WAIVED*) ok "unsigned clean plan + reasoned stage waiver: WAIVED" ;; *) bad "unsigned clean plan: $V" ;; esac
-rm "$P/architecture/modules/Purchasing/module-brief.md"
+rm "$P/architecture/modules/Booking/module-brief.md"
 V="$(verdict "$P" 4)"
-case "$V" in *FAIL*'no module brief for: Purchasing'*) ok "a stage waiver does not excuse a deleted brief on an unsigned plan" ;; *) bad "stage waiver hid the brief: $V" ;; esac
+case "$V" in *FAIL*'no module brief for: Booking'*) ok "a stage waiver does not excuse a deleted brief on an unsigned plan" ;; *) bad "stage waiver hid the brief: $V" ;; esac
 # (3) a RELATIVE project path still measures the coverage ledger
 s4proj t23c; mkdir -p "$P/analysis/src"; mv "$P/knowledge-base" "$P/analysis/src/knowledge-base"
-printf '{"id":"F001","modules":["Purchasing"],"useCases":[{"id":"UC1","title":"Submit"}]}\n' > "$P/analysis/src/knowledge-base/brd/F001.brd.json"
+printf '{"id":"F001","modules":["Booking"],"useCases":[{"id":"UC1","title":"Submit"}]}\n' > "$P/analysis/src/knowledge-base/brd/F001.brd.json"
 printf '%s\n' '| pointer | type | title | slice | writeMode | acceptance | status |' '|---|---|---|---|---|---|---|' \
   '| /id | leaf | row 2 | 1 | exec | row 2 | not built |' > "$P/architecture/coverage-ledger.md"
 GABS="$(cd "$(dirname "$GATE")" && pwd)/$(basename "$GATE")"

@@ -342,7 +342,7 @@ P="$(mkproj t19)"; B="$(base_of "$P")"
 cat > "$B/knowledge-base/brd/F003-requests.brd.json" <<'JSON'
 { "id": "F003", "actors": ["Requester", "Manager"],
   "useCases": [
-    { "id": "UC01", "title": "Requester submits a purchase request" },
+    { "id": "UC01", "title": "Requester submits a booking request" },
     { "id": "UC02", "title": "Manager approves or rejects a team request" },
     { "id": "UC03", "title": "Decide a loan request" },
     { "id": "UC04", "title": "View approval history" }
@@ -366,9 +366,9 @@ case "$(imline "$OUT")" in *"0 of 0 BRD approval"*) bad "bare '0 of 0' still pri
 echo "== T20 (#949, captured field input): workflow user tasks first, title match as the fallback =="
 FX="$(cd "$(dirname "$0")" && pwd)/fixtures/interaction-model-949"
 mkfield() {
-  local d="$WORK/$1"; mkdir -p "$d/analysis/purchase-requests/knowledge-base/brd" "$d/design"
+  local d="$WORK/$1"; mkdir -p "$d/analysis/booking-requests/knowledge-base/brd" "$d/design"
   printf '# PROJECT.md — fixture\nEntry mode: requirements-driven\n' > "$d/PROJECT.md"
-  cp "$FX/F001-purchase-requests.brd.json" "$d/analysis/purchase-requests/knowledge-base/brd/"
+  cp "$FX/F001-booking-requests.brd.json" "$d/analysis/booking-requests/knowledge-base/brd/"
   cp "$FX/interaction-model.md" "$d/design/"
   echo "$d"
 }
@@ -376,8 +376,8 @@ IMC="$(cd "$(dirname "$GATE")" && pwd)/lib/interaction-model-check.sh"
 P="$(mkfield t20a)"; OUT="$(bash "$IMC" "$P")"
 case "$(imline "$OUT")" in *"PASS"*"3 of 3 BRD approval/user-task"*) ok "captured build: 3 of 3 workflow user tasks in the inbox (master read 0 of 0)" ;; *) bad "$(imline "$OUT")" ;; esac
 case "$(imline "$OUT")" in *"4 approval-titled use case(s) assumed covered by workflow user tasks"*) ok "title matches skipped in workflow mode are counted, not silent" ;; *) bad "$(imline "$OUT")" ;; esac
-P="$(mkfield t20d)"; B="$P/analysis/purchase-requests/knowledge-base/brd/F001-purchase-requests.brd.json"
-jq '.workflows[0].steps += ["Create user task for the manager"]' "$FX/F001-purchase-requests.brd.json" > "$B"
+P="$(mkfield t20d)"; B="$P/analysis/booking-requests/knowledge-base/brd/F001-booking-requests.brd.json"
+jq '.workflows[0].steps += ["Create user task for the manager"]' "$FX/F001-booking-requests.brd.json" > "$B"
 OUT="$(bash "$IMC" "$P")"
 case "$OUT" in *"task F001/for"*) bad "a plain word captured as a task name" ;; *) ok "lower-case word after 'user task' is not a task name" ;; esac
 case "$(imline "$OUT")" in *"3 of 3 BRD approval/user-task"*) ok "task count unchanged by the prose step" ;; *) bad "$(imline "$OUT")" ;; esac
@@ -387,8 +387,8 @@ OUT="$(bash "$IMC" "$P")"
 for t in ManagerApproval DirectorApproval CfoApproval; do
   case "$OUT" in *"FAIL   task F001/$t"*) ok "$t demanded once its inbox row is gone" ;; *) bad "$t not demanded: $(imline "$OUT")" ;; esac
 done
-P="$(mkfield t20c)"; B="$P/analysis/purchase-requests/knowledge-base/brd/F001-purchase-requests.brd.json"
-jq 'del(.workflows)' "$FX/F001-purchase-requests.brd.json" > "$B"
+P="$(mkfield t20c)"; B="$P/analysis/booking-requests/knowledge-base/brd/F001-booking-requests.brd.json"
+jq 'del(.workflows)' "$FX/F001-booking-requests.brd.json" > "$B"
 OUT="$(bash "$IMC" "$P")"
 for u in UC011 UC012 UC013 UC021; do
   case "$OUT" in *"FAIL   task F001/$u"*) ok "$u detected by title (actor-first)" ;; *) bad "$u missed: $(imline "$OUT")" ;; esac

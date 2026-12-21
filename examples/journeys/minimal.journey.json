@@ -2,7 +2,7 @@
   "_readme": [
     "MINIMAL JOURNEY — the smallest thing journey-runner.js will still run as a journey.",
     "Reference example for skills/journey-proof.md; guided tour in skills/journey-examples.md.",
-    "Domain is invented (a purchase-request app) so nothing here is project-specific.",
+    "Domain is invented (a booking-request app) so nothing here is project-specific.",
     "",
     "It asserts exactly two things: that the persona arrived on the list page (rung 1) and",
     "that the page says what the requirement says it should say (rung 2).",
@@ -15,7 +15,7 @@
     "Use full.journey.json as the copy-from template."
   ],
   "id": "J-MIN-01",
-  "title": "Purchase requests — the approver can open the request list",
+  "title": "Booking requests — the approver can open the request list",
   "persona": "approver_test_user",
   "_personaWarning": [
     "VERIFIED IN journey-runner.js: `persona` is a LABEL, not a credential. The runner prints",
@@ -38,7 +38,7 @@
       "actions": [
         {
           "do": "nav",
-          "group": "Procurement",
+          "group": "Booking",
           "item": "Request List",
           "settleMs": 2500
         }
@@ -53,7 +53,7 @@
           "INVALID rather than asserted against the previous page."
         ],
         "textPresent": [
-          "Purchase requests"
+          "Booking requests"
         ],
         "_textNote": [
           "RUNG 2. Matched against the whole rendered body text, case-sensitive, substring.",

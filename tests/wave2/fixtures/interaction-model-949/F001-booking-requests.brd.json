@@ -1,8 +1,8 @@
 {
  "id": "F001",
- "title": "Purchase request approval",
+ "title": "Booking request approval",
  "modules": [
-  "PurchaseRequests"
+  "Booking"
  ],
  "actors": [
   "Requester",
@@ -33,10 +33,10 @@
     "3. System opens the request edit page"
    ],
    "screens": [
-    "PurchaseRequest_Edit"
+    "BookingRequest_Edit"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -62,10 +62,10 @@
    ],
    "screens": [
     "LineItem_Edit",
-    "PurchaseRequest_Edit"
+    "BookingRequest_Edit"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -91,10 +91,10 @@
     "2. System keeps the request as Draft"
    ],
    "screens": [
-    "PurchaseRequest_Edit"
+    "BookingRequest_Edit"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -120,10 +120,10 @@
     "3. System sets Submitted, stamps the date and starts the approval workflow"
    ],
    "screens": [
-    "PurchaseRequest_Edit"
+    "BookingRequest_Edit"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -149,10 +149,10 @@
     "2. System sets Cancelled and aborts a running workflow"
    ],
    "screens": [
-    "PurchaseRequest_Detail"
+    "BookingRequest_Detail"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -176,11 +176,11 @@
     "2. System deletes it and its lines"
    ],
    "screens": [
-    "PurchaseRequest_Edit",
-    "PurchaseRequest_Overview"
+    "BookingRequest_Edit",
+    "BookingRequest_Overview"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -208,10 +208,10 @@
     "2. System shows header, lines, status and approval history"
    ],
    "screens": [
-    "PurchaseRequest_Detail"
+    "BookingRequest_Detail"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -240,10 +240,10 @@
     "3. System shows only requests the user may see, newest first"
    ],
    "screens": [
-    "PurchaseRequest_Overview"
+    "BookingRequest_Overview"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -275,7 +275,7 @@
     "Home_Dashboard"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -302,10 +302,10 @@
    ],
    "screens": [
     "MyTasks",
-    "PurchaseRequest_ApprovalTask"
+    "BookingRequest_ApprovalTask"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -330,10 +330,10 @@
     "3. System records history; total \u2264 threshold \u2192 Approved, else Director task"
    ],
    "screens": [
-    "PurchaseRequest_ApprovalTask"
+    "BookingRequest_ApprovalTask"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -361,10 +361,10 @@
     "2. System requires the comment, records history, sets Rejected"
    ],
    "screens": [
-    "PurchaseRequest_ApprovalTask"
+    "BookingRequest_ApprovalTask"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -390,10 +390,10 @@
     "3. System records history and sets Approved"
    ],
    "screens": [
-    "PurchaseRequest_ApprovalTask"
+    "BookingRequest_ApprovalTask"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -419,10 +419,10 @@
     "2. System never offers the task to the requester; the approve action refuses a requester"
    ],
    "screens": [
-    "PurchaseRequest_ApprovalTask"
+    "BookingRequest_ApprovalTask"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -447,10 +447,10 @@
     "3. System sets Ordered and stamps the date"
    ],
    "screens": [
-    "PurchaseRequest_Detail"
+    "BookingRequest_Detail"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -474,10 +474,10 @@
     "2. System sets Received and stamps the date"
    ],
    "screens": [
-    "PurchaseRequest_Detail"
+    "BookingRequest_Detail"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -505,7 +505,7 @@
     "Admin_Settings"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -532,7 +532,7 @@
     "Admin_Settings"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -559,7 +559,7 @@
     "Administration.Account_Overview"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -590,7 +590,7 @@
     "Home_Dashboard"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -617,10 +617,10 @@
    ],
    "screens": [
     "MyTasks",
-    "PurchaseRequest_ApprovalTask"
+    "BookingRequest_ApprovalTask"
    ],
    "mdlRefs": [
-    "PurchaseRequests"
+    "Booking"
    ],
    "status": "proposed",
    "requirements": [
@@ -630,8 +630,8 @@
  ],
  "domainEntities": [
   {
-   "name": "PurchaseRequest",
-   "module": "PurchaseRequests",
+   "name": "BookingRequest",
+   "module": "Booking",
    "persistent": true,
    "attributes": [
     {
@@ -726,22 +726,22 @@
    ],
    "associations": [
     {
-     "name": "PurchaseRequest_Vendor",
+     "name": "BookingRequest_Vendor",
      "target": "Vendor",
      "type": "ManyToOne",
-     "owner": "PurchaseRequest"
+     "owner": "BookingRequest"
     },
     {
-     "name": "PurchaseRequest_Requester",
+     "name": "BookingRequest_Requester",
      "target": "Administration.Account",
      "type": "ManyToOne",
-     "owner": "PurchaseRequest"
+     "owner": "BookingRequest"
     }
    ]
   },
   {
    "name": "LineItem",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "persistent": true,
    "attributes": [
     {
@@ -768,17 +768,17 @@
    ],
    "associations": [
     {
-     "name": "LineItem_PurchaseRequest",
-     "target": "PurchaseRequest",
+     "name": "LineItem_BookingRequest",
+     "target": "BookingRequest",
      "type": "ManyToOne",
      "owner": "LineItem",
-     "deleteBehavior": "cascade from PurchaseRequest"
+     "deleteBehavior": "cascade from BookingRequest"
     }
    ]
   },
   {
    "name": "Vendor",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "persistent": true,
    "attributes": [
     {
@@ -803,7 +803,7 @@
   },
   {
    "name": "ApprovalStep",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "persistent": true,
    "attributes": [
     {
@@ -832,8 +832,8 @@
    ],
    "associations": [
     {
-     "name": "ApprovalStep_PurchaseRequest",
-     "target": "PurchaseRequest",
+     "name": "ApprovalStep_BookingRequest",
+     "target": "BookingRequest",
      "type": "ManyToOne",
      "owner": "ApprovalStep"
     },
@@ -847,7 +847,7 @@
   },
   {
    "name": "ApprovalSettings",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "persistent": true,
    "attributes": [
     {
@@ -865,7 +865,7 @@
   },
   {
    "name": "DashboardStats",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "persistent": false,
    "attributes": [
     {
@@ -946,148 +946,148 @@
  },
  "microflows": [
   {
-   "name": "ACT_PurchaseRequest_New",
-   "module": "PurchaseRequests",
+   "name": "ACT_BookingRequest_New",
+   "module": "Booking",
    "purpose": "create Draft with number and requester (R-02)"
   },
   {
-   "name": "ACT_PurchaseRequest_Save",
-   "module": "PurchaseRequests",
+   "name": "ACT_BookingRequest_Save",
+   "module": "Booking",
    "purpose": "save a Draft (R-03)"
   },
   {
-   "name": "ACT_PurchaseRequest_Submit",
-   "module": "PurchaseRequests",
+   "name": "ACT_BookingRequest_Submit",
+   "module": "Booking",
    "purpose": "validate R-04, set Submitted, start WF (R-05)"
   },
   {
-   "name": "ACT_PurchaseRequest_Withdraw",
-   "module": "PurchaseRequests",
+   "name": "ACT_BookingRequest_Withdraw",
+   "module": "Booking",
    "purpose": "cancel; abort WF if running (R-06)"
   },
   {
-   "name": "ACT_PurchaseRequest_Delete",
-   "module": "PurchaseRequests",
+   "name": "ACT_BookingRequest_Delete",
+   "module": "Booking",
    "purpose": "delete a Draft (R-07)"
   },
   {
    "name": "ACT_LineItem_Save",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "validate R-08, compute totals (R-09)"
   },
   {
    "name": "ACT_LineItem_Delete",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "delete line, recompute total (R-09, R-10)"
   },
   {
-   "name": "SUB_PurchaseRequest_RecalcTotal",
-   "module": "PurchaseRequests",
+   "name": "SUB_BookingRequest_RecalcTotal",
+   "module": "Booking",
    "purpose": "sum line totals (R-09)"
   },
   {
    "name": "ACT_Task_Approve",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "record history, complete task Approve; refuse requester (R-01, R-14)"
   },
   {
    "name": "ACT_Task_Reject",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "require comment, record history, complete task Reject (R-13)"
   },
   {
    "name": "WF_IsAboveThreshold",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "total > DirectorThreshold (R-12)"
   },
   {
    "name": "WF_SetApproved / WF_SetRejected",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "final status (R-13, R-15)"
   },
   {
    "name": "WF_TargetApprovers",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "users with the step's role, minus the requester (R-01)"
   },
   {
-   "name": "ACT_PurchaseRequest_MarkOrdered",
-   "module": "PurchaseRequests",
+   "name": "ACT_BookingRequest_MarkOrdered",
+   "module": "Booking",
    "purpose": "Finance, PO number required (R-17)"
   },
   {
-   "name": "ACT_PurchaseRequest_MarkReceived",
-   "module": "PurchaseRequests",
+   "name": "ACT_BookingRequest_MarkReceived",
+   "module": "Booking",
    "purpose": "Finance (R-18)"
   },
   {
    "name": "DS_DashboardStats",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "counts and amounts for the dashboard (R-20)"
   },
   {
    "name": "ACT_Vendor_Save",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "unique name (R-21)"
   },
   {
    "name": "ACT_ApprovalSettings_Save / DS_ApprovalSettings",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "threshold > 0, singleton (R-22)"
   },
   {
    "name": "WF_IsAboveCfoThreshold / WF_TargetCfos",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "CFO step decision and targeting (R-26, CR-02)"
   }
  ],
  "pages": [
   {
    "name": "Home_Dashboard",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "dashboard, home page (R-20)"
   },
   {
-   "name": "PurchaseRequest_Overview",
-   "module": "PurchaseRequests",
+   "name": "BookingRequest_Overview",
+   "module": "Booking",
    "purpose": "grid with filters (R-19)"
   },
   {
-   "name": "PurchaseRequest_Edit",
-   "module": "PurchaseRequests",
+   "name": "BookingRequest_Edit",
+   "module": "Booking",
    "purpose": "draft header + line items (R-02..R-10)"
   },
   {
    "name": "LineItem_Edit",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "popup line form (R-08)"
   },
   {
-   "name": "PurchaseRequest_Detail",
-   "module": "PurchaseRequests",
+   "name": "BookingRequest_Detail",
+   "module": "Booking",
    "purpose": "read view, history, withdraw, finance actions (R-06, R-14, R-17, R-18)"
   },
   {
-   "name": "PurchaseRequest_ApprovalTask",
-   "module": "PurchaseRequests",
+   "name": "BookingRequest_ApprovalTask",
+   "module": "Booking",
    "purpose": "workflow user task page (R-11..R-13)"
   },
   {
    "name": "MyTasks",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "open tasks of the current user (R-16)"
   },
   {
    "name": "Admin_Settings",
-   "module": "PurchaseRequests",
+   "module": "Booking",
    "purpose": "vendors + threshold (R-21, R-22)"
   }
  ],
  "integrations": [],
  "workflows": [
   {
-   "name": "WF_PurchaseRequestApproval",
-   "context": "PurchaseRequest",
+   "name": "WF_BookingRequestApproval",
+   "context": "BookingRequest",
    "steps": [
     "UserTask ManagerApproval (Approve/Reject)",
     "Reject \u2192 WF_SetRejected \u2192 end",

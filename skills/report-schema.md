@@ -50,8 +50,8 @@ Two corollaries that are not negotiable:
 
 ## Shape
 
-Every literal below is a **placeholder in an invented domain** — a purchase-request app with a
-`Procurement` module, the same domain as `examples/journeys/*.json`. Nothing in it corresponds to
+Every literal below is a **placeholder in an invented domain** — a booking-request app with a
+`Booking` module, the same domain as `examples/journeys/*.json`. Nothing in it corresponds to
 any real project. The **Deriving the values** section says where each one actually comes from.
 
 ```jsonc
@@ -62,9 +62,9 @@ any real project. The **Deriving the values** section says where each one actual
                                        // journey-runner instrument is a fault. None of them is a result.
 
   "project": {
-    "id": "acme-procurement",          // stable key; a fleet index groups on this
-    "displayName": "Procurement",
-    "mpr": "Procurement.mpr",
+    "id": "acme-booking",          // stable key; a fleet index groups on this
+    "displayName": "Booking",
+    "mpr": "Booking.mpr",
     "mprModifiedAt": "2026-01-14T09:12:03Z",   // evidence older than this is stale
     "mendixVersion": "11.13.0",
     "toolkitCommit": "abc1234",
@@ -76,7 +76,7 @@ any real project. The **Deriving the values** section says where each one actual
     "startedAt": "2026-01-14T04:04:57.932Z",
     "finishedAt": "2026-01-14T04:11:02.115Z",
     "trigger": "journey",              // journey | verify-module | gate-check | e2e | manual
-    "target": "Procurement",           // module, "full-app", or null
+    "target": "Booking",           // module, "full-app", or null
     "env": {
       "baseUrl": "http://127.0.0.1:<APP_PORT>",
       "host": "studio-pro",            // studio-pro | docker | remote
@@ -87,8 +87,8 @@ any real project. The **Deriving the values** section says where each one actual
       "database": "HSQLDB default"
     },
     "reproduce": {
-      "command": "node tests/e2e/journey-runner.js journeys/Procurement.journey.json",
-      "seeds": { "supplierCode": "SUP-0001", "requestId": "PR-0042" },
+      "command": "node tests/e2e/journey-runner.js journeys/Booking.journey.json",
+      "seeds": { "equipmentCode": "SUP-0001", "requestId": "PR-0042" },
       "monkeySeed": null
     },
     "evidenceSpansMultipleRuns": false,
@@ -103,7 +103,7 @@ any real project. The **Deriving the values** section says where each one actual
       "kind": "ui",                              // ui | trace | data | outcome | control | setup
                                                  // | build | lint | coverage | conformance | stack
                                                  // setup = journey-runner preflight / precondition / APP-DOWN rows
-      "module": "Procurement",                   // null for cross-cutting
+      "module": "Booking",                   // null for cross-cutting
       "journey": "J-PR-01",                      // null when not a journey check
       "stepIndex": 5,                            // ordinal position on the path
       "stepName": "submit the request",
@@ -123,7 +123,7 @@ any real project. The **Deriving the values** section says where each one actual
       },
       "evidence": [                              // paths RELATIVE to report.json, never base64
         { "type": "screenshot", "path": "../tests/e2e/artifacts/J-PR-01-step5-NOT-REACHED.png" },
-        { "type": "query", "sql": "SELECT COUNT(*) AS n FROM Procurement.Request", "value": "49" },
+        { "type": "query", "sql": "SELECT COUNT(*) AS n FROM Booking.Request", "value": "49" },
         { "type": "trace", "spanCount": 10 },
         { "type": "log", "path": "../tests/e2e/artifacts/desktop.log", "line": 412 },
         { "type": "contract" },                  // no path — see correction 5
@@ -153,12 +153,12 @@ any real project. The **Deriving the values** section says where each one actual
   // Rollups have denominators, so they are not checks.
   "coverage": [
     {
-      "module": "Procurement", "brd": "F101",
+      "module": "Booking", "brd": "F101",
       "leaves": { "total": 1043, "claimed": 1043, "unclaimed": 0, "phantom": 0, "doubleClaimed": 0 },
       "rows": { "buildable": 86, "byStatus": { "built": 28, "partial": 18, "notBuilt": 43 } },
       "conformance": { "checked": 22, "ok": 13, "stale": 2, "understated": 3, "unrunnable": 4 },
       "journeys": [],                            // empty = nothing walks this module
-      "source": "architecture/modules/Procurement/coverage-ledger.md",
+      "source": "architecture/modules/Booking/coverage-ledger.md",
       "generatedAt": "2026-01-03"                // renderer flags staleness vs run.startedAt
     }
   ],
@@ -252,7 +252,7 @@ says what *should* happen; this section's entire value is that it says what *did
 
 ```jsonc
 { "journey": "J-PR-01", "title": "…", "persona": "approver_test_user",
-  "requirement": ["F101#/useCases/0/mainFlow/0"], "seeds": {"supplierCode":"…"} | null,
+  "requirement": ["F101#/useCases/0/mainFlow/0"], "seeds": {"equipmentCode":"…"} | null,
   "steps": [{
     "n": 1, "name": "open the request list", "requirement": [],
     "actions": [{"verb":"Click","target":"Requests","selector":".mx-name-btnRequests"}],
@@ -382,7 +382,7 @@ A derived row carries `derivedFrom: "walks[]"`.
 
 ```jsonc
 "page": {
-  "qualifiedName": "Procurement.Request_New" | null,
+  "qualifiedName": "Booking.Request_New" | null,
   "role":          ["Administrator", "Approver"],    // ARRAY, see below
   "inScope":       true | false | null,
   "orphan":        { "classification": "dead-code", "note": "…" } | null,
@@ -390,7 +390,7 @@ A derived row carries `derivedFrom: "walks[]"`.
   "rung6":         "pass" | "fail" | "fault" | "skipped",
   "rung7":         [ { "id": …, "title": …, "verdict": …, "detail": … } ],
   "resolvedBy":    "widget-intersection" | "… + in-scope" | "… + same-page actions (WEAK)" | null,
-  "candidates":    ["Procurement.Request_New", "Procurement.Request_Edit"],
+  "candidates":    ["Booking.Request_New", "Booking.Request_Edit"],
   "usedSelectors": ["dvRequestForm", "btnSubmit"],
   "why":           null            // populated only when qualifiedName is null
 }
@@ -472,8 +472,8 @@ and still a finding**, so the normalizer counts it, keeps the empty set visible,
 "pageCoverage": {
   "inScope": 19, "walked": 2, "uncovered": 17,
   "walkedOutOfScope": [],
-  "byJourney": [ { "journey": "J-PR-01", "pages": ["Procurement.Request_New", …] },
-                 { "journey": "(no journey for Suppliers)", "pages": [ … ] } ],
+  "byJourney": [ { "journey": "J-PR-01", "pages": ["Booking.Request_New", …] },
+                 { "journey": "(no journey for Equipment items)", "pages": [ … ] } ],
   "orphans": [ … ], "generatedAt": "…"
 }
 ```
@@ -600,12 +600,12 @@ Present on **every** check whose verdict is not `pass`. Absent on a pass (there 
 ## `nextSteps[]` — the same remediations, grouped and ranked
 
 ```jsonc
-{ "rank": 1, "id": "next/journey-severed-procurement",
+{ "rank": 1, "id": "next/journey-severed-booking",
   "class": "journey-severed", "tier": 2, "scope": "module",
-  "target": "Procurement",
+  "target": "Booking",
   "measures": "…", "why": "…", "blastRadius": "…", "action": "…",
   "actionKind": "journey", "needsApproval": false,
-  "where": "journeys/Procurement.journey.json",
+  "where": "journeys/Booking.journey.json",
   "count": 32, "verdicts": { "fault": 32 },
   "affects": ["J-PR-01"],
   "checkIds": ["journey/J-PR-01/step1/…", …] }   // never a summary that loses its members

@@ -3,7 +3,7 @@
   "errors": [
     {
       "code": "CE1613",
-      "message": "The selected attribute 'Purchasing.PurchaseRequest.Title' no longer exists.",
+      "message": "The selected attribute 'Booking.BookingRequest.Title' no longer exists.",
       "locations": [
         {
           "module-id": "619a1c75-4f23-4983-b36d-dd7a60db810c",
@@ -17,7 +17,7 @@
     },
     {
       "code": "CE1613",
-      "message": "The selected attribute 'Purchasing.PurchaseRequest.Title' no longer exists.",
+      "message": "The selected attribute 'Booking.BookingRequest.Title' no longer exists.",
       "locations": [
         {
           "module-id": "619a1c75-4f23-4983-b36d-dd7a60db810c",
@@ -31,11 +31,11 @@
     },
     {
       "code": "CE1613",
-      "message": "The selected attribute 'Purchasing.PurchaseRequest.Title' no longer exists.",
+      "message": "The selected attribute 'Booking.BookingRequest.Title' no longer exists.",
       "locations": [
         {
           "module-id": "94908061-c12e-4464-87f8-532363fff439",
-          "module-name": "Purchasing",
+          "module-name": "Booking",
           "document-name": "Page 'Request_List'",
           "element-name": "Property 'Attribute' of columns (2/6) of data grid 2 'dgRequests'",
           "element-id": "3e970e41-6121-4897-8a4f-baf06144be09",
@@ -45,11 +45,11 @@
     },
     {
       "code": "CE1613",
-      "message": "The selected attribute 'Purchasing.PurchaseRequest.Title' no longer exists.",
+      "message": "The selected attribute 'Booking.BookingRequest.Title' no longer exists.",
       "locations": [
         {
           "module-id": "94908061-c12e-4464-87f8-532363fff439",
-          "module-name": "Purchasing",
+          "module-name": "Booking",
           "document-name": "Microflow 'SUB_Request_Save'",
           "element-name": "Property 'Attribute' of validation feedback activity 'Show validation message on member Title of Request'",
           "element-id": "aa60fd7a-ea4a-428b-9909-250db77f2619",
@@ -59,11 +59,11 @@
     },
     {
       "code": "CE1613",
-      "message": "The selected attribute 'Purchasing.PurchaseRequest.Title' no longer exists.",
+      "message": "The selected attribute 'Booking.BookingRequest.Title' no longer exists.",
       "locations": [
         {
           "module-id": "94908061-c12e-4464-87f8-532363fff439",
-          "module-name": "Purchasing",
+          "module-name": "Booking",
           "document-name": "Page 'Request_Edit'",
           "element-name": "Property 'Attribute' of text box [Title]",
           "element-id": "709713b8-fc05-46b7-aeec-405e7f683562",
@@ -73,7 +73,7 @@
     },
     {
       "code": "CE1613",
-      "message": "The selected attribute 'Purchasing.PurchaseRequest.Title' no longer exists.",
+      "message": "The selected attribute 'Booking.BookingRequest.Title' no longer exists.",
       "locations": [
         {
           "module-id": "619a1c75-4f23-4983-b36d-dd7a60db810c",

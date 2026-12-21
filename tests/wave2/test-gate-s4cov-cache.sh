@@ -33,17 +33,17 @@ export MXTK_NO_FETCH=1 MXTK_GATE_CACHE_TRACE=1
 export HOME="$WORK/home"; mkdir -p "$HOME"
 
 mkproj() {
-  P="$WORK/$1"; mkdir -p "$P/architecture/modules/Purchasing" "$P/analysis/src/knowledge-base/brd"
+  P="$WORK/$1"; mkdir -p "$P/architecture/modules/Booking" "$P/analysis/src/knowledge-base/brd"
   printf '.mxtk/\n' > "$P/.gitignore"
   printf 'Toolkit commit: none\n\n| Stage | Decision | Status | Notes |\n|---|---|---|---|\n| 4 | Build plan approved | CONFIRMED | |\n' > "$P/PROJECT.md"
-  printf '# brief\n' > "$P/architecture/modules/Purchasing/module-brief.md"
+  printf '# brief\n' > "$P/architecture/modules/Booking/module-brief.md"
   printf '%s\n' '# Plan' '' \
     '| # | Kind | Step | Produces / Proves | Depends on | Skills | State |' '|---|---|---|---|---|---|---|' \
-    '| 1 | `BRIEF` | Check `architecture/modules/Purchasing/module-brief.md` | Brief | — | none | not built |' \
+    '| 1 | `BRIEF` | Check `architecture/modules/Booking/module-brief.md` | Brief | — | none | not built |' \
     '| 2 | `BUILD` | 010-domain.mdl | domain | 1 | none | not built |' \
-    '| 3 | `HARNESS` | `bin/verify-module.sh Purchasing` | close | 2 | none | not built |' \
+    '| 3 | `HARNESS` | `bin/verify-module.sh Booking` | close | 2 | none | not built |' \
     '| 4 | `RUN` | `gate-check.sh <project> 5` | gate | 3 | none | not built |' > "$P/architecture/build-plan.md"
-  printf '{"id":"F001","modules":["Purchasing"],"useCases":[{"id":"UC1","title":"Submit"}]}\n' \
+  printf '{"id":"F001","modules":["Booking"],"useCases":[{"id":"UC1","title":"Submit"}]}\n' \
     > "$P/analysis/src/knowledge-base/brd/F001.brd.json"
   printf '%s\n' '# Coverage ledger' '' '| pointer | type | title | slice | writeMode | acceptance | status |' '|---|---|---|---|---|---|---|' \
     '| /id | leaf | row 2 | 1 | exec | row 2 | not built |' '| /modules/0 | leaf | row 2 | 1 | exec | row 2 | not built |' \
@@ -89,7 +89,7 @@ stale_check() {
   case "$V" in *FAIL*'UNCLAIMED 2'*) ok "$1: Stage 4 FAILs (UNCLAIMED 2), no stale PASS" ;; *) bad "$1: stale verdict" "$V" ;; esac
 }
 primed() { run; run; case "$T:$V" in *hit*:*PASS*) return 0 ;; esac; bad "$1 setup: no cached PASS" "$T | $V"; return 1; }
-BRD2='{"id":"F001","modules":["Purchasing"],"useCases":[{"id":"UC1","title":"Submit"},{"id":"UC2","title":"Approve"}]}'
+BRD2='{"id":"F001","modules":["Booking"],"useCases":[{"id":"UC1","title":"Submit"},{"id":"UC2","title":"Approve"}]}'
 
 echo "== T5: symlinked architecture/ dir, ledger edited in the target =="
 mkproj t5; mv "$P/architecture" "$WORK/t5-arch"; ln -s "$WORK/t5-arch" "$P/architecture"

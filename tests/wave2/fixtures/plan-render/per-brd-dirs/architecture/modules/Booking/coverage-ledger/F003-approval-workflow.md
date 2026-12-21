@@ -19,7 +19,7 @@ BRD: analysis/idea/knowledge-base/brd/F003-approval-workflow.brd.json. Generated
 | `/businessRules/0/* (4)` | businessRules | BR-01 | 1 | row 9 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 9 |
 | `/businessRules/1/* (4)` | businessRules | BR-04 | 1 | row 9 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 9 |
 | `/businessRules/2/* (4)` | businessRules | BR-05 | 1 | row 10 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 10 |
-| `/pages/0/* (3)` | pages | PurchaseRequest_ApproveTask | 1 | row 10 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 10 |
+| `/pages/0/* (3)` | pages | BookingRequest_ApproveTask | 1 | row 10 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 10 |
 | `/microflows/0/* (3)` | microflows | ACT_Task_Approve | 1 | row 10 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 10 |
 | `/microflows/1/* (3)` | microflows | ACT_Task_Reject | 1 | row 10 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 10 |
 | `/microflows/2/* (3)` | microflows | WF_SetStatus | 1 | row 9 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 9 |
@@ -31,6 +31,6 @@ BRD: analysis/idea/knowledge-base/brd/F003-approval-workflow.brd.json. Generated
 |---|---|---|
 | `/id` | provenance | BRD metadata (id/title/provenance), not an app requirement |
 | `/title` | provenance | BRD metadata (id/title/provenance), not an app requirement |
-| `/modules/0` | interpretation | names the Mendix module PurchaseRequests; shaped the module rows of the build plan |
+| `/modules/0` | interpretation | names the Mendix module Booking; shaped the module rows of the build plan |
 | `/sourceKB/0` | provenance | KB file the BRD came from |
 | `/provenance` | provenance | BRD metadata (id/title/provenance), not an app requirement |

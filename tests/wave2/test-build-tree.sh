@@ -6,7 +6,7 @@
 #        (default: the toolkit's project-bin/; the fixture installs all of it into stub projects)
 #
 # WHY (#686). mxbuild writes <app dir>/deployment/ whatever --target/--output say. Measured on
-# mxbuild 11.13.0 with a 5-page app (PurchaseApp): --target=deploy left deployment/web with no
+# mxbuild 11.13.0 with a 5-page app (BookingApp): --target=deploy left deployment/web with no
 # dist/, and --target=package --output=x.mda rewrote 336 files under deployment/ (web/dist,
 # run/bin, model). The watch app serves deployment/web, so a toolkit full build left it with no
 # client (/dist/index.js 404) until `mxcli run restart`. The same app built in a copy made by

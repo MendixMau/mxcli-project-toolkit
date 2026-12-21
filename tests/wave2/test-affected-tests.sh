@@ -476,22 +476,22 @@ echo '{"id":"W-1","steps":[{"actions":[{"do":"click","widget":"btnSubmit"}]}]}' 
 echo '{"id":"W-2","steps":[{"ui":{"ready":".mx-name-dgRequests"}}]}' > "$P/journeys/walk-list.journey.json"                # a widget of Request_List, a CALLER of Request_Edit
 echo '{"id":"W-3","steps":[{"actions":[{"do":"click","widget":"zzNoSuchWidget"}]}]}' > "$P/journeys/walk-none.journey.json"
 echo '{"id":"W-4","steps":[{"actions":[{"do":"nav","item":"Home"}]}]}' > "$P/tests/e2e/menu-only.journey.json"
-printf 'create or modify page Purchasing.Request_Edit (\n  Title: %s\n) {\n};\n' "'x'" > "$WORK/pg.mdl"
+printf 'create or modify page Booking.Request_Edit (\n  Title: %s\n) {\n};\n' "'x'" > "$WORK/pg.mdl"
 RC=$(run M1 "$WORK/pg.mdl"); [ "$RC" -eq 0 ] && ok "M1 exit 0" || bad "M1 rc=$RC" "$(cat "$WORK/err.M1")"
-has M1 "subject	page	Purchasing.Request_Edit" && has M1 "caller	Purchasing.Request_List	depth 1" && ok "M1 page subject, its page caller measured" || bad "M1 subject/callers" "$(grep -e ^subject -e ^caller "$WORK/out.M1")"
+has M1 "subject	page	Booking.Request_Edit" && has M1 "caller	Booking.Request_List	depth 1" && ok "M1 page subject, its page caller measured" || bad "M1 subject/callers" "$(grep -e ^subject -e ^caller "$WORK/out.M1")"
 has M1 "widgets	measured (" && ok "M1 widgets measured" || bad "M1 widgets" "$(grep ^widgets "$WORK/out.M1")"
 has M1 "journey	journeys/walk-edit.journey.json	walks widget btnSubmit" && ok "M1 a journey that clicks the changed page's widget is selected" || bad "M1 walk-edit" "$(grep ^journey "$WORK/out.M1")"
 has M1 "journey	journeys/walk-list.journey.json	walks widget dgRequests" && ok "M1 a journey that uses the CALLING page's widget is selected" || bad "M1 walk-list" "$(grep ^journey "$WORK/out.M1")"
 lacks M1 "walk-none" && lacks M1 "menu-only" && ok "M1 a journey naming neither is not selected" || bad "M1 over-selected" "$(grep ^journey "$WORK/out.M1")"
 has M1 "journeys	unmapped	4 of 4" && ok "M1 the unmapped row still prints" || bad "M1 unmapped" "$(grep ^journeys "$WORK/out.M1")"
-printf 'create or replace navigation Responsive\n  home page Purchasing.Request_List\n  menu (\n    menu item %s page Purchasing.Request_List\n  );\n' "'My requests'" > "$WORK/nav.mdl"
+printf 'create or replace navigation Responsive\n  home page Booking.Request_List\n  menu (\n    menu item %s page Booking.Request_List\n  );\n' "'My requests'" > "$WORK/nav.mdl"
 run M2 "$WORK/nav.mdl" >/dev/null
 [ "$(grep -c '^journey	' "$WORK/out.M2")" = 4 ] && has M2 "navigation change: every journey walks the menu" && [ "$(calls)" = 0 ] \
   && ok "M2 a navigation change selects all 4 journeys, no mxcli call" || bad "M2 navigation" "$(grep -e ^journey -e ^widgets "$WORK/out.M2")"
-printf 'alter navigation Responsive add menu item %s page Purchasing.Request_List;\n' "'x'" > "$WORK/nav2.mdl"
+printf 'alter navigation Responsive add menu item %s page Booking.Request_List;\n' "'x'" > "$WORK/nav2.mdl"
 run M2b "$WORK/nav2.mdl" >/dev/null
 [ "$(grep -c '^journey	' "$WORK/out.M2b")" = 4 ] && ok "M2b ALTER NAVIGATION too (its page name is not why they are selected)" || bad "M2b" "$(grep ^journey "$WORK/out.M2b")"
-printf 'create or modify layout Purchasing.App_Default (\n  Type: Responsive\n) {\n};\n' > "$WORK/layout.mdl"
+printf 'create or modify layout Booking.App_Default (\n  Type: Responsive\n) {\n};\n' > "$WORK/layout.mdl"
 run M2c "$WORK/layout.mdl" >/dev/null
 [ "$(grep -c '^journey	' "$WORK/out.M2c")" = 4 ] && has M2c "layout change" && ok "M2c a layout change selects all journeys" || bad "M2c layout" "$(grep -e ^subject -e ^journey "$WORK/out.M2c")"
 RC=$(STUB_NOPROJ=1 run M3 "$WORK/pg.mdl")
@@ -500,18 +500,18 @@ has M3 "widgets	NOT MEASURED (callers NOT MEASURED" && [ "$(grep -c '^journey	' 
 run M4 --no-model "$WORK/pg.mdl" >/dev/null
 [ "$(grep -c '^journey	' "$WORK/out.M4")" = 4 ] && has M4 "widgets	NOT MEASURED (--no-model)" && ok "M4 --no-model: unsure, every journey" || bad "M4" "$(grep -e ^widgets -e ^journey "$WORK/out.M4")"
 echo "== N: an alter navigation selects the journeys that walk the changed menu item, not every journey (speed-night D/B) =="
-# Golden input: the real navigation scripts of the run-3 PurchaseApp (fixtures/affected-tests/nav-*.mdl, verbatim
+# Golden input: the real navigation scripts of the run-3 BookingApp (fixtures/affected-tests/nav-*.mdl, verbatim
 # lines of 050-request-list / 076-dashboard / 090-navigation). `exec.sh --subjects` reads all three as
 # "unmapped", so no mxcli call is made: the selection is the captions in the script against the journeys.
 rm -f "$P/journeys/"*.journey.json "$P/tests/e2e/"*.journey.json
-echo '{"id":"N-1","steps":[{"actions":[{"do":"nav","group":"Purchasing","item":"My requests","settleMs":2500}]}]}' > "$P/journeys/n-requests.journey.json"
+echo '{"id":"N-1","steps":[{"actions":[{"do":"nav","group":"Booking","item":"My requests","settleMs":2500}]}]}' > "$P/journeys/n-requests.journey.json"
 echo '{"id":"N-2","steps":[{"actions":[{"do":"nav","group":"Approval","item":"Dashboard","settleMs":2500}]}]}' > "$P/journeys/n-dashboard.journey.json"
 echo '{"id":"N-3","steps":[{"actions":[{"do":"nav","group":"Approval","item":"Approval inbox"}]}]}' > "$P/journeys/n-inbox.journey.json"
 echo '{"id":"N-4","persona":"approver","steps":[{"ui":{"ready":".mx-name-dgInbox"}}]}' > "$P/tests/e2e/n-other.journey.json"
 NAVFX="$TOOLKIT/tests/wave2/fixtures/affected-tests"
 run N1 "$NAVFX/nav-insert-group-item.mdl" >/dev/null
 [ "$(grep -c '^journey	' "$WORK/out.N1")" = 1 ] && has N1 "journey	journeys/n-requests.journey.json	walks changed menu item 'My requests'" \
-  && has N1 "navigation	narrowed	1 changed menu item(s): 'My requests'" && ok "N1 insert { menu 'Purchasing' { menu item 'My requests' } }: 1 of 4 journeys, the item named" || bad "N1" "$(grep -e ^journey -e ^navigation -e ^widgets "$WORK/out.N1")"
+  && has N1 "navigation	narrowed	1 changed menu item(s): 'My requests'" && ok "N1 insert { menu 'Booking' { menu item 'My requests' } }: 1 of 4 journeys, the item named" || bad "N1" "$(grep -e ^journey -e ^navigation -e ^widgets "$WORK/out.N1")"
 run N2 "$NAVFX/nav-insert-into-item.mdl" >/dev/null
 [ "$(grep -c '^journey	' "$WORK/out.N2")" = 1 ] && has N2 "journey	journeys/n-dashboard.journey.json	walks changed menu item 'Dashboard'" && ok "N2 insert into 'Approval' { menu item 'Dashboard' }: only the journey that navigates to Dashboard" || bad "N2" "$(grep -e ^journey -e ^navigation "$WORK/out.N2")"
 run N3 "$NAVFX/nav-home-page.mdl" >/dev/null

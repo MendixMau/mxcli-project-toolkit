@@ -17,8 +17,8 @@ BRD: analysis/idea/knowledge-base/brd/F005-overview-dashboard.brd.json. Generate
 | `/domainEntities/0/* (18)` | domainEntities | DashboardStats | 1 | row 12 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 12 |
 | `/domainEntities/1/* (17)` | domainEntities | StatusSummary | 1 | row 12 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 12 |
 | `/businessRules/0/* (4)` | businessRules | BR-10 | 1 | row 7 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 7 |
-| `/pages/0/* (3)` | pages | PurchaseRequest_Overview | 1 | row 12 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 12 |
-| `/pages/1/* (3)` | pages | PurchaseRequest_MyOverview | 1 | row 12 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 12 |
+| `/pages/0/* (3)` | pages | BookingRequest_Overview | 1 | row 12 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 12 |
+| `/pages/1/* (3)` | pages | BookingRequest_MyOverview | 1 | row 12 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 12 |
 | `/pages/2/* (3)` | pages | Dashboard | 1 | row 12 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 12 |
 | `/microflows/0/* (3)` | microflows | DS_Dashboard_Stats | 1 | row 12 | per BRD acceptanceCriteria / TEST-PLAN | CLAIMED by row 12 |
 
@@ -28,6 +28,6 @@ BRD: analysis/idea/knowledge-base/brd/F005-overview-dashboard.brd.json. Generate
 |---|---|---|
 | `/id` | provenance | BRD metadata (id/title/provenance), not an app requirement |
 | `/title` | provenance | BRD metadata (id/title/provenance), not an app requirement |
-| `/modules/0` | interpretation | names the Mendix module PurchaseRequests; shaped the module rows of the build plan |
+| `/modules/0` | interpretation | names the Mendix module Booking; shaped the module rows of the build plan |
 | `/sourceKB/0` | provenance | KB file the BRD came from |
 | `/provenance` | provenance | BRD metadata (id/title/provenance), not an app requirement |

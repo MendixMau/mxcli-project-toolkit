@@ -5,7 +5,7 @@
 --           Every later gallery file (05, 11-19, 90) lives in this module and
 --           grants to this role — nothing outside this module is touched.
 -- Depends on: nothing. This is the first file in the set.
--- Domain:   purchase-request app with a supplier catalogue (see examples/README.md)
+-- Domain:   booking-request app with a supplier catalogue (see examples/README.md)
 --           — every caption in this gallery belongs to that invented domain.
 -- ============================================================================
 

@@ -3,11 +3,11 @@
   "aborted": null,
   "project": {
     "branch": "master",
-    "displayName": "PurchaseApp",
+    "displayName": "BookingApp",
     "gitCommit": "7e805e4",
     "id": "rr-app",
     "mendixVersion": "11.13.0",
-    "mpr": "PurchaseApp.mpr",
+    "mpr": "BookingApp.mpr",
     "mprModifiedAt": "2026-11-10T02:02:27.834Z",
     "toolkitCommit": "a088b4e0"
   },
@@ -41,29 +41,29 @@
       "detail": "verify loop reported FINDING (rc 1)",
       "evidence": [
         {
-          "path": "../.claude/loop/verify/Purchasing/00-stack.log",
+          "path": "../.claude/loop/verify/Booking/00-stack.log",
           "type": "log"
         }
       ],
-      "id": "loop/purchasing/stack-test-stack-up-check",
+      "id": "loop/booking/stack-test-stack-up-check",
       "instrument": "verify-loop",
       "journey": null,
       "kind": "stack",
       "measuredAt": "2026-11-10T01:36:25.396Z",
-      "module": "Purchasing",
+      "module": "Booking",
       "nonVacuity": {
         "controlRan": false,
         "note": "no positive control for the verify loop"
       },
       "provenance": "measured",
       "remediation": {
-        "action": "Re-run the named stage and read its log (this check's evidence[] carries the path). Fix the stage before trusting any later gate for Purchasing.",
+        "action": "Re-run the named stage and read its log (this check's evidence[] carries the path). Fix the stage before trusting any later gate for Booking.",
         "actionKind": "harness",
         "blastRadius": "the module's own verify stage is red; anything downstream of it in the loop ran against an unverified build",
         "class": "loop-stack",
         "measures": "stack (test-stack-up --check)",
         "needsApproval": false,
-        "where": ".claude/loop/verify/Purchasing",
+        "where": ".claude/loop/verify/Booking",
         "why": "verify loop reported FINDING (rc 1)"
       },
       "requirement": null,
@@ -126,7 +126,7 @@
       "detail": "describe returned 29 tree nodes for 29 declared widgets; no unread slot detected",
       "evidence": [
         {
-          "command": "./mxcli -p PurchaseApp.mpr describe --format elk page Approval.Dashboard",
+          "command": "./mxcli -p BookingApp.mpr describe --format elk page Approval.Dashboard",
           "type": "command"
         }
       ],
@@ -154,7 +154,7 @@
       "detail": "partially-read: describe returned 19 tree nodes for 21 widgets declared in the page's own mdlSource. Unread widgets: container emptyDecideLines, dynamictext txtEmptyDecideLines. customContent columns: none. controlbars: none. empty groups: none. Every class finding below is therefore a LOWER BOUND, not a clean bill of health.",
       "evidence": [
         {
-          "command": "./mxcli -p PurchaseApp.mpr describe --format elk page Approval.Approval_Decide",
+          "command": "./mxcli -p BookingApp.mpr describe --format elk page Approval.Approval_Decide",
           "type": "command"
         }
       ],
@@ -194,7 +194,7 @@
       "detail": "partially-read: describe returned 6 tree nodes for 9 widgets declared in the page's own mdlSource. Unread widgets: container emptyInbox, dynamictext txtEmptyInbox, actionbutton btnReview. customContent columns: none. controlbars: none. empty groups: none. Every class finding below is therefore a LOWER BOUND, not a clean bill of health.",
       "evidence": [
         {
-          "command": "./mxcli -p PurchaseApp.mpr describe --format elk page Approval.Approval_Inbox",
+          "command": "./mxcli -p BookingApp.mpr describe --format elk page Approval.Approval_Inbox",
           "type": "command"
         }
       ],

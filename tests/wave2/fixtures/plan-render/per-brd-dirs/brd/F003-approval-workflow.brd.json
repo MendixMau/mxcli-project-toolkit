@@ -2,7 +2,7 @@
   "id": "F003",
   "title": "Approval by amount band (native workflow)",
   "modules": [
-    "PurchaseRequests"
+    "Booking"
   ],
   "actors": [
     "Approver",
@@ -31,7 +31,7 @@
         "Requester never gets the task (BR-01)"
       ],
       "screens": [
-        "PurchaseRequest_ApproveTask"
+        "BookingRequest_ApproveTask"
       ],
       "status": "proposed"
     },
@@ -52,7 +52,7 @@
         "Band 2 approve → Approved; Band 3 approve → finance step"
       ],
       "screens": [
-        "PurchaseRequest_ApproveTask"
+        "BookingRequest_ApproveTask"
       ],
       "status": "proposed"
     },
@@ -73,7 +73,7 @@
         "Approve → Approved"
       ],
       "screens": [
-        "PurchaseRequest_ApproveTask"
+        "BookingRequest_ApproveTask"
       ],
       "status": "proposed"
     },
@@ -98,7 +98,7 @@
         "Every decision shows step, decision, comment, who, when"
       ],
       "screens": [
-        "PurchaseRequest_Detail"
+        "BookingRequest_Detail"
       ],
       "status": "proposed"
     }
@@ -106,7 +106,7 @@
   "domainEntities": [
     {
       "name": "ApprovalDecision",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -145,8 +145,8 @@
       ],
       "associations": [
         {
-          "name": "ApprovalDecision_PurchaseRequest",
-          "target": "PurchaseRequest",
+          "name": "ApprovalDecision_BookingRequest",
+          "target": "BookingRequest",
           "type": "ManyToOne",
           "owner": "ApprovalDecision"
         }
@@ -156,7 +156,7 @@
   "enumerations": [
     {
       "name": "ApprovalStep",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "values": [
         "Approver",
         "SeniorApprover",
@@ -165,7 +165,7 @@
     },
     {
       "name": "DecisionOutcome",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "values": [
         "Approved",
         "Rejected"
@@ -194,33 +194,33 @@
   ],
   "pages": [
     {
-      "name": "PurchaseRequest_ApproveTask",
-      "module": "PurchaseRequests",
+      "name": "BookingRequest_ApproveTask",
+      "module": "Booking",
       "purpose": "Workflow user-task page: request summary, lines, history, comment, Approve/Reject"
     }
   ],
   "microflows": [
     {
       "name": "ACT_Task_Approve",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Log decision, complete task with outcome Approve"
     },
     {
       "name": "ACT_Task_Reject",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "BR-05, log decision, complete task with outcome Reject"
     },
     {
       "name": "WF_SetStatus",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Called by the workflow to set Approved/Rejected and DecidedOn"
     }
   ],
   "workflows": [
     {
       "name": "PR_Approval",
-      "module": "PurchaseRequests",
-      "context": "PurchaseRequests.PurchaseRequest",
+      "module": "Booking",
+      "context": "Booking.BookingRequest",
       "shape": "user task Approver → decision on Band → Senior → decision → Finance; any Reject ends Rejected"
     }
   ],

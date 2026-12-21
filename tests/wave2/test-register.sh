@@ -4,11 +4,11 @@
 #   usage: tests/wave2/test-register.sh bin/register.sh
 #
 # Golden input: two PROJECT.md registers CAPTURED from real unattended fork builds of invented
-# demo apps (PurchaseRequests, EquipmentLoans), tests/wave2/fixtures/decision-register/. Redacted, and
+# demo apps (booking-requests-lean, booking-a), tests/wave2/fixtures/decision-register/. Redacted, and
 # nothing else touched: the toolkit path (by the fork), and in upstream the fork's model-engine
 # name, version, commands and paths (lines 11-12 and 31-33, one Decisions-row Decision cell, one
 # Open-questions text, one "Waived artifact" line) — every Stage and Status cell is verbatim. The fork's third capture is not
-# carried upstream (its origin is unconfirmed); its cases run on purchase-requests-lean. For each:
+# carried upstream (its origin is unconfirmed); its cases run on booking-requests-lean. For each:
 #   - register.sh's ✋ count equals gate-check's "N ✋ decision(s)" line;
 #   - adding a CONFIRMED and an ASSUMED non-✋ row leaves every gate-check Stage line and the
 #     ✋ count identical; adding the same row again changes nothing (byte-identical file);
@@ -40,7 +40,7 @@ hands()  { printf '%s\n' "$1" | sed -n 's/^\([0-9][0-9]*\) ✋ decision(s) assum
 stages() { printf '%s\n' "$1" | grep '^Stage '; }
 nhand()  { "$REGSH" list "$1" --hand | tail -1 | sed -n 's/.*ASSUMED; \([0-9]*\) ✋.*/\1/p'; }
 
-for name in purchase-requests-lean x4-lean; do
+for name in booking-requests-lean booking-a; do
   echo "== $name =="
   P="$WORK/$name"; mkdir -p "$P"; cp "$FIX/$name.PROJECT.md" "$P/PROJECT.md"
   O0="$(gate "$P")"; H0="$(hands "$O0")"; H0="${H0:-0}"
@@ -101,7 +101,7 @@ for name in purchase-requests-lean x4-lean; do
 done
 
 echo "== a row with no consent stamp (\"Assumed (auto-mode): x\") =="
-P="$WORK/x4-lean"
+P="$WORK/booking-a"
 ln="$(grep -n '^| P | Pipeline mode: balanced | ASSUMED |' "$P/PROJECT.md" | cut -d: -f1)"
 "$REGSH" confirm "$P" "$ln" --by "Alex Example" >/dev/null
 case "$(sed -n "${ln}p" "$P/PROJECT.md")" in
@@ -109,7 +109,7 @@ case "$(sed -n "${ln}p" "$P/PROJECT.md")" in
   *) bad "row reads: $(sed -n "${ln}p" "$P/PROJECT.md")" ;; esac
 
 echo "== --by: obvious non-persons refused (exit 3), for add and confirm =="
-P="$WORK/by"; mkdir -p "$P"; cp "$FIX/purchase-requests-lean.PROJECT.md" "$P/PROJECT.md"; cp "$P/PROJECT.md" "$WORK/by.snap"
+P="$WORK/by"; mkdir -p "$P"; cp "$FIX/booking-requests-lean.PROJECT.md" "$P/PROJECT.md"; cp "$P/PROJECT.md" "$WORK/by.snap"
 refused=""; let_through=""
 for who in "brief §4" "BUILD-BRIEF.md" "the brief" "docs/brief" notes.txt answers.json spec orchestrator ba architect mdl gate test review build builder lead \
            assistant subagent copilot gpt-4o GPT opus sonnet claude-opus Claude me x Q auto-mode build-agent; do
@@ -125,7 +125,7 @@ for who in "Alex Example" "J. Smith" "Dr. Jansen"; do
 done
 
 echo "== a line id naming another file =="
-P="$WORK/other"; mkdir -p "$P"; cp "$FIX/purchase-requests-lean.PROJECT.md" "$P/PROJECT.md"
+P="$WORK/other"; mkdir -p "$P"; cp "$FIX/booking-requests-lean.PROJECT.md" "$P/PROJECT.md"
 first="$("$REGSH" list "$P" --hand | head -1 | cut -f1)"; cp "$P/PROJECT.md" "$WORK/other.snap"
 "$REGSH" confirm "$P" "OTHER-TRACK.md:${first##*:}" --by "Alex Example" >/dev/null 2>&1; r=$?
 [ "$r" = 2 ] && cmp -s "$WORK/other.snap" "$P/PROJECT.md" && ok "OTHER-TRACK.md:${first##*:} refused (exit 2), nothing written" || bad "other-file id: exit $r"
@@ -134,7 +134,7 @@ first="$("$REGSH" list "$P" --hand | head -1 | cut -f1)"; cp "$P/PROJECT.md" "$W
 
 echo "== a CONFIRMED row still stamped auto-mode =="
 # A captured auto-mode row with its Status changed to CONFIRMED: gate-check counts it (any status).
-P="$WORK/stamped"; mkdir -p "$P"; cp "$FIX/purchase-requests-lean.PROJECT.md" "$P/PROJECT.md"
+P="$WORK/stamped"; mkdir -p "$P"; cp "$FIX/booking-requests-lean.PROJECT.md" "$P/PROJECT.md"
 first="$("$REGSH" list "$P" --hand | head -1 | cut -f1)"; ln="${first##*:}"
 sed "${ln}s/| ASSUMED |/| CONFIRMED |/" "$P/PROJECT.md" > "$WORK/st" && cp "$WORK/st" "$P/PROJECT.md"
 H="$(hands "$(gate "$P")")"
@@ -145,17 +145,17 @@ case "$row" in *"was ASSUMED"*) bad "claims it was ASSUMED" ;; *) ok "no 'was AS
 [ "$(hands "$(gate "$P")")" = "$((H-1))" ] && ok "✋ $H → $((H-1))" || bad "✋ after confirming the stamped CONFIRMED row"
 
 echo "== CRLF register =="
-P="$WORK/crlf"; mkdir -p "$P"; sed 's/$/\r/' "$FIX/purchase-requests-lean.PROJECT.md" > "$P/PROJECT.md"
+P="$WORK/crlf"; mkdir -p "$P"; sed 's/$/\r/' "$FIX/booking-requests-lean.PROJECT.md" > "$P/PROJECT.md"
 H="$(hands "$(gate "$P")")"
 "$REGSH" add "$P" --stage 3 --hand --decision "Fixture: CRLF" --assumed --rejected "LF" >/dev/null
 [ "$(grep -c $'\r$' "$P/PROJECT.md")" = "$(wc -l < "$P/PROJECT.md" | tr -d ' ')" ] && ok "every line still CRLF" || bad "mixed line endings"
 [ "$(hands "$(gate "$P")")" = "$((H+1))" ] && ok "gate-check reads the CRLF row (✋ $H → $((H+1)))" || bad "CRLF row not counted"
 
 echo "== two-tree layout and ambiguity =="
-P="$WORK/twotree"; mkdir -p "$P/analysis/app"; cp "$FIX/purchase-requests-lean.PROJECT.md" "$P/analysis/app/PROJECT.md"
+P="$WORK/twotree"; mkdir -p "$P/analysis/app"; cp "$FIX/booking-requests-lean.PROJECT.md" "$P/analysis/app/PROJECT.md"
 "$REGSH" add "$P" --stage 1 --decision "Fixture: two-tree" --confirmed --by "Alex Example" >/dev/null
 grep -q 'Fixture: two-tree' "$P/analysis/app/PROJECT.md" && [ ! -f "$P/PROJECT.md" ] && ok "writes analysis/<name>/PROJECT.md" || bad "two-tree register not written"
-cp "$FIX/x4-lean.PROJECT.md" "$P/PROJECT.md"
+cp "$FIX/booking-a.PROJECT.md" "$P/PROJECT.md"
 "$REGSH" add "$P" --stage 1 --decision "Fixture: ambiguous" --confirmed --by "Alex Example" >/dev/null 2>&1
 [ $? = 2 ] && ! grep -q 'Fixture: ambiguous' "$P/PROJECT.md" "$P/analysis/app/PROJECT.md" && ok "two differing registers: refused, nothing written" || bad "ambiguity not refused"
 GATE_REGISTER=analysis/app/PROJECT.md "$REGSH" add "$P" --stage 1 --decision "Fixture: named" --confirmed --by "Alex Example" >/dev/null

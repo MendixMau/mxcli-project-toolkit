@@ -167,8 +167,8 @@ B="$TK/bin/brd-to-brain.sh"
 out=$(bash "$B" --brd "$FX/handwritten-F001.brd.json" 2>"$WORK/conv.err"); n=$(printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin); print(len(d), sum(1 for e in d if e.get("anchors")), d[0]["anchors"][0], d[0]["slice"])')
 [ "$n" = "5 4 @MyFirstModule.Home_Web f001-example-home-and-feedback" ] && ok "hand-written BRD: 5 entries, 4 anchored, @Module.Element form, slice from id+title" || bad "hand-written BRD: $n"
 has "$(cat "$WORK/conv.err")" "1 without" && ok "stderr counts the un-anchored use case" || bad "stderr"
-out=$(bash "$B" --brd "$TK/examples/brd/F101-purchase-requests.brd.json" 2>/dev/null)
-printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin); a=d[0]["anchors"]; assert a==["@Procurement.Request_List","@Procurement.Request_Form"], a; assert d[1]["anchors"]==["@Procurement.Supplier_Catalogue"]' 2>"$WORK/c2.err" \
+out=$(bash "$B" --brd "$TK/examples/brd/F101-booking-requests.brd.json" 2>/dev/null)
+printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin); a=d[0]["anchors"]; assert a==["@Booking.Request_List","@Booking.Request_Form"], a; assert d[1]["anchors"]==["@Booking.Equipment_Catalogue"]' 2>"$WORK/c2.err" \
   && ok "brd-generation.md example: pages named in the use case text become anchors (Request_List matches 'Request List')" || bad "example BRD anchors" "$(cat "$WORK/c2.err")"
 mkdir -p "$WORK/cp/analysis/src/knowledge-base/brd"; cp "$FX/handwritten-F001.brd.json" "$WORK/cp/analysis/src/knowledge-base/brd/F001-x.brd.json"
 out=$(bash "$B" "$WORK/cp" 2>/dev/null); [ "$(printf '%s' "$out" | "$PY" -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 5 ] && ok "reads BRDs through discover-brds.sh (analysis/*/knowledge-base/brd)" || bad "discovery"

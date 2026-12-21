@@ -18,55 +18,55 @@
 -- Field origin: translated from a Mendix 11.15 app (Agent Commons 4.3.1, GenAI Connector 7.2.1)
 -- where the same four parts passed mxbuild and answered 3/3 questions live on a Sonnet 5 model;
 -- its e2e journey asserted the facts and markers plus IsAIGenerated in the database (41/41), and
--- microflow tests pinned the fallback text (6/6). The Procurement names below are the toolkit's
+-- microflow tests pinned the fallback text (6/6). The Booking names below are the toolkit's
 -- invented domain; adapt the facts microflow to whatever your app computes.
 --
--- Assumes: Procurement.PurchaseRequest (RequestNumber), Procurement.AdvisorAnswer (Question, Headline,
--- Text, IsAIGenerated, IsStub, LabelText, association AdvisorAnswer_PurchaseRequest), the module role
--- Procurement.Officer, and Procurement.SUB_Advisor_Facts(Request) returning the facts as text, one
+-- Assumes: Booking.BookingRequest (RequestNumber), Booking.AdvisorAnswer (Question, Headline,
+-- Text, IsAIGenerated, IsStub, LabelText, association AdvisorAnswer_BookingRequest), the module role
+-- Booking.Officer, and Booking.SUB_Advisor_Facts(Request) returning the facts as text, one
 -- per line, each ending in its source marker ([ERP], [BUDGET]) — the agent is told to keep them.
 --
 -- mdl 0 spelling (no header). Module roles: grant your users GenAICommons.User and
 -- MxGenAIConnector.User, or the call fails on access for every non-admin.
 
 /** What the agent's prompt variables read ({{RequestNumber}}, {{Facts}}, {{Question}}). Named as "Entity" in single-call.agent.json. */
-create or modify non-persistent entity Procurement.AgentQuestion (
+create or modify non-persistent entity Booking.AgentQuestion (
   RequestNumber: String(50),
   Facts: String(unlimited),
   Question: String(unlimited)
 );
 
-grant read * on entity Procurement.AgentQuestion to Procurement.Officer;
+grant read * on entity Booking.AgentQuestion to Booking.Officer;
 
 /** The agent; empty when it has not been imported yet. */
-create or modify microflow Procurement.SUB_Agent_Get ()
+create or modify microflow Booking.SUB_Agent_Get ()
 returns AgentCommons.Agent as $Agent
 folder 'Agent'
 begin
-  retrieve $Agents from AgentCommons.Agent where Title = 'Purchase Request Advisor';
+  retrieve $Agents from AgentCommons.Agent where Title = 'Booking Request Advisor';
   $Agent = head $Agents;
   return $Agent;
 end;
 
 /** The model's answer into $Answer (Headline = first line, Text = the rest). False when the call fails or the answer is empty; the caller then answers without the model. */
-create or modify microflow Procurement.SUB_Agent_ModelAnswer ($Answer: Procurement.AdvisorAnswer, $Request: Procurement.PurchaseRequest, $Facts: String, $Question: String, $Agent: AgentCommons.Agent)
+create or modify microflow Booking.SUB_Agent_ModelAnswer ($Answer: Booking.AdvisorAnswer, $Request: Booking.BookingRequest, $Facts: String, $Question: String, $Agent: AgentCommons.Agent)
 returns Boolean as $Answered
 folder 'Agent'
 begin
-  $Context = create Procurement.AgentQuestion (RequestNumber = $Request/RequestNumber, Facts = $Facts, Question = $Question);
+  $Context = create Booking.AgentQuestion (RequestNumber = $Request/RequestNumber, Facts = $Facts, Question = $Question);
   $Response = call java action AgentCommons.Agent_Call_WithoutHistory(Agent = $Agent, OptionalContextObject = $Context, OptionalRequest = empty, OptionalFileCollection = empty) on error without rollback begin
-    log warning node 'Procurement' 'Agent: the call failed ({1}); answering without the model. A 400 naming a parameter (e.g. temperature) is the agent version, not the key.' with ({1} = $latestError/Message);
+    log warning node 'Booking' 'Agent: the call failed ({1}); answering without the model. A 400 naming a parameter (e.g. temperature) is the agent version, not the key.' with ({1} = $latestError/Message);
     declare $Failed Boolean = false;
     return $Failed;
   end error;
   if $Response = empty then
-    log warning node 'Procurement' 'Agent: no response (is a model selected on the version in use? see the AgentCommons log); answering without the model';
+    log warning node 'Booking' 'Agent: no response (is a model selected on the version in use? see the AgentCommons log); answering without the model';
     return false;
   end if;
   $Out = call microflow GenAICommons.Response_GetModelResponseString(Response = $Response);
   declare $Clean String = trim($Out);
   if $Clean = '' then
-    log warning node 'Procurement' 'Agent: empty answer; answering without the model';
+    log warning node 'Booking' 'Agent: empty answer; answering without the model';
     return false;
   end if;
   declare $Headline String = $Clean;
@@ -81,17 +81,17 @@ begin
   return true;
 end;
 
-/** Asks the advisor about a purchase request. Starts as the deterministic answer, labelled as such; the model replaces it only when it actually answers. */
-create or modify microflow Procurement.SUB_Advisor_Ask ($Request: Procurement.PurchaseRequest, $Question: String)
-returns Procurement.AdvisorAnswer as $Answer
+/** Asks the advisor about a booking request. Starts as the deterministic answer, labelled as such; the model replaces it only when it actually answers. */
+create or modify microflow Booking.SUB_Advisor_Ask ($Request: Booking.BookingRequest, $Question: String)
+returns Booking.AdvisorAnswer as $Answer
 folder 'Agent'
 begin
-  $Facts = call microflow Procurement.SUB_Advisor_Facts(Request = $Request);
-  $Answer = create Procurement.AdvisorAnswer (Question = $Question, IsAIGenerated = false, IsStub = true, LabelText = 'Computed answer, no language model', AdvisorAnswer_PurchaseRequest = $Request);
-  $Agent = call microflow Procurement.SUB_Agent_Get();
+  $Facts = call microflow Booking.SUB_Advisor_Facts(Request = $Request);
+  $Answer = create Booking.AdvisorAnswer (Question = $Question, IsAIGenerated = false, IsStub = true, LabelText = 'Computed answer, no language model', AdvisorAnswer_BookingRequest = $Request);
+  $Agent = call microflow Booking.SUB_Agent_Get();
   declare $Live Boolean = false;
   if $Agent != empty then
-    $Answered = call microflow Procurement.SUB_Agent_ModelAnswer(Answer = $Answer, Request = $Request, Facts = $Facts, Question = $Question, Agent = $Agent);
+    $Answered = call microflow Booking.SUB_Agent_ModelAnswer(Answer = $Answer, Request = $Request, Facts = $Facts, Question = $Question, Agent = $Agent);
     set $Live = $Answered;
   end if;
   if not($Live) then

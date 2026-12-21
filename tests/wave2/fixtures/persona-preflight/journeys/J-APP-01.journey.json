@@ -9,7 +9,7 @@
   "seeds": [
     {
       "name": "reqTitle",
-      "sql": "SELECT Title AS t FROM Purchasing.PurchaseRequest WHERE Status = 'Submitted' AND TotalAmount <= 5000 LIMIT 1"
+      "sql": "SELECT Title AS t FROM Booking.BookingRequest WHERE Status = 'Submitted' AND TotalAmount <= 5000 LIMIT 1"
     }
   ],
   "steps": [
@@ -82,7 +82,7 @@
     }
   ],
   "outcome": {
-    "sql": "SELECT COUNT(*) AS n FROM Purchasing.PurchaseRequest WHERE Title = '{{reqTitle}}' AND Status = 'Approved'",
+    "sql": "SELECT COUNT(*) AS n FROM Booking.BookingRequest WHERE Title = '{{reqTitle}}' AND Status = 'Approved'",
     "atLeast": 1
   }
 }

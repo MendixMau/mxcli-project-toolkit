@@ -784,7 +784,14 @@ const LIVE_RULES = [
     evaluate(ctx) {
       const p = ctx.probe;
       const bad = [];
-      if (p.errorDialog) bad.push(finding({ where: ctx.qn, what: `runtime error dialog on screen: ${String(p.errorDialogText).slice(0, 160)}` }));
+      if (p.errorDialog) {
+        const f = finding({ where: ctx.qn, what: `runtime error dialog on screen: ${String(p.errorDialogText).slice(0, 160)}` });
+        // Optional, additive (11.18+): the dialog's Error ID and the runtime log lines carrying it.
+        const errorId = p.errorId !== undefined ? p.errorId : extractErrorId(p.errorDialogText);
+        if (errorId) f.errorId = errorId;
+        if (errorId && Array.isArray(p.errorLog) && p.errorLog.length) f.errorLog = p.errorLog;
+        bad.push(f);
+      }
       if (p.textLength < 120) bad.push(finding({ where: ctx.qn, what: `only ${p.textLength} characters of text rendered — the page is effectively blank` }));
       return { ok: bad.length === 0, findings: bad, detail: `${p.textLength} chars of text, ${p.widgetCount} mx widgets` };
     },
@@ -832,8 +839,65 @@ const HUMAN_JUDGEMENT = [
   { topic: 'Root-causing a visual symptom', note: 'getComputedStyle + judgement to find which DOM level a wrong class landed on.', cite: 'module-review.md §4d' },
 ];
 
+// ── runtime Error ID (Mendix 11.18+) ─────────────────────────────────────────
+// From Studio Pro 11.18 (public release notes, docs.mendix.com/releasenotes/studio-pro/11.18/)
+// an unexpected runtime error gets a short random ID, shown in the client error dialog and at the
+// start of the matching runtime log line ("Error ID: a1b2c3d4"). Errors with a modelled message
+// (validation, user errors) carry none, and nor does any pre-11.18 dialog: both return null and
+// the finding is exactly what it was before. Golden input is PENDING a real 11.18 capture — the
+// fixture (tests/wave2/test-error-id-capture.sh) uses the release-notes form; replace it with a
+// captured dialog + log line on the first field run. Pure: no fs at require time.
+function extractErrorId(text) {
+  const m = /\berror[\s_-]*id\b\s*[:#=]?\s*([A-Za-z0-9]{6,16})\b/i.exec(String(text || ''));
+  return m ? m[1] : null;
+}
+
+// The runtime logs a tool can read on disk, most specific first: $MXTK_RUNTIME_LOG (paths split
+// by the platform delimiter), then the logs app-restart.sh watches — mxcli's runtime.log / run.log
+// beside the model and app-restart's own start log. A docker-only runtime has none: [] → ID only.
+function runtimeLogCandidates(root, mprPath, env = process.env) {
+  const path = require('path');
+  const out = [];
+  if (env.MXTK_RUNTIME_LOG) out.push(...String(env.MXTK_RUNTIME_LOG).split(path.delimiter).filter(Boolean));
+  const dirs = [];
+  if (mprPath) dirs.push(path.dirname(mprPath));
+  if (root) dirs.push(root);
+  for (const d of dirs) out.push(path.join(d, '.mxcli', 'runtime.log'), path.join(d, '.mxcli', 'run.log'));
+  if (root) out.push(path.join(root, '.claude', 'loop', 'app-restart', 'run-local.log'));
+  return [...new Set(out)];
+}
+
+// Log lines that carry the ID, from the last `tailBytes` of each readable file (a runtime log
+// grows for days). [] when no file is readable or none mentions the ID — the caller prints the ID.
+function findErrorLogLines(errorId, files, { max = 5, tailBytes = 4 * 1024 * 1024 } = {}) {
+  if (!errorId) return [];
+  const fs = require('fs');
+  const needle = String(errorId).toLowerCase();
+  const hits = [];
+  for (const f of files || []) {
+    let txt;
+    try {
+      const st = fs.statSync(f);
+      if (!st.isFile()) continue;
+      const len = Math.min(st.size, tailBytes);
+      const buf = Buffer.alloc(len);
+      const fd = fs.openSync(f, 'r');
+      try { fs.readSync(fd, buf, 0, len, st.size - len); } finally { fs.closeSync(fd); }
+      txt = buf.toString('utf8');
+    } catch (e) { continue; }
+    for (const line of txt.split(/\r?\n/)) {
+      if (line.toLowerCase().includes(needle)) {
+        hits.push({ file: f, line: line.slice(0, 500) });
+        if (hits.length >= max) return hits;
+      }
+    }
+  }
+  return hits;
+}
+
 module.exports = {
   RULES, WIREFRAME_RULES, LIVE_RULES, ALL_CATEGORIES, HUMAN_JUDGEMENT,
   parseMdlTree, pageBodyOf, prop, unquote, classesOf, subtree, ancestors, hasAncestor,
   INPUT_WIDGETS, LIST_WIDGETS, CONTAINER_WIDGETS, CONTEXT_WIDGETS, LEGAL_BUTTON_STYLES,
+  extractErrorId, runtimeLogCandidates, findErrorLogLines,
 };

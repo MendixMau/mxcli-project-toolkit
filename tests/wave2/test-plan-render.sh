@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fixture for #956: bin/plan-render.sh (prototype) — coverage-ledger Table 1 rendered from the build plan's
 # usage: tests/wave2/test-plan-render.sh bin/plan-render.sh   (run-all.sh resolves the subject from this line)
-# `claims:`. Input: three HAM field builds captured verbatim (tests/wave2/fixtures/plan-render/CAPTURE.md).
+# `claims:`. Input: three fork field builds captured verbatim (tests/wave2/fixtures/plan-render/CAPTURE.md).
 #
 #   tests/wave2/test-plan-render.sh /path/to/bin/plan-render.sh
 #

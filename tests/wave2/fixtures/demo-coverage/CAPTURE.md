@@ -1,7 +1,7 @@
 # fixtures/demo-coverage: captured, not hand-written
 
-These are two HAM-fork field runs of `demo-coverage.js` (2026-12-16), copied unedited from ham-toolkit PR #83
-(`tests/wave2/fixtures/demo-coverage/`, head 9d8028e9). Each ran on a fresh start of a release package of an
+These are two fork field runs of `demo-coverage.js` (2026-12-16), copied unedited from a fork's
+`tests/wave2/fixtures/demo-coverage/`. Each ran on a fresh start of a release package of an
 **invented demo app** with demo mode on, on its own run-dir and database:
 
 | File | Source |

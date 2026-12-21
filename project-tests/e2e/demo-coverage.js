@@ -6,12 +6,12 @@
 //
 // WHY. skills/fixture-seeding.md's "every role's landing page opened once and non-empty (R of R roles)" was a
 // checkbox nothing measured, and journeys seed their own state, so the demo database a role is shown never was.
-// Field (HAM fork, Dec 2026): a purchase-request build's CFO inbox and dashboard were empty on demo data — no
+// Field (fork build, Dec 2026): a purchase-request build's CFO inbox and dashboard were empty on demo data — no
 // request above the CFO threshold was seeded — and an independent app judge rated it the build's only P1.
 //
 // Per role (--users <logins>, the build plan's demo users — brd-to-build-plan.md, with DEMO_PASSWORD in the
 // git-ignored .env — or a tests/users.json {"role": "login"} the tester writes once): sign in through helpers.js loginOnce
-// (password from $DEMO_PASSWORD only; $DEMO_PW is accepted as the HAM fork's name), count the items of every
+// (password from $DEMO_PASSWORD only; $DEMO_PW is accepted as a fork's name), count the items of every
 // visible list on the home page, then open each menu item the role sees (sidebar, top bar, navigation tree; groups
 // expand) and count again. A list is a Data grid 2 (body rows with a cell), a list view, a gallery, a template grid
 // or a classic data grid; a list inside another list's item is not counted. An empty list prints
@@ -26,8 +26,8 @@
 // Exit: 0 every list has items · 1 an empty list or a NOT DONE page · 2 could not run (no roles, no password,
 // no Playwright).
 // Producer of the fresh demo start: the project's own demo start (its DemoMode constant / seed) — the same app
-// journeys run against (config.js baseUrl). Ported from the HAM fork's reviewed demo-coverage.js (ham-toolkit #83,
-// 9d8028e9): counting, menu walk and report are unchanged; sign-in is upstream's helpers.js (route-specific part).
+// journeys run against (config.js baseUrl). Ported from a fork's reviewed demo-coverage.js:
+// counting, menu walk and report are unchanged; sign-in is upstream's helpers.js (route-specific part).
 'use strict';
 const fs = require('fs'), path = require('path');
 
@@ -72,7 +72,7 @@ function menuCaptions() {
   return out;
 }
 
-// The menu click (the HAM fork's tests/lib.js menu() rule, inlined here): the visible copy that is on top at its centre.
+// The menu click (a fork's tests/lib.js menu() rule, inlined here): the visible copy that is on top at its centre.
 async function clickMenu(L, page, caption) {
   if (typeof L.menu === 'function') return L.menu(page, caption);
   const ok = await page.evaluate(cap => {
@@ -180,7 +180,7 @@ async function collect(L, roles, U) {
   return run;
 }
 
-// The upstream sign-in adapter (the HAM fork signs in through its own tests/lib.js): the same L interface
+// The upstream sign-in adapter (the fork signs in through its own tests/lib.js): the same L interface
 // collect() uses — BASE, start, stop, login(role) -> {page}, logout, settle, menu (optional, absent here).
 function upstreamLib(users, pass) {
   const H = require('./helpers'), { cfg } = require('./config'), { settle } = require('./settle');   // config.js exports { cfg, … }

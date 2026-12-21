@@ -41,3 +41,6 @@ Shell-splitting probes. These are synthetic commands, kept here as the expected 
     grep -rn 'module-design.html' skills/                           -> name-search
     git commit -m "x<newline>y" -- architecture/modules/A/definition.md -> shell-other
     cat architecture/modules/A/definition.md architecture/modules/B/definition.md -> shell ×2
+
+Redaction: a fork's name inside two verbatim tool-input strings in `s-1.jsonl` was replaced by a neutral
+phrase ("toolkit maintainers", "fork field build"); nothing else was edited.

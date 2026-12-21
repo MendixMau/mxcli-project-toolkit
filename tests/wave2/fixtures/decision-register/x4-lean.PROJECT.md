@@ -1,4 +1,4 @@
-# PROJECT.md — ham-build-x4-lean Decision Register
+# PROJECT.md — <redacted>-x4-lean Decision Register
 
 Every gate decision lands here as `CONFIRMED` or `ASSUMED`, never silently decided. See
 `conversion-runbook.md` §1 for the interview protocol this file supports.

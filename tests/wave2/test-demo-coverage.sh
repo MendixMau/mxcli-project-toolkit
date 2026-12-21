@@ -4,7 +4,7 @@
 #
 #   tests/wave2/test-demo-coverage.sh [project-tests/e2e/demo-coverage.js]   (defaults to the toolkit copy)
 #
-# Golden input is CAPTURED (fixtures/demo-coverage/CAPTURE.md): the raw counts and reports of two HAM-fork field
+# Golden input is CAPTURED (fixtures/demo-coverage/CAPTURE.md): the raw counts and reports of two fork field
 # runs (invented demo apps) and the page HTML of six of those pages. D1-D4 re-render the captured counts (no
 # browser); D5 counts the captured HTML in Chromium when Playwright resolves, else SKIP; G1-G4 read the gate line.
 # Positive control: on master the script and the gate line do not exist.

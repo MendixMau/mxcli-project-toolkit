@@ -37,7 +37,7 @@ exit 0
 SH
 chmod +x "$SHIM/git" "$SHIM/gh"
 printf '%s\n' 'NeverMatchesAnythingXyzzy' > "$MXTK_LEAKGUARD_DENYFILE"   # a denylist must exist: the guard fails closed
-SECRET="tok-SECRET-9f3a"
+SECRET="tok-9f3a"
 TS="https://git.api.mendix.com/0b1f2c3d-aaaa-bbbb-cccc-1234567890ab.git"
 . "$SUBJECT"
 
@@ -89,7 +89,7 @@ for layout in single two; do
   OUT="$(MXTK_ASSUME_TTY=1 run "$P" "" 0 $'1\n0b1f2c3d-aaaa-bbbb-cccc-1234567890ab')"
   remotes "$R" | grep -q "^origin[[:space:]]*$TS" && ok "row2: pasted app ID becomes origin" || bad "row2 paste: $(remotes "$R") / $OUT"
   P="$(mk r2b $layout yes)"; R="$(RD "$P")"
-  OUT="$(MXTK_ASSUME_TTY=1 run "$P" "" 0 $'1\nhttps://user:pw@git.api.mendix.com/x.git')"
+  OUT="$(MXTK_ASSUME_TTY=1 run "$P" "" 0 $'1\nhttps://user:pw@example.com/x.git')"
   [ -z "$(remotes "$R")" ] && grep -q "Refused" <<<"$OUT" && ok "row2: URL with credentials refused" || bad "row2 userinfo accepted"
   OUT="$(MXTK_ASSUME_TTY=1 run "$P" "" 0 $'2\ny')"
   remotes "$R" | grep -q "^origin[[:space:]].*github.com" && ok "row2: GitHub only -> origin" || bad "row2 gh only"

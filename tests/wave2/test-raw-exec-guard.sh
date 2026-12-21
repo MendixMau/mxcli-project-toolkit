@@ -9,9 +9,10 @@
 #     run, or ./bin/exec.sh itself, and the guard gets switched off.
 #
 # Part A: spelled-out cases, both directions. Part B: the golden capture
-# fixtures/raw-exec-guard/field-commands.jsonl — 115 real Bash commands from one toolkit
-# project's session logs (31 raw execs into the project model, 84 other mxcli commands),
-# genericized, each with the verdict it must get. Part C: the escape, the log, and that a
+# fixtures/raw-exec-guard/field-commands.jsonl — 115 real Bash commands (plus 2 Windows-path spellings) from one toolkit
+# project's session logs (31 raw execs into the project model, 84 other mxcli commands);
+# a field capture with identifiers (names, credentials, paths, document names) replaced by
+# placeholders, each with the verdict it must get. Part C: the escape, the log, and that a
 # project without bin/exec.sh is left alone.
 #
 # Usage: bash test-raw-exec-guard.sh [path-to-raw-exec-guard.sh]
@@ -83,7 +84,7 @@ if [ -f "$GOLDEN" ]; then
     fire "$cmd"; rc=$?
     case "$want:$rc" in block:2|allow:0) ;; *) miss=$((miss+1)); echo "     wrong ($want, exit $rc): $(printf '%s' "$cmd" | head -1 | cut -c1-100)" ;; esac
   done < "$GOLDEN"
-  [ "$n" -eq 115 ] && [ "$nb" -eq 31 ] && ok "capture has 115 commands, 31 to block" || bad "capture count changed: $n commands, $nb to block (expected 115 / 31)"
+  [ "$n" -eq 117 ] && [ "$nb" -eq 33 ] && ok "capture has 117 commands, 33 to block" || bad "capture count changed: $n commands, $nb to block (expected 117 / 33)"
   [ "$miss" -eq 0 ] && ok "$n of $n field commands get their verdict" || bad "$miss of $n field commands got the wrong verdict"
 else
   bad "golden capture missing: $GOLDEN"

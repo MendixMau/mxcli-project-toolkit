@@ -76,6 +76,9 @@ PREFIX = {"env", "command", "time", "nohup", "builtin", "then", "do", "else", "{
 PREFIX_VALUED = {"-n", "-s", "-k", "-u", "-g", "-I", "-L", "-P", "-d", "-E", "--signal", "--kill-after"}
 
 def segments(cmd):
+    # Windows spellings (C:\tools\mxcli.exe, .\mxcli.exe): a backslash between path characters is a
+    # separator, not a shell escape; escapes before a space, quote or pipe are left alone.
+    cmd = re.sub(r"(?<=[A-Za-z0-9_.:])\\(?=[A-Za-z0-9_.])", "/", cmd)
     lx = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()\n")
     lx.whitespace = " \t\r"
     lx.whitespace_split = True

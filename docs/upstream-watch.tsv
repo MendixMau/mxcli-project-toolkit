@@ -1,0 +1,14 @@
+# upstream-watch.tsv — items we are waiting on from upstream mxcli (github.com/mendixlabs/mxcli).
+# Read by bin/upstream-watch.sh (weekly, .github/workflows/mxcli-upstream-watch.yml), which opens or
+# updates ONE tracking issue when a row becomes actionable. Tab-separated, 4 columns:
+#   upstream  upstream issue or PR number in mendixlabs/mxcli, or - ; actionable once it is closed or merged
+#   probe     a fixed string looked for in upstream release notes (e.g. a flag name), or - ; actionable once a release mentions it
+#   waiting   the toolkit issue/PR or log that is waiting on it (the thing to pick up), or -
+#   unlocks   what we can do or delete once it ships
+# A row needs an upstream number or a probe or both (either one fires it). Add a row when you file or
+# start waiting on an upstream item; delete it once picked up. Lines starting # and blank lines are ignored.
+# State of each row was read from the toolkit's own logs; the upstream state was not API-verified when seeded.
+1061	-	bug-logs/upstream-log-2026-09.md	drop the --no-check workaround for a queue created earlier in the same script
+1224	-	bug-logs/pending-github-issues/2026-09-27-create-or-modify-assoc-ignores-owner.md	drop the cross-module CREATE OR MODIFY association owner workaround
+1227	-	bug-logs/upstream-log-2026-09.md	file-uploader nested visibility fix (our PR upstream)
+1229	-	bug-logs/upstream-log-2026-09.md	ALTER PAGE SET renderMode fix (our PR upstream)

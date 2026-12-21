@@ -1,0 +1,6 @@
+# fixture
+1783	--reuse-build	#727	pass --reuse-build through
+9001	-	#1	pr row
+9002	-	#2	open row
+-	no-such-flag-xyz	#3	probe never shipped
+-	mx check	#4	probe present in two releases

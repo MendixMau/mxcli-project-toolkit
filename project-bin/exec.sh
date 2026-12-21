@@ -3182,11 +3182,11 @@ after_full_build() {
 # restarted the runtime itself in 31-38 s — while the table above said "restart needed" for the
 # microflows (a needless 40 s restart) and for the entity (a second restart on top of the watcher's).
 # Sets WT_KIND=reload|restart|failed|none and WT_LINE. Advisory: never changes the exit code.
-# The wait normally overlaps the gate, so it costs near nothing; MXTK_WATCH_WAIT=<s> bounds it
-# (default 90, 0 = never ask).
+# The wait runs AFTER the gate (a reload adds 3-5 s, a restart 30-40 s); MXTK_WATCH_WAIT=<s> bounds it
+# (default 45, 0 = never ask), enforced by timeout/gtimeout when one exists, else by mxcli's own --timeout.
 watch_truth() {
   WT_KIND=none; WT_LINE=""
-  [ "${MXTK_WATCH_WAIT:-90}" != 0 ] && [ -n "${PMXCLI:-}" ] || return 0
+  [ "${MXTK_WATCH_WAIT:-45}" != 0 ] && [ -n "${PMXCLI:-}" ] || return 0
   _rs=""
   for _d in "$(cd "${MPR%/*}" && pwd)" "$MODEL_DIR"; do
     [ -f "$_d/.mxcli/run-state.json" ] && { _rs="$_d/.mxcli/run-state.json"; break; }
@@ -3196,7 +3196,9 @@ watch_truth() {
   _wpid="$(sed -n 's/^ *"pid": *\([0-9][0-9]*\).*/\1/p' "$_rs" | head -1)"
   [ -n "$_wpid" ] && kill -0 "$_wpid" 2>/dev/null || return 0
   _wrc=0
-  _wout="$("$PMXCLI" run wait -q -p "$MPR" --timeout "${MXTK_WATCH_WAIT:-90}s" 2>&1 < /dev/null)" || _wrc=$?
+  _wn="${MXTK_WATCH_WAIT:-45}"; _wt=""
+  for _tc in timeout gtimeout; do command -v "$_tc" >/dev/null 2>&1 && { _wt="$_tc"; break; }; done
+  _wout="$( ${_wt:+"$_wt" "$((_wn + 5))"} "$PMXCLI" run wait -q -p "$MPR" --timeout "${_wn}s" 2>&1 < /dev/null)" || _wrc=$?
   WT_LINE="$(grep -E '^(applied|failed|timeout|up to date)' <<<"$_wout" | head -1)"
   case "$WT_LINE" in
     applied*"via reload"*)  WT_KIND=reload ;;
@@ -3223,7 +3225,7 @@ print_watch_compat() {
     _wc="restart"; _why="${_why}theme SCSS/JS changed since the app booted: ${_theme% }"
   fi
   WT_KIND=none; WT_LINE=""
-  if [ -z "$_theme" ] && [ "${_wc%%	*}" != same ]; then watch_truth || true; fi
+  if [ -z "$_theme" ] && [ "${_wc%%	*}" != same ] && [ "$GATE_STATE" = pass ]; then watch_truth || true; fi
   echo ""
   if [ "$WT_KIND" = failed ]; then
     echo "→ Watch: the watcher could NOT apply this — the gate passed, but the running app still serves the old model:"

@@ -78,6 +78,10 @@ has "line carries the watcher's own words" "$OUT" "→ Watch: build #3 via reloa
 hasnt "no restart advice" "$OUT" "→ Watch: restart needed"
 hasnt "no app-restart.sh prompt" "$OUT" "app-restart.sh"
 
+echo "-- microflow create through exec.sh, captured right after it"
+OUT="$(run wait-reload-microflow-create.txt mdlsource/mf.mdl X=1)"
+has "the captured line drives the verdict" "$OUT" "→ Watch: build #2 via reload in 4.1s — no restart needed for this microflow change"
+
 echo "-- entity change, watcher restarted the runtime itself"
 OUT="$(run wait-restart.txt mdlsource/ent.mdl X=1)"
 has "says the watcher already restarted" "$OUT" "→ Watch: the watcher already restarted the runtime for this: build #7 via restart in 31.2s"
@@ -110,6 +114,31 @@ has "dead watcher pid → static table" "$OUT" "→ Watch: restart needed: micro
 rm -f "$P/.mxcli/run-state.json"
 OUT="$(run wait-reload.txt mdlsource/mf.mdl X=1)"
 has "no run-state.json → static table" "$OUT" "→ Watch: restart needed: microflow dropped"
+
+echo "-- #1004: wait is bounded by timeout(1) at N+5 and defaults to 45 s"
+mkdir -p "$WORK/fb"
+cat > "$WORK/fb/timeout" <<'TO'
+#!/usr/bin/env bash
+echo "timeout $*" >> "$TO_LOG"; shift; exec "$@"
+TO
+chmod +x "$WORK/fb/timeout"
+# the earlier cases removed the record and killed its pid: restore the captured live one
+sed -e "s/^  \"pid\": [0-9]*/  \"pid\": $$/" "$FX/run-state.json" > "$P/.mxcli/run-state.json"
+: > "$WORK/to.log"
+OUT="$(run wait-reload.txt mdlsource/mf.mdl TO_LOG="$WORK/to.log" PATH="$WORK/fb:$PATH")"
+has "default bound is 45 s inside a 50 s timeout wrapper" "$(cat "$WORK/to.log")" "timeout 50 "
+has "  and mxcli's own --timeout 45s is still passed" "$(cat "$WORK/to.log")" "--timeout 45s"
+: > "$WORK/to.log"
+OUT="$(run wait-reload.txt mdlsource/mf.mdl TO_LOG="$WORK/to.log" PATH="$WORK/fb:$PATH" MXTK_WATCH_WAIT=20)"
+has "MXTK_WATCH_WAIT=20 → timeout 25 and --timeout 20s" "$(cat "$WORK/to.log")" "timeout 25 "
+
+echo "-- #1004: an unverified gate never waits for the watcher"
+: > "$WORK/mx.log"
+OUT="$( cd "$P" && env MXCLI_LOG="$WORK/mx.log" WAIT_FIXTURE="$FX/wait-reload.txt" ALLOW_UNVERIFIED=1 SKIP_BASELINE=1 SP_RESTART=0 MXTK_NO_INSTALL=1 MXTK_NO_SCORE=1 MXBUILD_PATH="$WORK/no-such-mxbuild" ./bin/exec.sh mdlsource/mf.mdl 2>&1 )"
+has "[setup] the run reached the unverified verdict" "$OUT" "verdict=applied-unverified"
+hasnt "no run wait on the unverified path" "$(cat "$WORK/mx.log")" "run wait"
+OUT="$(run wait-reload.txt mdlsource/mf.mdl MXCLI_LOG="$WORK/mx.log")"
+has "[control] a passing gate does ask" "$(cat "$WORK/mx.log")" "run wait"
 
 echo ""
 echo "PASS=$PASS FAIL=$FAIL"

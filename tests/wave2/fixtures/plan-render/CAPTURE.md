@@ -1,7 +1,7 @@
 # plan-render fixtures: captured, not hand-written
 
-These files were captured verbatim on 2026-12-16 from two HAM-fork field builds, by the HAM
-fork's own `bin/plan-render.sh` work (ham-toolkit PR #78, branch `lean/plan-render`, head 5701286e). They were
+These files were captured verbatim on 2026-12-16 from two fork field builds, by the
+fork's own `bin/plan-render.sh` work (PR reference and head redacted). They were
 copied from there unedited, except for one redaction. Upstream changes:
 
 - the fork's model-engine name and version, its scripting route and its fork-only skill names are redacted
@@ -14,10 +14,10 @@ copied from there unedited, except for one redaction. Upstream changes:
 
 | Case | Source build | Files | What it exercises |
 |---|---|---|---|
-| `single-brd` | PurchaseRequests lean A/B build (requirements-driven, 1 BRD, 20 use cases) | plan, `architecture/coverage-ledger.md`, BRD F001 | `Row NN` + plain `claims:` blocks; single-file ledger; 50 wildcard claims, 0 exact; hand rows naming `CR-02` with no "row" word |
-| `per-brd-dirs` | purchase-requests build (5 BRDs) | plan, `architecture/modules/*/coverage-ledger/F00n-*.md`, BRDs F001-F005 | claims between one-row tables, BRD-prefixed pointers, per-BRD ledger files, a few exact pointers |
+| `single-brd` | Booking lean A/B build (requirements-driven, 1 BRD, 20 use cases) | plan, `architecture/coverage-ledger.md`, BRD F001 | `Row NN` + plain `claims:` blocks; single-file ledger; 50 wildcard claims, 0 exact; hand rows naming `CR-02` with no "row" word |
+| `per-brd-dirs` | booking-requests build (5 BRDs) | plan, `architecture/modules/*/coverage-ledger/F00n-*.md`, BRDs F001-F005 | claims between one-row tables, BRD-prefixed pointers, per-BRD ledger files, a few exact pointers |
 
-Expected from the upstream prototype, asserted by `tests/wave2/test-plan-render.sh`. These match the HAM fork's
+Expected from the upstream prototype, asserted by `tests/wave2/test-plan-render.sh`. These match the fork's
 field numbers.
 
 **What the numbers mean (review of #962).** The "hand" Table 1 in `single-brd` and `per-brd-dirs` was itself produced
@@ -32,3 +32,5 @@ prototype generates and the hand table lacks.
 - A third field case, a 6-module migration whose plan has no `claims:`, read "not comparable". It is **not committed**,
   because its capture may carry client names. The fixture checks the same shape synthetically: the `single-brd` plan
   with its `claims:` removed.
+
+Redaction: identifiers redacted to an invented domain (2026-12-21); structure and counts are the original capture's.

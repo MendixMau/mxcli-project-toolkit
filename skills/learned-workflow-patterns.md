@@ -31,7 +31,7 @@ calls a microflow. See [[learned-mdl-preflight]] STOP #18 for the pre-flight ver
 of this rule.
 
 **Companion file:** `build/workflow-example.mdl`, in this same repo. It is a complete,
-self-contained, check-clean build of a purchase-request approval used as the running
+self-contained, check-clean build of a booking-request approval used as the running
 example throughout this document — context entity, step rows, two reusable task pages,
 the workflow, and the microflow that starts it. Read this document for the reasoning;
 copy from the example file for the syntax.
@@ -74,12 +74,12 @@ step, or with pages that cannot reach the data they need to edit.
 goes on a **child entity**, one row per step, created up front when the instance starts.
 
 ```
-PurchaseRequest          <- the context entity (the case)
+BookingRequest          <- the context entity (the case)
   RequestNumber, Description, Amount, SubmittedOn
 
 StepData                 <- one row per process step (the per-step detail)
   StepKey (enum), Comment, BudgetCode, CompletedOn
-  -> StepData_PurchaseRequest
+  -> StepData_BookingRequest
 ```
 
 That child entity is not just tidiness — it is what makes one page serve many steps (§4).
@@ -97,8 +97,8 @@ Mendix gives you `System.WorkflowUserTask_Workflow` — a task knows its instanc
 in the microflow that starts the workflow.
 
 ```sql
-CREATE ASSOCIATION MyModule."PurchaseRequest_Workflow"
-  FROM MyModule."PurchaseRequest" TO System."Workflow"
+CREATE ASSOCIATION MyModule."BookingRequest_Workflow"
+  FROM MyModule."BookingRequest" TO System."Workflow"
   TYPE Reference OWNER Default
   DELETE_BEHAVIOR DELETE_BUT_KEEP_REFERENCES;
 ```
@@ -116,7 +116,7 @@ With it in place, a task page can find its way home:
 ```
 $WorkflowUserTask
   -> System.WorkflowUserTask_Workflow    (given by Mendix)
-  -> MyModule.PurchaseRequest_Workflow   (yours — the one above, reversed)
+  -> MyModule.BookingRequest_Workflow   (yours — the one above, reversed)
   -> the step row
 ```
 
@@ -260,8 +260,8 @@ returns `List of System.User`.
 ## 6. Syntax reference: the workflow definition
 
 ```sql
-CREATE WORKFLOW MyModule."PurchaseApproval"
-  PARAMETER $Context: MyModule."PurchaseRequest"
+CREATE WORKFLOW MyModule."BookingApproval"
+  PARAMETER $Context: MyModule."BookingRequest"
 BEGIN
 
   USER TASK "Manager" 'Manager review'
@@ -270,8 +270,8 @@ BEGIN
     OUTCOMES
       'Approve' { }
       'Reject' {
-        CALL MICROFLOW MyModule."SUB_PurchaseRequest_Close"
-          WITH (MyModule."SUB_PurchaseRequest_Close"."Request" = '$Context');
+        CALL MICROFLOW MyModule."SUB_BookingRequest_Close"
+          WITH (MyModule."SUB_BookingRequest_Close"."Request" = '$Context');
       };
 
   USER TASK "Finance" 'Finance check'
@@ -431,8 +431,8 @@ field build avoided both rather than hitting them, so this is the workaround, no
 **`CALL MICROFLOW` inside a workflow:**
 
 ```sql
-CALL MICROFLOW MyModule."SUB_PurchaseRequest_Close"
-  WITH (MyModule."SUB_PurchaseRequest_Close"."Request" = '$Context');
+CALL MICROFLOW MyModule."SUB_BookingRequest_Close"
+  WITH (MyModule."SUB_BookingRequest_Close"."Request" = '$Context');
 ```
 
 The parameter key is **fully qualified** (`Module."Microflow"."Param"`) and the value is a
@@ -522,8 +522,8 @@ started.
 ### Starting an instance — two gotchas
 
 ```sql
-$Workflow = CALL WORKFLOW MyModule."PurchaseApproval" (WorkflowContext = $Request);
-CHANGE $Request (MyModule."PurchaseRequest_Workflow" = $Workflow);
+$Workflow = CALL WORKFLOW MyModule."BookingApproval" (WorkflowContext = $Request);
+CHANGE $Request (MyModule."BookingRequest_Workflow" = $Workflow);
 COMMIT $Request;
 ```
 

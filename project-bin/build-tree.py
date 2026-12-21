@@ -4,7 +4,7 @@
     python3 -I bin/build-tree.py <model.mpr> <dest-dir>     # prints the copy's .mpr path last
 
 WHY (#686). `mxbuild --target=deploy` writes <app dir>/deployment/ and takes no option to move it;
-`--target=package --output=x.mda` writes there too (measured, mxbuild 11.13.0, PurchaseApp: 336
+`--target=package --output=x.mda` writes there too (measured, mxbuild 11.13.0, a test app: 336
 files under deployment/ rewritten, web/dist included). The running `mxcli run --local --watch` app
 serves deployment/web, so every toolkit full build (exec.sh's gate, verify-model.sh from the
 pre-push hook and module-close.sh) dropped its web client — /dist/index.js 404 until

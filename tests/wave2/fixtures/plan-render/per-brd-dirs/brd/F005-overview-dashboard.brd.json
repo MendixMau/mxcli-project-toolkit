@@ -2,7 +2,7 @@
   "id": "F005",
   "title": "Overview with filters and dashboard",
   "modules": [
-    "PurchaseRequests"
+    "Booking"
   ],
   "actors": [
     "Requester",
@@ -34,7 +34,7 @@
         "Default sort newest first"
       ],
       "screens": [
-        "PurchaseRequest_Overview"
+        "BookingRequest_Overview"
       ],
       "status": "proposed"
     },
@@ -55,7 +55,7 @@
         "Only own requests are listed (entity access)"
       ],
       "screens": [
-        "PurchaseRequest_MyOverview"
+        "BookingRequest_MyOverview"
       ],
       "status": "proposed"
     },
@@ -89,7 +89,7 @@
   "domainEntities": [
     {
       "name": "DashboardStats",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": false,
       "attributes": [
         {
@@ -122,7 +122,7 @@
     },
     {
       "name": "StatusSummary",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": false,
       "attributes": [
         {
@@ -163,25 +163,25 @@
   ],
   "pages": [
     {
-      "name": "PurchaseRequest_Overview",
-      "module": "PurchaseRequests",
+      "name": "BookingRequest_Overview",
+      "module": "Booking",
       "purpose": "All requests grid with filters"
     },
     {
-      "name": "PurchaseRequest_MyOverview",
-      "module": "PurchaseRequests",
+      "name": "BookingRequest_MyOverview",
+      "module": "Booking",
       "purpose": "My requests grid"
     },
     {
       "name": "Dashboard",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Home page per role: tiles, status table, task inbox"
     }
   ],
   "microflows": [
     {
       "name": "DS_Dashboard_Stats",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Compute tiles and status summary for the current user"
     }
   ],

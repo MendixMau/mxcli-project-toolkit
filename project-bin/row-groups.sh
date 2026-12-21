@@ -163,7 +163,7 @@ if mine is None and not optin:
     print("row-groups: script has no `-- rows:` header and PROJECT.md does not say `Row groups: on` — not checked")
     sys.exit(3)
 # Opted in, but the script names no BUILD row of the plan: exit 4, a reminder exec.sh prints and
-# lets through. WHY (A/B 2026-10-27, purchase-requests app): with `Row groups: on` every script was
+# lets through. WHY (A/B 2026-10-27, a test app): with `Row groups: on` every script was
 # numbered on its own sequence (052-…, 076-…) and none carried a header, so all 31 read "not
 # checked" and the run never grouped a row; exit 3 said nothing anyone saw.
 OPTIN_HINT = ("row-groups: `Row groups: on`, but this script names no build-plan BUILD row, so it was not "
@@ -191,7 +191,7 @@ for risk, ns in groups:
             problems.append(f"rows {ns[0]}–{ns[-1]} are one low-risk group; this script leaves {left} unbuilt "
                             f"({'; '.join(info[n][2] for n in left)}). Put them in this script")
 # WHY (run 2, arm D): module close was a prompt rule; D closed Audit and StyleGallery but went into
-# slice 2 without closing Procurement. A prompt reaches who reads it; this gate reaches every exec.
+# slice 2 without closing Booking. A prompt reaches who reads it; this gate reaches every exec.
 # WHY content, not presence (PR #581 review): module-close.sh writes the report even when it finds
 # lint findings, and its LOOK table starts empty, so a gate on the file alone passed a module
 # whose pages nobody opened (run 3 arm D: 0 of 44 pages seen).
@@ -210,13 +210,48 @@ def close_state(m):
             if all(set(c) <= set("-: ") for c in cells): continue
             if cells and cells[0]: return "done"
     return f"open ({'lint=' + s.group(1) if s else 'no summary line'}, LOOK table empty)"
+# A recorded look waiver changes the MESSAGE only, never the verdict (#995): the refusal names what
+# is still owed (lint, the close report) and the honest route. It discharges nothing by itself.
+# `bin/gate-check.sh --waive look/<Module> --reason "..."` writes `Waived obligation look/<Module>:
+# <reason>` (bare `look` = every module). Any other open condition (lint findings, a close report
+# nobody produced, a report with no summary line) still refuses, and the message names it. Parsed as
+# bin/lib/obligation-check.sh _ob_waiver does: HTML comments dropped, leading bullet/quote/emphasis
+# characters stripped, case-insensitive, a reason is required. A self-written look stamp is never read.
+def look_waived(m):
+    try:
+        txt = open(os.path.join(root, "PROJECT.md"), encoding="utf-8").read()
+    except OSError:
+        return False
+    # Line-based, as obligation-check.sh's awk: a line holding `<!--` is dropped, and every line
+    # after it up to and including the one holding `-->`.
+    kept, c = [], False
+    for ln in txt.splitlines():
+        if "<!--" in ln: c = True
+        if c:
+            if "-->" in ln: c = False
+            continue
+        kept.append(ln)
+    txt = "\n".join(kept)
+    want = {"waived obligation look/" + m.lower(), "waived obligation look"}
+    for line in txt.splitlines():
+        line = re.sub(r"^[ \t>*_-]+", "", line).replace("*", "")
+        k, sep, v = line.partition(":")
+        if sep and v.strip() and k.strip().lower() in want: return True
+    return False
 start = min(mine)
 owed = [(m, close_state(m)) for m, last in sorted(last_row.items(), key=lambda kv: kv[1]) if last < start]
 owed = [(m, st) for m, st in owed if st != "done"]
+def remaining(st):  # what is still open once the LOOK is waived
+    if st == "missing": return "bin/module-close.sh has not been run (no report, lint unknown)"
+    mm = re.match(r"open \(lint=(\d+)", st)
+    if mm: return f"lint={mm.group(1)} finding(s) still open"
+    return "the report has no summary line (lint unknown)"
+owed = [(m, st + ("; LOOK waived, still open: " + remaining(st) if look_waived(m) else "")) for m, st in owed]
 if owed:
     problems.append(f"module close owed for {', '.join(m + ' (' + st + ')' for m, st in owed)} (all its rows are before row {start}). "
                     f"Run bin/module-close.sh {owed[0][0]}, fix its findings and re-run, or record the pages you looked at "
-                    f"in the report's Page | Role table")
+                    f"in the report's Page | Role table. No browser to look with? That waives the LOOK only: "
+                    f"bin/gate-check.sh . --waive look/{owed[0][0]} --reason \"...\" (shows as WAIVED on the dashboard); lint and the close report are still owed")
 if problems:
     print("row-groups: " + "\n  ".join(problems)); sys.exit(1)
 print(f"row-groups: rows {sorted(mine)} OK"); sys.exit(0)

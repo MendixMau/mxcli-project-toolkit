@@ -26,7 +26,7 @@ neither without noticing:
    string:
 
    ```
-   MENU ITEM 'Approval queue' PAGE ProcurementCore.Approval_Queue ICON Atlas_Core.Atlas."check-circle";
+   MENU ITEM 'Approval queue' PAGE BookingCore.Approval_Queue ICON Atlas_Core.Atlas."check-circle";
    MENU 'Reports' ICON Atlas_Core.Atlas_Filled.chart ( ... );
    ```
 

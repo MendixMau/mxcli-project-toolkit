@@ -65,6 +65,6 @@ printf '#!/usr/bin/env bash\necho boom >&2\nexit 3\n' > "$P/mxcli"
 
 # F. a modified page prints as a unified diff header; it is named in the output (field-run capture)
 out="$(bash "$SUBJECT" --parse "$FX/fieldrun-050-page-modified.diff" 2>&1)"
-printf '%s' "$out" | grep -q 'changed: Page.Purchasing.Request_List' && ok "F modified page named from its '--- X (current)' header" || bad "F page change not named"
+printf '%s' "$out" | grep -q 'changed: Page.Booking.Request_List' && ok "F modified page named from its '--- X (current)' header" || bad "F page change not named"
 
 echo "== $PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]

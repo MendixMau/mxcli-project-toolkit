@@ -1,0 +1,2 @@
+failed: build #9 (build): The project cannot be deployed, because it contains errors.
+  [CE0570] The URL 'hotpg' of page 'HotPg' is conflicting with the URL 'hotpg' of page 'HotPg2'. — at MyFirstModule / Page 'HotPg' / Property 'URL'

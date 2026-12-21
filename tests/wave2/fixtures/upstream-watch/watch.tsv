@@ -1,0 +1,9 @@
+# fixture: four real captured rows, one open template row, three probes
+1061	-	#1	closed issue (captured)
+1224	-	#2	closed issue (captured)
+1227	-	#3	closed PR (captured)
+1229	-	#4	closed PR (captured)
+9002	-	#5	open row (template)
+-	--reuse-build	#727	probe in one stable release (v0.32.0)
+-	mx check	#6	probe in two stable releases (oldest in the fixture is v0.31.0)
+-	no-such-flag-xyz	#7	probe never shipped

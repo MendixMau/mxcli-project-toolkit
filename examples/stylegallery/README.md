@@ -1,7 +1,7 @@
 # StyleGallery — client-free reference set
 
 A complete, ready-to-copy StyleGallery (see `skills/learned-stylegallery.md`) built against
-one invented domain — a purchase-request app with a supplier catalogue — so it carries no
+one invented domain — a booking-request app with a supplier catalogue — so it carries no
 client name, brand, or project-specific content. Everything here is copy-in reference: MDL
 you can execute against your own project, and a matching static showcase you can open in a
 browser with nothing running.
@@ -104,7 +104,7 @@ verified") and is still owed by whoever copies this set into a real build.
 
 ## Where the material came from
 
-Harvested from two field projects and rewritten from scratch onto one invented purchase
+Harvested from two field projects and rewritten from scratch onto one invented booking
 -request domain — no project name, brand colour, font, hostname, or file path survives from
 either source; the class *shapes* (three-tier tokens, `.btn`/`.badge`/`.kpi`/`.dg-*`/`.step`/
 `.crumb-*`/`.toast` families) are the reusable pattern, not any specific line of CSS or MDL.

@@ -2,7 +2,7 @@
 -- StyleGallery — Breadcrumbs (hand-rolled; Mendix has no breadcrumb widget)
 -- ============================================================================
 -- Purpose:  Three breadcrumb-trail depths (design-system .crumbs / .crumb-sep
---           / .btn-link) for a purchase-request app, showing how a crumb's
+--           / .btn-link) for a booking-request app, showing how a crumb's
 --           ACTION depends on how the user got there — not on where the page
 --           sits in the sitemap.
 --
@@ -31,7 +31,7 @@
 --
 -- THE LAST CRUMB IS NEVER A LINK. It is the page you are on.
 --
--- A SECTION IS NOT A PAGE. "Purchasing" in `Home › Purchasing › Purchase
+-- A SECTION IS NOT A PAGE. "Booking" in `Home › Booking › Purchase
 -- Requests` is a grouping, not a destination. Render it as text. A crumb
 -- that navigates nowhere is a lie the user only discovers by clicking.
 --
@@ -88,15 +88,15 @@ end;
 
 -- ── Depth 1 — a list page opened from the navigation menu ───────────────────
 -- Nothing to close: the user arrived from the menu, so Home is a real
--- navigation target. "Purchasing" is a section, so it stays plain text.
+-- navigation target. "Booking" is a section, so it stays plain text.
 create snippet StyleGallery.SNIPPET_Crumbs_Depth1
 {
   container crumbsD1 (class: 'crumbs') {
     linkbutton  crumbD1Home (caption: 'Home', action: microflow StyleGallery.ACT_NavHome, class: 'btn-link')
     dynamictext crumbD1Sep1 (content: '  ›  ', class: 'crumb-sep')
-    dynamictext crumbD1Sect (content: 'Purchasing')
+    dynamictext crumbD1Sect (content: 'Booking')
     dynamictext crumbD1Sep2 (content: '  ›  ', class: 'crumb-sep')
-    dynamictext crumbD1Curr (content: 'Purchase Requests')
+    dynamictext crumbD1Curr (content: 'Booking Requests')
   }
 }
 
@@ -107,9 +107,9 @@ create snippet StyleGallery.SNIPPET_Crumbs_Depth2
   container crumbsD2 (class: 'crumbs') {
     linkbutton  crumbD2Home (caption: 'Home', action: microflow StyleGallery.ACT_NavHome, class: 'btn-link')
     dynamictext crumbD2Sep1 (content: '  ›  ', class: 'crumb-sep')
-    dynamictext crumbD2Sect (content: 'Purchasing')
+    dynamictext crumbD2Sect (content: 'Booking')
     dynamictext crumbD2Sep2 (content: '  ›  ', class: 'crumb-sep')
-    linkbutton  crumbD2Back (caption: 'Purchase Requests', action: microflow StyleGallery.ACT_Crumb_Back1, class: 'btn-link')
+    linkbutton  crumbD2Back (caption: 'Booking Requests', action: microflow StyleGallery.ACT_Crumb_Back1, class: 'btn-link')
     dynamictext crumbD2Sep3 (content: '  ›  ', class: 'crumb-sep')
     dynamictext crumbD2Curr (content: 'Request PR-2044')
   }
@@ -123,7 +123,7 @@ create snippet StyleGallery.SNIPPET_Crumbs_Depth3
   container crumbsD3 (class: 'crumbs') {
     linkbutton  crumbD3Home (caption: 'Home', action: microflow StyleGallery.ACT_NavHome, class: 'btn-link')
     dynamictext crumbD3Sep1 (content: '  ›  ', class: 'crumb-sep')
-    linkbutton  crumbD3List (caption: 'Purchase Requests', action: microflow StyleGallery.ACT_Crumb_Back2, class: 'btn-link')
+    linkbutton  crumbD3List (caption: 'Booking Requests', action: microflow StyleGallery.ACT_Crumb_Back2, class: 'btn-link')
     dynamictext crumbD3Sep2 (content: '  ›  ', class: 'crumb-sep')
     linkbutton  crumbD3Detl (caption: 'Request PR-2044', action: microflow StyleGallery.ACT_Crumb_Back1, class: 'btn-link')
     dynamictext crumbD3Sep3 (content: '  ›  ', class: 'crumb-sep')

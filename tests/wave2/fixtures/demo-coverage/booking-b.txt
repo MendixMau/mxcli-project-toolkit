@@ -1,0 +1,48 @@
+demo-coverage: 32 of 32 menu pages checked as 6 of 6 roles on a fresh demo start; 15 empty of 34 lists. VALID AT 26018ae
+base: http://localhost:8097 · run: 2026-12-16T05:45:49.519Z
+empty: employee1 My reminders (remindersList)
+empty: employee2 My reminders (remindersList)
+empty: manager1 My loans (loanRequestDataGrid)
+empty: manager1 My reminders (remindersList)
+empty: manager2 My loans (loanRequestDataGrid)
+empty: manager2 My reminders (remindersList)
+empty: desk1 Dashboard (home) (dueList)
+empty: desk1 My loans (loanRequestDataGrid)
+empty: desk1 My reminders (remindersList)
+empty: desk1 Desk queue (handOutList, onLoanList)
+empty: desk2 Dashboard (home) (dueList)
+empty: desk2 My reminders (remindersList)
+empty: desk2 Desk queue (handOutList, onLoanList)
+items: employee1 Catalogue (home) equipmentItemDataGrid=15
+items: employee1 My loans loanRequestDataGrid=2
+items: employee1 My reminders remindersList=0
+items: employee2 Catalogue (home) equipmentItemDataGrid=15
+items: employee2 My loans loanRequestDataGrid=2
+items: employee2 My reminders remindersList=0
+items: manager1 My approvals (home) loanRequestDataGrid=2
+items: manager1 Catalogue equipmentItemDataGrid=15
+items: manager1 My loans loanRequestDataGrid=0
+items: manager1 My reminders remindersList=0
+items: manager1 My team's loans loanRequestDataGrid=3
+items: manager2 My approvals (home) loanRequestDataGrid=1
+items: manager2 Catalogue equipmentItemDataGrid=15
+items: manager2 My loans loanRequestDataGrid=0
+items: manager2 My reminders remindersList=0
+items: manager2 My team's loans loanRequestDataGrid=2
+items: desk1 Dashboard (home) dueList=0
+items: desk1 Catalogue equipmentItemDataGrid=15
+items: desk1 My loans loanRequestDataGrid=0
+items: desk1 My reminders remindersList=0
+items: desk1 Desk queue handOutList=0 onLoanList=0
+items: desk1 All loans loanRequestDataGrid=5
+items: desk1 Equipment equipmentItemDataGrid=16
+items: desk1 Employees employeeDataGrid=7
+items: desk2 Dashboard (home) dueList=0
+items: desk2 Catalogue equipmentItemDataGrid=15
+items: desk2 My loans loanRequestDataGrid=1
+items: desk2 My reminders remindersList=0
+items: desk2 Desk queue handOutList=0 onLoanList=0
+items: desk2 All loans loanRequestDataGrid=5
+items: desk2 Equipment equipmentItemDataGrid=16
+items: desk2 Employees employeeDataGrid=7
+RESULT: FAIL — 15 empty list(s): seed them (build loop "Demo data per role") or add a reasoned line to tests/demo-coverage-skip.tsv

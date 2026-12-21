@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fixture for #956: bin/plan-render.sh (prototype) — coverage-ledger Table 1 rendered from the build plan's
 # usage: tests/wave2/test-plan-render.sh bin/plan-render.sh   (run-all.sh resolves the subject from this line)
-# `claims:`. Input: three HAM field builds captured verbatim (tests/wave2/fixtures/plan-render/CAPTURE.md).
+# `claims:`. Input: three fork field builds captured verbatim (tests/wave2/fixtures/plan-render/CAPTURE.md).
 #
 #   tests/wave2/test-plan-render.sh /path/to/bin/plan-render.sh
 #
@@ -29,7 +29,7 @@ P="$(mk t1 single-brd)"; B="$(sum_tree "$P")"; OUT="$("$PR" "$P")"; RC=$?
 [ "$RC" -eq 0 ] && ok "exit 0" || bad "exit $RC"
 case "$OUT" in *"compare: 50 of 50 hand (pointer, row) pair(s) reproduced (1 table(s))"*) ok "50 of 50" ;; *) bad "$(printf '%s' "$OUT" | grep compare)" ;; esac
 case "$OUT" in *"0 by an exact pointer, 579 only through 50 wildcard(s)"*) ok "wildcard-only claims counted apart" ;; *) bad "wildcard split missing" ;; esac
-case "$OUT" in *"engine F001-purchase-requests.brd.json"*"UNCLAIMED 0"*) ok "engine UNCLAIMED 0 on the rendered copy" ;; *) bad "$(printf '%s' "$OUT" | grep engine)" ;; esac
+case "$OUT" in *"engine F001-booking-requests.brd.json"*"UNCLAIMED 0"*) ok "engine UNCLAIMED 0 on the rendered copy" ;; *) bad "$(printf '%s' "$OUT" | grep engine)" ;; esac
 [ "$B" = "$(sum_tree "$P")" ] && ok "default mode wrote nothing under architecture/" || bad "read-only mode changed architecture/"
 
 echo "== T2: per-brd-dirs — 72 of 72 over 5 per-BRD ledgers =="

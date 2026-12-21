@@ -1,7 +1,7 @@
 {
  "project": {
-  "mpr": "PurchaseRequests.mpr",
-  "name": "PurchaseRequests",
+  "mpr": "Booking.mpr",
+  "name": "Booking",
   "mendix_version": "11.12.0",
   "mxcli": "mxcli version v0.21.0 (fixture)"
  },

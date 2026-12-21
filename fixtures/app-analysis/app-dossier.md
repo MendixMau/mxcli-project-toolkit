@@ -1,5 +1,5 @@
-# App dossier: PurchaseRequests (fixture)
-Generated 2026-09-15 from PurchaseRequests.mpr (0000000000000000) with mxcli v0.21.0 · facts: analysis/app-facts/
+# App dossier: Booking (fixture)
+Generated 2026-09-15 from Booking.mpr (0000000000000000) with mxcli v0.21.0 · facts: analysis/app-facts/
 
 ## 1. Verdict summary
 | section | status | reason |

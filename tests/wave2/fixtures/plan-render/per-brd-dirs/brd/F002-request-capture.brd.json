@@ -1,8 +1,8 @@
 {
   "id": "F002",
-  "title": "Purchase request capture with line items",
+  "title": "Booking request capture with line items",
   "modules": [
-    "PurchaseRequests"
+    "Booking"
   ],
   "actors": [
     "Requester"
@@ -29,7 +29,7 @@
         "Total = Σ quantity × unit price"
       ],
       "screens": [
-        "PurchaseRequest_NewEdit",
+        "BookingRequest_NewEdit",
         "LineItem_NewEdit"
       ],
       "status": "proposed"
@@ -52,7 +52,7 @@
         "Only the owner can edit/delete"
       ],
       "screens": [
-        "PurchaseRequest_NewEdit"
+        "BookingRequest_NewEdit"
       ],
       "status": "proposed"
     },
@@ -74,16 +74,16 @@
         "Workflow instance running with first task for Approver"
       ],
       "screens": [
-        "PurchaseRequest_NewEdit",
-        "PurchaseRequest_Detail"
+        "BookingRequest_NewEdit",
+        "BookingRequest_Detail"
       ],
       "status": "proposed"
     }
   ],
   "domainEntities": [
     {
-      "name": "PurchaseRequest",
-      "module": "PurchaseRequests",
+      "name": "BookingRequest",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -179,22 +179,22 @@
       ],
       "associations": [
         {
-          "name": "PurchaseRequest_CostCenter",
+          "name": "BookingRequest_CostCenter",
           "target": "MasterData.CostCenter",
           "type": "ManyToOne",
-          "owner": "PurchaseRequest"
+          "owner": "BookingRequest"
         },
         {
-          "name": "PurchaseRequest_Requester",
+          "name": "BookingRequest_Requester",
           "target": "Administration.Account",
           "type": "ManyToOne",
-          "owner": "PurchaseRequest"
+          "owner": "BookingRequest"
         }
       ]
     },
     {
       "name": "LineItem",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -232,8 +232,8 @@
       ],
       "associations": [
         {
-          "name": "LineItem_PurchaseRequest",
-          "target": "PurchaseRequest",
+          "name": "LineItem_BookingRequest",
+          "target": "BookingRequest",
           "type": "ManyToOne",
           "owner": "LineItem",
           "deleteBehaviour": "delete lines with request"
@@ -242,7 +242,7 @@
     },
     {
       "name": "RequestCounter",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "persistent": true,
       "attributes": [
         {
@@ -257,7 +257,7 @@
   "enumerations": [
     {
       "name": "RequestStatus",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "values": [
         "Draft",
         "Submitted",
@@ -269,7 +269,7 @@
     },
     {
       "name": "ApprovalBand",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "values": [
         "Band1",
         "Band2",
@@ -278,7 +278,7 @@
     },
     {
       "name": "ItemCategory",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "values": [
         "Hardware",
         "Software",
@@ -317,50 +317,50 @@
   ],
   "pages": [
     {
-      "name": "PurchaseRequest_NewEdit",
-      "module": "PurchaseRequests",
+      "name": "BookingRequest_NewEdit",
+      "module": "Booking",
       "purpose": "Draft form: header + line items grid + Save/Submit/Delete"
     },
     {
       "name": "LineItem_NewEdit",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Line item popup"
     },
     {
-      "name": "PurchaseRequest_Detail",
-      "module": "PurchaseRequests",
+      "name": "BookingRequest_Detail",
+      "module": "Booking",
       "purpose": "Read-only request with lines and approval history"
     }
   ],
   "microflows": [
     {
-      "name": "ACT_PurchaseRequest_New",
-      "module": "PurchaseRequests",
+      "name": "ACT_BookingRequest_New",
+      "module": "Booking",
       "purpose": "Create draft for current user"
     },
     {
-      "name": "ACT_PurchaseRequest_Save",
-      "module": "PurchaseRequests",
+      "name": "ACT_BookingRequest_Save",
+      "module": "Booking",
       "purpose": "Validate header, assign number, recompute total"
     },
     {
       "name": "ACT_LineItem_Save",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Validate line, compute line total, recompute header total"
     },
     {
-      "name": "ACT_PurchaseRequest_Submit",
-      "module": "PurchaseRequests",
+      "name": "ACT_BookingRequest_Submit",
+      "module": "Booking",
       "purpose": "BR-02/BR-06, set band (BR-04), set Submitted, start workflow"
     },
     {
-      "name": "ACT_PurchaseRequest_Delete",
-      "module": "PurchaseRequests",
+      "name": "ACT_BookingRequest_Delete",
+      "module": "Booking",
       "purpose": "Delete own Draft with its lines (BR-03)"
     },
     {
       "name": "ACT_LineItem_Delete",
-      "module": "PurchaseRequests",
+      "module": "Booking",
       "purpose": "Delete a line of a Draft, recompute total"
     }
   ],

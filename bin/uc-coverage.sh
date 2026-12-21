@@ -67,7 +67,7 @@ fi
 JD="$(_art_journey_dir "$ROOT")"; case "$JD" in /*) ;; *) JD="$ROOT/$JD" ;; esac
 jfiles=(); for f in "$JD"/*.journey.json; do [ -s "$f" ] && jfiles+=("$f"); done
 PTRS=""; NJ="${#jfiles[@]}"; ODD=""
-# A *.journey.json without a top-level steps[] is not the journey-runner contract (field: a HAM
+# A *.journey.json without a top-level steps[] is not the journey-runner contract (field: a fork
 # fork project keeps a declared journey LIST there, {journeys:[{id,requirements:["/useCases/0"]}]}).
 # Its pointers are not read; it is named, so "0 of N" is never mistaken for "no journeys".
 if [ "$NJ" -gt 0 ]; then

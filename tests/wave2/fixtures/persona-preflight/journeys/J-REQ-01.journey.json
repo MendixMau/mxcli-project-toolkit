@@ -9,7 +9,7 @@
   "seeds": [
     {
       "name": "supplierName",
-      "sql": "SELECT Name AS n FROM Purchasing.Supplier WHERE IsActive = true LIMIT 1"
+      "sql": "SELECT Name AS n FROM Booking.Supplier WHERE IsActive = true LIMIT 1"
     }
   ],
   "steps": [
@@ -21,7 +21,7 @@
       "actions": [
         {
           "do": "nav",
-          "group": "Purchasing",
+          "group": "Booking",
           "item": "My requests",
           "settleMs": 2500
         }
@@ -85,14 +85,14 @@
       },
       "spans": {
         "ordered": [
-          "Purchasing.ACT_Request_Save"
+          "Booking.ACT_Request_Save"
         ],
         "mustNotFire": [
           "ACT_Request_Submit"
         ]
       },
       "data": {
-        "creates": "Purchasing.PurchaseRequest",
+        "creates": "Booking.BookingRequest",
         "delta": 1
       }
     },
@@ -145,11 +145,11 @@
       },
       "spans": {
         "ordered": [
-          "Purchasing.ACT_Line_Save"
+          "Booking.ACT_Line_Save"
         ]
       },
       "data": {
-        "creates": "Purchasing.RequestLine",
+        "creates": "Booking.RequestLine",
         "delta": 1
       }
     },
@@ -175,7 +175,7 @@
       },
       "spans": {
         "ordered": [
-          "Purchasing.ACT_Request_Submit"
+          "Booking.ACT_Request_Submit"
         ],
         "mustNotFire": [
           "ACT_Request_Delete"
@@ -184,7 +184,7 @@
     }
   ],
   "outcome": {
-    "sql": "SELECT COUNT(*) AS n FROM Purchasing.PurchaseRequest WHERE Title = 'Journey chairs' AND Status = 'Submitted'",
+    "sql": "SELECT COUNT(*) AS n FROM Booking.BookingRequest WHERE Title = 'Journey chairs' AND Status = 'Submitted'",
     "atLeast": 1
   }
 }

@@ -1,5 +1,5 @@
 WARNING: This is a vibe-coded PoC, alpha quality, use with caution.
-Reference error: statement 1: alter navigation Responsive: drop 'Home': menu item 'Home' not found: the menu has 'Suppliers', 'Purchasing', 'Approval' at the top level, and a caption matches at any depth
+Reference error: statement 1: alter navigation Responsive: drop 'Home': menu item 'Home' not found: the menu has 'Suppliers', 'Booking', 'Approval' at the top level, and a caption matches at any depth
 Refused: exec would refuse to run this script, and write nothing.
 
 Refusing to execute: 1 unresolved reference(s) above. Nothing was written.

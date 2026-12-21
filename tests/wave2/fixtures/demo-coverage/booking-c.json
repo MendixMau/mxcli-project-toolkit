@@ -1,0 +1,408 @@
+{
+  "base": "http://localhost:8097",
+  "at": "2026-12-16T05:41:38.966Z",
+  "roles": [
+    {
+      "role": "requester1",
+      "login": "requester1",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "recentGrid",
+              "kind": "datagrid",
+              "items": 4
+            }
+          ]
+        },
+        {
+          "page": "My requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "requester2",
+      "login": "requester2",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "recentGrid",
+              "kind": "datagrid",
+              "items": 4
+            }
+          ]
+        },
+        {
+          "page": "My requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "requester3",
+      "login": "requester3",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "recentGrid",
+              "kind": "datagrid",
+              "items": 3
+            }
+          ]
+        },
+        {
+          "page": "My requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "approver1",
+      "login": "approver1",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "recentGrid",
+              "kind": "datagrid",
+              "items": 0
+            },
+            {
+              "name": "waitingGrid",
+              "kind": "datagrid",
+              "items": 2
+            }
+          ]
+        },
+        {
+          "page": "My requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "Approvals",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "inboxGrid",
+              "kind": "datagrid",
+              "items": 2
+            }
+          ]
+        },
+        {
+          "page": "My team's requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "teamGrid",
+              "kind": "datagrid",
+              "items": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "approver2",
+      "login": "approver2",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "recentGrid",
+              "kind": "datagrid",
+              "items": 0
+            },
+            {
+              "name": "waitingGrid",
+              "kind": "datagrid",
+              "items": 1
+            }
+          ]
+        },
+        {
+          "page": "My requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "Approvals",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "inboxGrid",
+              "kind": "datagrid",
+              "items": 1
+            }
+          ]
+        },
+        {
+          "page": "All requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 10
+            }
+          ]
+        },
+        {
+          "page": "My team's requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "teamGrid",
+              "kind": "datagrid",
+              "items": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "director1",
+      "login": "director1",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "recentGrid",
+              "kind": "datagrid",
+              "items": 0
+            },
+            {
+              "name": "waitingGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "My requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "Approvals",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "inboxGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "All requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 10
+            }
+          ]
+        },
+        {
+          "page": "My team's requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "teamGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "cfo1",
+      "login": "cfo1",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "recentGrid",
+              "kind": "datagrid",
+              "items": 0
+            },
+            {
+              "name": "waitingGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "My requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "Approvals",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "inboxGrid",
+              "kind": "datagrid",
+              "items": 0
+            }
+          ]
+        },
+        {
+          "page": "All requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "finance1",
+      "login": "finance1",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "toOrderGrid",
+              "kind": "datagrid",
+              "items": 3
+            },
+            {
+              "name": "toReceiveGrid",
+              "kind": "datagrid",
+              "items": 1
+            }
+          ]
+        },
+        {
+          "page": "All requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "role": "admin1",
+      "login": "admin1",
+      "signedIn": true,
+      "pages": [
+        {
+          "page": "Dashboard (home)",
+          "url": "http://localhost:8097/index.html",
+          "lists": []
+        },
+        {
+          "page": "All requests",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "requestGrid",
+              "kind": "datagrid",
+              "items": 10
+            }
+          ]
+        },
+        {
+          "page": "Administration",
+          "url": "http://localhost:8097/index.html",
+          "lists": [
+            {
+              "name": "supplierDataGrid",
+              "kind": "datagrid",
+              "items": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "commit": "15caaf1"
+}

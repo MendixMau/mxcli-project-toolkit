@@ -257,6 +257,7 @@ says what *should* happen; this section's entire value is that it says what *did
     "n": 1, "name": "open the request list", "requirement": [],
     "actions": [{"verb":"Click","target":"Requests","selector":".mx-name-btnRequests"}],
     "expects": { "landsOn": ".mx-name-dvRequestList", "pageSays": [], "pageDoesNotSay": [],
+                 "pageSaysIn": {}, "pageDoesNotSayIn": {},   // { widget: [text] }, #864; absent in older walks
                  "microflows": [], "data": { … see below … } | null },
     "reached": true | false | null,
     "status":  "pass" | "fail" | "fault",

@@ -103,6 +103,15 @@ all scripts upfront. See `brd-to-build-plan.md` ("The build plan contains no MDL
 `test-plan`, `acceptance-criteria`), or `Optional artifacts: none for Stage 5` as a Stage-4
 decision.
 
+**Branch-parallel (in the same Offer, only when the build plan reads `Branch-parallel: offered`).**
+> "Slices <A> and <B> touch separate modules, so they could be built on separate branches at
+> the same time and merged afterwards (`parallel-builds.md`). It costs a merge and a check per
+> branch, and shared parts stay with <X>. Recommended: one after the other, unless you want
+> the time saving and accept the merge. Build them in parallel, or one after the other?"
+
+**Record as:** `Branch-parallel: yes (<slices>, owner <X>)` or `Branch-parallel: no` in `PROJECT.md`,
+`CONFIRMED`, or `ASSUMED` (`no`, the recommendation) in auto mode. If the plan reads `not offered`, do not ask.
+
 **Test strategy (in the same Offer, not a separate question).** Show the defaults; the
 developer may change any cell in the same answer:
 
@@ -110,10 +119,14 @@ developer may change any cell in the same answer:
 >
 > | Moment | Unit tests | Journeys |
 > |---|---|---|
-> | Every change (build and feedback) | affected, modules on only | affected |
+> | Every change (build and feedback) | none (exec gate only) | none |
 > | Module done | module, modules on only | module |
 > | Build complete, and before every later deploy | full | full |
 >
+> Per change (`Pipeline mode: balanced`, intake Q15): no unit tests; a changed page gets one LOOK
+> at 1280 and one run of the journeys that reach it. Unit tests, the full journey set and the
+> 390 + 1280 LOOK run at module close (#686). Write `affected` in the first row to run
+> touched tests per change; `Pipeline mode: high-quality` runs them per change too.
 > `affected` = what the change touched and its callers (`bin/affected-tests.sh`); `module` = the
 > module's own (`--moment module --module <M>`); `full` = everything once; `none` = skip.
 > Build complete = you say the app is ready for UAT or production; I do not declare it alone.

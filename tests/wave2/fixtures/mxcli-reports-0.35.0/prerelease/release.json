@@ -1,0 +1,35 @@
+{
+  "kind": "release",
+  "schema": 1,
+  "project": "ExampleApp",
+  "generated": "2026-12-10 08:06",
+  "mxcli": "v0.35.0",
+  "method": [
+    "Both models are read from their stored form: each persistent entity, attribute and association with its GUID. External entities and calculated attributes have no table or column and are left out.",
+    "The two are paired by GUID, the way the runtime pairs the model with the database (mendixsystem$entity.id and mendixsystem$attribute.id hold the GUID; measured on Mendix 11.12.1 with PostgreSQL). Names are used only to say that an element kept its name but not its GUID.",
+    "Destroys: a table or column dropped — removed, no longer persistent, now calculated, or a GUID changed under the same name. Measured: an entity whose GUID changed loses its table; an attribute whose GUID changed gets its column dropped and recreated with the model default (#1119).",
+    "Migrates: the same GUID under another name or module; measured: the runtime renames the table and keeps the rows.",
+    "Verify: a change the runtime handles in a way that has not been measured — an attribute type, a shorter string, an association's type, storage or ends, a generalization."
+  ],
+  "limits": [
+    "It compares two models, not a model with a database: --against must be what is deployed. A database that has drifted from its model is not seen.",
+    "Enumeration values removed or renamed, and changed default values, are not compared: rows keep values the new model may not know.",
+    "Indexes, validation rules and access rules have no stored data behind them and are not compared.",
+    "Type conversions are listed as verify because what the runtime does with them has not been measured; try the deploy on a copy of production before trusting one."
+  ],
+  "data": {
+    "against": "deployed-v1/ExampleApp.mpr",
+    "current": "app/ExampleApp.mpr",
+    "tables": 2,
+    "changes": [
+      {
+        "effect": "destroys",
+        "kind": "entity",
+        "name": "ExampleMod.Customer",
+        "module": "ExampleMod",
+        "what": "GUID changed under the same name: the runtime treats it as another entity, drops the table with all its rows and creates an empty one",
+        "evidence": "GUID 527d75ca → 957e63b3"
+      }
+    ]
+  }
+}

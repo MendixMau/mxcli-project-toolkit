@@ -291,6 +291,26 @@ See `design-artifacts.md` and `learned-stylegallery.md` for full process.
 
 ---
 
+## Step 4c: Offer branch-parallel only when it pays ✋
+
+Several slices of **one** app built on separate branches (worktrees or cloud sessions) and merged
+afterwards (`parallel-builds.md`) is offered here, never assumed. The default stays one writer per
+`.mpr` with drafts in parallel (`dispatching.md`). Offer it at the Stage 4 checkpoint
+(`checkpoint-build.md` → the Offer) only when **all four** hold:
+
+1. 2 or more slices (phases or modules) whose rows' Produces lists share no document;
+2. no slice writes a shared unit (navigation, security, menu bar, seed data) except through its named owner's scripts;
+3. each slice is roughly an hour of build or more — a judgement, not a measured threshold: the only timing, page authors in one app (`dispatching.md`, #732), had serial win on a small app, 16 min against 25 to 40;
+4. `mxcli --version` is 0.30 or later (`mxcli git merge` exists).
+
+*Fails when:* offered on a small or tangled plan, the merge stops on every shared unit (#845: two different menu items on one profile stopped at exit 3) and costs more than it saves.
+
+Record one line in the build plan: `Branch-parallel: offered (slices <A>, <B>; owner of shared parts <X>)`, or `Branch-parallel: not offered — <the condition that failed>`. The user's answer goes to `PROJECT.md` as `CONFIRMED` (`ASSUMED` `no` in auto mode, `checkpoint-build.md`).
+
+Done when: the build plan carries that line, naming 4 of 4 conditions met or the first one that failed.
+
+---
+
 ## Step 5: Produce the Numbered Script Sequence
 
 ### Script 00 — the project scaffold row (mxcli ≥ v0.20.0)
@@ -381,6 +401,8 @@ harness. This is the *moment*; the shape is Step 1's column and the detail is th
 > | the plan's **last** row | `RUN` | `gate-check.sh <project> 5` | every Stage 5 obligation is discharged or waived with a reason: 0 PENDING |
 >
 > Denominator: N modules → N close rows, ⌈N/3⌉ or more coherence rows, and exactly one final gate row.
+>
+> **mxcli report rows** (`mxcli-reports.md`; `RUN` rows, report only except the last): one at the end of Stage 4, `bin/mxcli-reports.sh stage4` (architecture, traceability, dependencies; Pass = `3 of 3 ran`); one per module close is already inside `bin/module-close.sh` (section 2b), so it needs no row of its own; one before release, `bin/mxcli-reports.sh prerelease --against <deployed git revision or .mpr>` (Pass = readiness, release and dependencies do not block: `gate-check.sh <project> 6`).
 >
 > `gate-check.sh <project> 4` counts them. N is the modules under `architecture/modules/<Module>/`
 > plus any `## Module brief — <Module>` section; a close row is a step row naming
@@ -693,8 +715,8 @@ Before any `GRANT` script, decide and document:
 
 **⛔ Demo user password rules — read before writing any security MDL:**
 
-- **Never touch MxAdmin.** Every project ships with MxAdmin and password `1` as a standard. Do not wipe it, reset it, or re-create it. Any script that modifies MxAdmin is wrong.
-- **A demo user's password is mandatory in the grammar, so give it one throwaway value.** On mxcli v0.24.0 `CREATE DEMO USER '<name>' (<UserRole>)` with no password is a parse error (`mismatched input '(' expecting PASSWORD`, `mxcli syntax security demo-user`). Pick one value per project that meets the project's password policy (a demo user also needs security above Off, and a 12-character minimum is common — `walking-skeleton.md`). Record it in the build plan, reuse it for every demo user, and never use a real credential. Signing in as MxAdmin and switching demo user from inside the app still needs no password.
+- **Never touch MxAdmin.** It exists only where the runtime host created it: Studio Pro's own run (App Security › Administrator) or the Mendix buildpack's `ADMIN_PASSWORD`. `mxcli run --local` never creates it (the runtime logs `MxAdmin user ... does not exist!`), and `mxcli docker build` seeds a demo user `admin` / `Admin123!` instead when the project has none. So sign in as a demo user. Do not wipe MxAdmin, reset it, or re-create it. Any script that modifies MxAdmin is wrong.
+- **A demo user's password is mandatory in the grammar, so give it one throwaway value.** On mxcli v0.24.0 `CREATE DEMO USER '<name>' (<UserRole>)` with no password is a parse error (`mismatched input '(' expecting PASSWORD`, `mxcli syntax security demo-user`). Pick one value per project that meets the project's password policy (a demo user also needs security above Off, and a 12-character minimum is common — `walking-skeleton.md`). Reuse it for every demo user and never use a real credential or an administrator password. **The build plan records the variable name `DEMO_PASSWORD` and the demo user names, never the value.** The value (8+ characters, so `bin/check-staged-secrets.sh` can see it) lives in git-ignored `.env`; `init-project.sh` / `sync-project.sh` add that ignore line. Wrong: a plan row `Demo password: Hq7!Lm2xPz90` (it reached git in three of four unattended builds, #893). Right: `Demo password: $DEMO_PASSWORD (in .env)`. Sign in as a demo user with that password; do not plan on an MxAdmin sign-in (rule above). **Before hand-over:** the model itself keeps the demo password (project security), so run `demo users off`, drop the demo users, then `bin/check-staged-secrets.sh --tree`. Hits in committed `mdlsource/` are expected until `exec.sh` can substitute `${VAR}`: the `create demo user ... password '...'` statement still carries the literal, so that value is a throwaway spent at hand-over, and you rotate it; `gate-check.sh` Stage 4 notes a literal password left in the plan.
 - **Pattern:** `create demo user 'firstname.lastname' password '<project demo password>' (<UserRole>);` — a single-quoted name and a project **user** role, not a qualified module role. The older form `create demo user "firstname.lastname" with roles "Module"."Role";` (no password) no longer parses (a card-disbursement requirements-driven build, 2026-09-25).
 
 ## Step 7: Navigation Wiring

@@ -211,12 +211,14 @@ _art_stage_of_rank() { case "$1" in 0) echo P ;; [1-8]) echo $(( $1 - 1 )) ;; *)
 _art_entry_mode() {
   local raw
   raw="$(_art_field "$1" "entry mode" 2>/dev/null || true)"
-  # Shared tokeniser (see bin/lib/entry-mode.sh). This lib's own vocabulary says
-  # "requirements" where the canonical set says "requirements-driven"; translate at
-  # the boundary rather than changing what the manifest rows compare against.
+  # Shared tokeniser (see bin/lib/entry-mode.sh).
+  # The manifest's modes column says "requirements" where the canonical set says
+  # "requirements-driven"; translate at the boundary.
   local tok; tok="$(entry_mode_token "$raw")"
   case "$tok" in
     requirements-driven) echo "requirements" ;;
+    greenfield-retired)  echo "" ;;   # retired, not yet synced: every row owed — louder, never quieter
+    poc)                 echo "" ;;   # Entry mode: poc = Build type: poc, whose rows are owed as before (#819)
     *)                   echo "$tok" ;;
   esac
 }
@@ -298,6 +300,21 @@ _art_find() {
     pat="${rest%%|*}"
     case "$rest" in *\|*) rest="${rest#*|}" ;; *) rest="" ;; esac
     [ -n "$pat" ] || continue
+    # ${PLAN_BRIEF_SECTION} (#950): a `## Module brief — <M>` section inside
+    # architecture/build-plan.md is a module brief — gate-check.sh stage4_briefs_missing and
+    # obligation-check.sh _ob_find (match brief) already accept it. The sed expression is
+    # byte-identical to theirs on purpose; tests/wave2/test-artifact-brief-section.sh fails
+    # if the three copies drift apart.
+    if [ "$pat" = '${PLAN_BRIEF_SECTION}' ]; then
+      for base in "$root" "$root"/analysis/*; do
+        f="$base/architecture/build-plan.md"
+        [ -s "$f" ] || continue
+        if [ -n "$(tr -d '\r' < "$f" | sed -nE 's/^#+[[:space:]]+Module brief[[:space:]]+(—|–|-|:)[[:space:]]*([A-Za-z0-9_]+).*/\2/p')" ]; then
+          ART_HIT="$f"; return 0
+        fi
+      done
+      continue
+    fi
     # Within one pattern, prefer the NEWEST match; across patterns, the earlier pattern still
     # wins, because the `|` list is a preference order the manifest author wrote deliberately.
     #
@@ -415,7 +432,7 @@ mxtk_artifacts_report() {
     if [ -n "$mode" ]; then
       case ",$modes," in
         *",$mode,"*) ;;
-        *) printf 'Artifact %-24s N/A — entry mode %s does not owe it (manifest modes: %s)\n' \
+        *) printf 'Artifact %-24s N/A — not owed (mode %s; manifest modes: %s)\n' \
              "$id" "$mode" "$modes"
            continue ;;
       esac

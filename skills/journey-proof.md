@@ -86,7 +86,7 @@ each one was knowable before the first click.
 
 | Line | Meaning | Do |
 |---|---|---|
-| `SETUP  credentials: TEST_PASS is unset … placeholder password` | aborted, exit 2, **no login attempted** | the run would submit the **template placeholder** (nobody set `TEST_PASS` and `project.config.js`'s `DEFAULT_PASS` is still the template value), then the admin fallback. That locked two demo accounts for ~5 min each (#278). Put the real demo password in `DEFAULT_PASS`, or export `TEST_PASS`. A password the project set in `project.config.js` is accepted. `ALLOW_CONFIG_CREDENTIALS=1` only when the placeholder really is the demo password |
+| `SETUP  credentials: TEST_PASS is unset … placeholder password` | aborted, exit 2, **no login attempted** | the run would submit the **template placeholder** (nobody set `TEST_PASS` and `project.config.js`'s `DEFAULT_PASS` is still the template value), then the admin fallback. That locked two demo accounts for ~5 min each (#278). Export `TEST_PASS` from git-ignored `.env` (`set -a; . ./.env; set +a`); never type the password into the committed `project.config.js` (#893). A password the project set there is still accepted. `ALLOW_CONFIG_CREDENTIALS=1` only when the placeholder really is the demo password |
 | `SETUP  admin: … refused the credential (HTTP 403); credential from <source>` | suite **aborted**, exit 2, nothing walked | fix the credential at the named source. Resolution order: `M2EE_ADMIN_PASS` env → this app's `.mxcli/run-local.json` (`mxcli run --local`) → `.docker/.env` → a labelled guess. The value is never printed |
 | `SETUP  admin: admin API unreachable at host:port` | aborted, exit 2 | app down, or set `M2EE_ADMIN_PORT`. `ALLOW_NO_DATA_RUNG=1` runs anyway with every data rung INVALID |
 | `SETUP  env: missing MOCK_X (needed by J1, J3)` | **one** line, those journeys not walked | export the vars a journey names in `requiresEnv` |
@@ -112,6 +112,20 @@ answer below 500 counts as up.
 
 The summary names both lists. Restart the app and rerun only those journeys. `APP_PROBE=0` turns
 the probe off.
+
+**A hung journey is a named FAIL, never a wait.** Each journey is raced against `JOURNEY_TIMEOUT_S`
+seconds (default 120; `JOURNEY_TIMEOUT_MS` also read; `0` turns it off and the run header says so). On
+expiry the row `<id>: TIMEOUT` is FAIL with "runtime not serving / journey TIMEOUT" (and whether `baseUrl`
+still answers), the journeys after it are INVALID `<id>: precondition` "NOT RUN", the findings are written,
+and the runner exits 124. `--rerun-failed` picks all of them up. Why: one hung journey held a run ~10 min
+(speed-night run 3); a healthy batch of 3-4 journeys took 244 s at most.
+
+**Persona preflight before a batch.** `bin/persona-preflight.sh <journeys...>` reads `mxcli -p <app>.mpr -c "show demo users"`
+and prints ONE LINE PER MISSING PERSONA (`PERSONA MISSING: "requester_test_user" (J-REQ-01) ...`) before
+any browser opens; exit 1 = do not start the batch. A journey may declare `personaRole`; without it the
+user role named like the persona (`requester` -> `Requester`) is the expected role. Why: 11 per-row runs
+each waited ~104 s for a login that could never succeed (19 min, nothing flagged it).
+`verify-module.sh` runs it before the journey step.
 
 Logout runs on every exit path: normal end, a crash, and SIGINT/SIGTERM. A run whose logout is
 not confirmed says so. Declared state does not make a rerun idempotent. A journey that consumes
@@ -160,7 +174,7 @@ prove. (#149: a journey declaring a non-admin persona walked green under the adm
 | # | Rung | Asserts | Why it is not covered by the rung above |
 |---|---|---|---|
 | 1 | **Landing guard** | the step's `ready` widget is visible | Without it, every later assertion runs against the *previous* page and screenshots it under the new page's title |
-| 2 | **What the screen says** | `textPresent` / `textAbsent` | The machine can do the work correctly and the screen still lie about it. This is the rung that found the one real product defect in the pilot |
+| 2 | **What the screen says** | `textPresent` / `textAbsent`; scoped to one widget, `textPresentIn` / `textAbsentIn` (the form a state change needs, `journey-examples.md` §ui) | The machine can do the work correctly and the screen still lie about it. This is the rung that found the one real product defect in the pilot |
 | 3 | **Ordered spans** | microflows fired, **in order**, plus `mustNotFire` | `assertFired` is existence-only: it cannot tell a skipped step from a reordered one. A `mustNotFire`-only claim needs a liveness reference — see below |
 | 4 | **Data effects** | row-count delta, `assocMustBeSet`, `mustPointAt` | See below — three distinct claims that look like one |
 | 5 | **Outcome** | one OQL query over the end state | Per-step deltas can each be right while the journey's net result is wrong |
@@ -299,6 +313,8 @@ Therefore:
 
 Record actions in reviewer language (`Click "Receive"`) *and* the selector (`.mx-name-bReceive`) —
 the sentence is for the person reading, the selector for the person fixing.
+
+Before writing a `click` step, give the widget a name in MDL: an unnamed or generated-name widget has no stable `.mx-name-*` class, so the step cannot find it (a field run could not write 7 of 10 journeys this way).
 
 ---
 

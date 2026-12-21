@@ -54,16 +54,20 @@
 
 set -uo pipefail
 
+# An array, never a joined string: `TARGETS="$*"` re-split a path holding a space into words that
+# are not files, so a named stylesheet was skipped without a word (#927).
+TARGETS=()
 if [ "$#" -gt 0 ]; then
-  TARGETS="$*"
+  TARGETS=("$@")
 else
-  TARGETS=""
   for c in design/ds.css design/design-system.css theme/web/main.scss; do
-    [ -f "$c" ] && TARGETS="$TARGETS $c"
+    [ -f "$c" ] && TARGETS+=("$c")
   done
   # Every app-level partial main.scss imports, which is where the ported rules actually live.
   for c in theme/web/*.scss themesource/*/web/*.scss; do
-    [ -f "$c" ] && case " $TARGETS " in *" $c "*) ;; *) TARGETS="$TARGETS $c" ;; esac
+    [ -f "$c" ] || continue
+    _dup=0; for t in ${TARGETS[@]+"${TARGETS[@]}"}; do [ "$t" = "$c" ] && _dup=1; done
+    [ "$_dup" = 1 ] || TARGETS+=("$c")
   done
 fi
 
@@ -81,7 +85,14 @@ warn()   { printf '%s:%s: WARN %s\n     %s\n' "$1" "$2" "$3" "$4"; WARNINGS=$((W
 # hardcoding 10px, because a project may legitimately restate the root in its own stylesheet —
 # and if it has, rem is safe here and this check must not fire.
 ROOT_DECL=""
-for compiled in deployment/web/theme.compiled.css deployment/web/theme.css; do
+# The toolkit's full builds write .mxtk/build/model/deployment/ (#686), `mxcli run` deployment/:
+# the newer compiled theme is the latest build, so it is read first.
+_cands="deployment/web/theme.compiled.css deployment/web/theme.css"
+_mx=".mxtk/build/model/deployment/web/theme.compiled.css"
+if [ -f "$_mx" ] && { [ ! -f deployment/web/theme.compiled.css ] || [ "$_mx" -nt deployment/web/theme.compiled.css ]; }; then
+  _cands="$_mx $_cands"
+fi
+for compiled in $_cands; do
   [ -f "$compiled" ] || continue
   ROOT_DECL="$(grep -oE 'html\{font-size:[^;}]+' "$compiled" | head -1 | sed 's/.*font-size://')"
   [ -n "$ROOT_DECL" ] && break
@@ -101,7 +112,7 @@ fi
 # Strip comment lines and blank lines before matching, but keep original line numbers.
 code_lines() { grep -n '' "$1" | grep -vE ':[[:space:]]*(/\*|\*|//)' ; }
 
-for f in $TARGETS; do
+for f in ${TARGETS[@]+"${TARGETS[@]}"}; do
   [ -f "$f" ] || continue
   SCANNED=$((SCANNED + 1))
 

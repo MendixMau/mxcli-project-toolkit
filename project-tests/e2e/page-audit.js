@@ -4,7 +4,7 @@
 // ----------------------------------------------------------------------------
 //   node tests/e2e/page-audit.js                    # full run (needs the app up)
 //   node tests/e2e/page-audit.js --static-only      # model-side only, app may be down
-//   node tests/e2e/page-audit.js --page Equipment.Item_Detail
+//   node tests/e2e/page-audit.js --page Sales.Order_Detail
 //   node tests/e2e/page-audit.js --positive-control # prove every category can go red
 //
 // Output: tests/e2e/artifacts/page-audit.json          (one artifact, per-page sections)
@@ -61,6 +61,14 @@ const { ensureScope } = require('./scope-ensure.js');
 // require here where ./config is not: it has NO side effects at require time
 // (see the comment near the login below, and the header of project.config.js).
 const PROJ = require('./project.config');
+// The sign-in password. Same rule as config.js effectivePass (not required here: config.js exits
+// on require): DEMO_PASSWORD from git-ignored .env fills in only where an older project.config.js
+// still has the template placeholder, so the audit never submits the placeholder (#893, #278).
+// tests/wave2/test-journey-preflight.sh extracts this function and asserts it equals config.js effectivePass.
+function auditSignInPass(configPass, env = process.env) {
+  if (env.TEST_PASS || env.APP_PASS) return configPass;
+  return env.DEMO_PASSWORD && configPass === 'Demo2025!' ? env.DEMO_PASSWORD : configPass;   // 'Demo2025!' = config.js TEMPLATE_PASSWORDS
+}
 
 const ROOT = PROJ.root;
 const MPR = PROJ.mprName;
@@ -396,7 +404,10 @@ function auditPageStatic(qn, wfFiles) {
 const DOM_PROBE = function () {
   const txt = (document.body && document.body.innerText) || '';
   const errEl = document.querySelector('.mx-dialog-error, .modal-dialog .alert-danger, .mx-name-alerts .alert-danger');
-  const listSel = '.mx-datagrid, [class*="widget-datagrid"], .mx-listview, [class*="widget-gallery"]';
+  // `.widget-datagrid` is a class TOKEN: DataGrid2's root. The substring form `[class*=…]` also
+  // matched its -content, -grid, -grid-head, -grid-body, -footer, -paging-bottom, -pb-start and
+  // -pb-end parts (captured, mx 11.8 DataGrid2 3.5.0), so one 20-row grid read "9 lists; 4 empty".
+  const listSel = '.mx-datagrid, .widget-datagrid, .mx-listview, [class*="widget-gallery"]';
   const lists = Array.prototype.slice.call(document.querySelectorAll(listSel)).map(function (el) {
     const rows = el.querySelectorAll('tbody tr, [role="row"]:not([role="columnheader"]), .mx-listview-item, [class*="widget-gallery-item"]').length;
     const name = (String(el.className).match(/mx-name-[\w-]+/) || ['(unnamed)'])[0];
@@ -505,6 +516,22 @@ async function liveSweep(pages, perPage) {
   });
   if (!reachable) return faultAll(`no HTTP answer from ${app.baseUrl}`);
 
+  // Before the browser (#929): a blank user or password — a credentials() that fails closed to ''
+  // when the persona variables are not exported — was filled in and submitted, rejected, and each
+  // attempt counts toward the lockout. Not measured instead. Same rule as config.js
+  // loginCredentialProblem (not required here: config.js exits on require); an app that opens
+  // already signed in (ALLOW_NO_LOGIN / allowNoLogin, #886) is not refused.
+  {
+    const c = PROJ.credentials();
+    const allowNoLogin = process.env.ALLOW_NO_LOGIN === '1' || PROJ.allowNoLogin === true;
+    const blank = !String(c.user || '').trim() ? 'user name' : (!auditSignInPass(c.pass) ? 'password' : null);
+    if (blank && !allowNoLogin) {
+      return faultAll(`persona credentials not set: the sign-in ${blank} is blank. Set TEST_USER / TEST_PASS in ` +
+        "git-ignored .env (or the variables your project.config.js credentials() reads) and load it first " +
+        '(`set -a; . ./.env; set +a`); an app that opens already signed in sets ALLOW_NO_LOGIN=1. No login was attempted');
+    }
+  }
+
   let chromium;
   try { ({ chromium } = require('playwright')); }
   catch (e) { return faultAll(`playwright is not installed: ${e.message}`); }
@@ -525,9 +552,10 @@ async function liveSweep(pages, perPage) {
     // PROJ.credentials() is the single resolver — and, unlike ./config, it is a
     // NON-EXITING accessor, so requiring it here does not break the rule above.
     const { user, pass } = PROJ.credentials();
+    const signInPass = auditSignInPass(pass);
     await page.goto(`${app.baseUrl}/login.html`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.fill('#usernameInput, input[name="username"], #username', user).catch(() => {});
-    await page.fill('#passwordInput, input[name="password"], #password', pass).catch(() => {});
+    await page.fill('#passwordInput, input[name="password"], #password', signInPass).catch(() => {});
     await page.click('#loginButton, button[type="submit"], .login-button').catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
 

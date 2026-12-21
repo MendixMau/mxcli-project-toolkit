@@ -1,0 +1,159 @@
+{
+  "kind": "readiness",
+  "schema": 1,
+  "project": "ExampleApp",
+  "generated": "2026-12-10 08:08",
+  "mxcli": "v0.35.0",
+  "method": [
+    "Rolled up from the other reports' JSON, as `mxcli report all` writes them (or run for this page): quality (with Mendix's consistency check), release, dependencies, configuration, security, tests, traceability, performance and architecture. Each item names the report it came from; open that report for the evidence.",
+    "Blocking: consistency errors; a release change that destroys production data; a high or critical vulnerability; a location fixed to localhost, a private address or a test host, or a literal credential; an open high security finding; a failing microflow test or journey; a requirement of the milestone being released (`--milestone`) that is not built in full.",
+    "Risks: lint warnings and errors by category; release changes to verify; a monthly or unknown Mendix release line; Marketplace modules behind; medium security findings and flows without a verdict; callable microflows no test reaches; requirements not built or not proven; journey steps over the server-time budget (`--budget-ms`); domain cycles.",
+    "Accepted: findings a project-brain decision accepts, verdicts recorded on the other reports (fixed, accepted, intended), and blocking items signed off on this page."
+  ],
+  "limits": [
+    "The verdict is only as complete as the reports it read: one not given is listed as not assessed, and a report that decides a blocking question keeps the verdict at \"not assessed in full\".",
+    "Everything under \"Not covered by the model\" has to be checked elsewhere, every time."
+  ],
+  "data": {
+    "verdict": "not ready",
+    "rule": "Any open blocking item: not ready. Otherwise, when a report that decides a blocking question was not given or could not check: not assessed in full. Otherwise: ready, with risks when there are risks, else ready. A blocking item signed off (readiness:\u003ckey\u003e, status \"signed off\") counts as accepted.",
+    "blocking": [
+      {
+        "key": "finding:setting:security-off",
+        "source": "security",
+        "text": "Security is off"
+      },
+      {
+        "key": "finding:setting:demo-users",
+        "source": "security",
+        "text": "Demo users are enabled"
+      },
+      {
+        "key": "requirement:1da5a6",
+        "source": "traceability",
+        "text": "1da5a6 Manager approves an order (UC003) is partial (milestone M1 - example)"
+      }
+    ],
+    "risks": [
+      {
+        "key": "lint:Security",
+        "source": "quality",
+        "text": "Security: 0 error(s), 3 warning(s) in the lint rules (score 90)"
+      },
+      {
+        "key": "lint:Architecture",
+        "source": "quality",
+        "text": "Architecture: 0 error(s), 2 warning(s) in the lint rules (score 94)"
+      },
+      {
+        "key": "mendix-line",
+        "source": "dependencies",
+        "text": "Mendix 11.12.0's release line is not in mxcli's registry: check its support status"
+      },
+      {
+        "key": "modules-behind",
+        "source": "dependencies",
+        "text": "6 Marketplace module(s) have a newer compatible version"
+      },
+      {
+        "key": "finding:constant-secret:ExampleMod.ApiKey",
+        "source": "security",
+        "text": "Constant `ExampleMod.ApiKey` is named like a secret and has a default"
+      },
+      {
+        "key": "untested:M1 - example",
+        "source": "traceability",
+        "text": "milestone M1 - example: 3 requirement(s) built but proven by no test or journey"
+      }
+    ],
+    "accepted": [
+      {
+        "key": "release:entity:ExampleMod.Customer",
+        "source": "release",
+        "text": "GUID changed under the same name: the runtime treats it as another entity, drops the table with all its rows and creates an empty one — destroys data stored in production",
+        "note": "signed off: test only"
+      },
+      {
+        "key": "requirement:813e4a",
+        "source": "traceability",
+        "text": "813e4a Nightly export to finance (UC005) is not traceable (milestone M1 - example)",
+        "note": "signed off: export dropped from M1 by PO (test sign-off)"
+      }
+    ],
+    "admin": [
+      {
+        "key": "constant:ExampleMod.ApiBaseUrl",
+        "source": "configuration",
+        "text": "Set `ExampleMod.ApiBaseUrl` (wrong unless overridden)"
+      },
+      {
+        "key": "constant:ExampleMod.ApiKey",
+        "source": "configuration",
+        "text": "Set `ExampleMod.ApiKey` and rotate the committed value"
+      },
+      {
+        "key": "constant:ExampleMod.NoDefault",
+        "source": "configuration",
+        "text": "Set `ExampleMod.NoDefault` (must be set)"
+      }
+    ],
+    "sources": [
+      {
+        "kind": "quality",
+        "assessed": true,
+        "decides": true
+      },
+      {
+        "kind": "release",
+        "assessed": true,
+        "decides": true
+      },
+      {
+        "kind": "dependencies",
+        "assessed": true,
+        "decides": true
+      },
+      {
+        "kind": "configuration",
+        "assessed": true,
+        "decides": true
+      },
+      {
+        "kind": "security",
+        "assessed": true,
+        "decides": true
+      },
+      {
+        "kind": "tests",
+        "assessed": false,
+        "note": "no test results were read (report tests --run, or --junit) — No microflow tests were found (no tests/ beside the project, no --tests, no --junit).",
+        "decides": true
+      },
+      {
+        "kind": "traceability",
+        "assessed": true,
+        "decides": true
+      },
+      {
+        "kind": "performance",
+        "assessed": false,
+        "note": "not given: no journeys were measured",
+        "decides": false
+      },
+      {
+        "kind": "architecture",
+        "assessed": true,
+        "decides": false
+      }
+    ],
+    "notCovered": [
+      "Behaviour on the production infrastructure, and load beyond the measured journeys.",
+      "Hosting: TLS, HTTP security headers, network rules, the deployment's own constant values and scheduled-event switches.",
+      "Backups, and a restore that was actually tried.",
+      "Licences: the Mendix runtime licence and third-party terms.",
+      "A penetration test, and a review of Java and JavaScript code the model does not show."
+    ],
+    "milestone": "M1 - example",
+    "budgetMs": 1000
+  }
+}

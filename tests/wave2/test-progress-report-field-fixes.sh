@@ -26,6 +26,12 @@
 #       threshold, reads it as cold; the copy does not list the original's sessions.
 #   F16 files skipped by the 300-file cap are recorded as "no": a cached run never reads more files than the uncached one.
 #   F17 with exec log rows the Stage 4 to 5 switch follows the log; an earlier exec.sh call in the session log is ignored.
+#   F18 two session logs that share history (a forked or resumed session): each response, prompt and compaction counts
+#       once across them, and the Source note names the overlap (#877).
+#   F19 dated list prices (#878): Opus 5.5 at $4 / $5 5m write / $8 1h write / $0.20 read / $20 out, 1-hour writes priced
+#       at their own rate from usage.cache_creation, the "as of" date on the page, and a 5-column rates file still applies
+#       (1-hour writes then at 2x its input). Exception to "invented" above: the three usage objects in F19 are captured
+#       verbatim (counters only) from real claude-opus-5-5 Claude Code session logs; ids and timestamps are invented.
 #
 # Usage: bash tests/wave2/test-progress-report-field-fixes.sh
 
@@ -510,6 +516,77 @@ t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(sys.argv[1], encoding="utf-
 assert "Stage 5 is 10 Oct" in t and "12 Oct" not in t.split("Detected starts")[1][:30], "session log should set the switch on the 10th"
 PYEOF17B
 
+echo "F18 a forked or resumed session: two logs sharing history count each response once (#877)"
+P18="$WORK/proj18"; mkproj "$P18"; mkdir -p "$WORK/logs18"
+"$PY" - "$WORK/logs18" <<'PYEOF18MK'
+import json, sys
+d = sys.argv[1]
+def recs(ids, prompts):
+    out = [{"type": "user", "uuid": u, "timestamp": "2026-10-10T10:%02d:00Z" % n, "message": {"role": "user", "content": "ask %d" % n}} for n, u in enumerate(prompts)]
+    out.append({"type": "system", "uuid": "c1", "timestamp": "2026-10-10T10:30:00Z", "compactMetadata": {"preTokens": 150000, "postTokens": 9000, "trigger": "auto"}})
+    for i in ids:
+        out.append({"type": "assistant", "uuid": "a%d" % i, "timestamp": "2026-10-10T11:%02d:00Z" % i, "message": {"id": "msg_%d" % i, "model": "claude-opus-4-7",
+            "usage": {"input_tokens": 10, "output_tokens": 100, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 50},
+            "content": [{"type": "tool_use", "id": "tu_%d" % i, "name": "Bash", "input": {"command": "ls"}}]}})
+        out.append({"type": "user", "uuid": "r%d" % i, "timestamp": "2026-10-10T11:%02d:01Z" % i, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu_%d" % i, "content": "ok"}]}})
+    return "\n".join(json.dumps(r) for r in out)
+open(d + "/a.jsonl", "w").write(recs(range(10), ["p1", "p2"]))          # the original session
+open(d + "/b.jsonl", "w").write(recs(range(12), ["p1", "p2", "p3"]))    # its fork: same history, two more responses, one more prompt
+open(d + "/c.jsonl", "w").write(recs(range(12), ["p1", "p2", "p3"]))    # a second copy of the fork: 12 distinct ids now in more than one log
+PYEOF18MK
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P18" --out "$WORK/out18/r.html" --session-log "$WORK/logs18/a.jsonl" --session-log "$WORK/logs18/b.jsonl" >/dev/null 2>&1
+"$PY" - "$WORK/out18/r.html" <<'PYEOF18' && ok "two logs sharing 10 of 12 responses: 12 requests, 3 prompts, 1 compaction, overlap named in Source" || bad "responses shared by two logs are counted once (expected 12 requests, not 22)"
+import re, sys
+t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(sys.argv[1], encoding="utf-8").read()))
+assert "for 12 requests" in t, "request count not 12"
+assert re.search(r"\b1 Compactions\b", t), "compaction counted twice"
+assert re.search(r"\b3 Your prompts\b", t), "prompts not counted once per uuid"
+assert "10 response(s) appeared in more than one session file" in t, "overlap not named in the Source note"
+PYEOF18
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P18" --out "$WORK/out18/c.html" --session-log "$WORK/logs18/a.jsonl" --session-log "$WORK/logs18/b.jsonl" --session-log "$WORK/logs18/c.jsonl" >/dev/null 2>&1
+"$PY" - "$WORK/out18/c.html" <<'PYEOF18C' && ok "three logs: 12 requests, and the overlap counts the 12 distinct shared responses, not the 22 extra copies" || bad "overlap counts distinct responses in more than one log (expected 12, not 22)"
+import re, sys
+t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(sys.argv[1], encoding="utf-8").read()))
+assert "for 12 requests" in t, "request count not 12"
+assert "12 response(s) appeared in more than one session file" in t, "overlap should be 12 distinct responses"
+PYEOF18C
+
+echo "F19 dated list prices; 1-hour cache writes priced at their own rate; 5-column rates files still work (#878)"
+P19="$WORK/proj19"; mkproj "$P19"; mkdir -p "$WORK/logs19" "$WORK/out19"
+"$PY" - "$WORK/logs19/s.jsonl" <<'PYEOF19MK'
+import json, sys
+# usage objects captured from real claude-opus-5-5 session logs (counters verbatim; the rest of each record dropped)
+U = [{"input_tokens": 2, "cache_creation_input_tokens": 619, "cache_read_input_tokens": 475138, "output_tokens": 231, "service_tier": "standard",
+      "cache_creation": {"ephemeral_1h_input_tokens": 619, "ephemeral_5m_input_tokens": 0}, "inference_geo": "global", "speed": "standard"},
+     {"input_tokens": 1, "cache_creation_input_tokens": 687964, "cache_read_input_tokens": 62894, "output_tokens": 699, "service_tier": "standard",
+      "cache_creation": {"ephemeral_1h_input_tokens": 687964, "ephemeral_5m_input_tokens": 0}, "inference_geo": "global", "speed": "standard"},
+     {"input_tokens": 4, "cache_creation_input_tokens": 171555, "cache_read_input_tokens": 56459, "output_tokens": 165, "service_tier": "standard",
+      "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 171555}, "inference_geo": "global", "speed": "standard"}]
+open(sys.argv[1], "w").write("".join(json.dumps({"type": "assistant", "uuid": "a%d" % i, "timestamp": "2026-10-10T11:%02d:00Z" % i,
+    "message": {"id": "msg_%d" % i, "model": "claude-opus-5-5", "usage": u, "content": []}}) + "\n" for i, u in enumerate(U)))
+PYEOF19MK
+"$PY" - "$GEN" "$WORK/logs19/s.jsonl" <<'PYEOF19' && ok "captured opus-5-5 usage: read-heavy \$0.2472 -> \$0.1046, 1h write \$4.3487 -> \$5.5303, 5m write \$1.1046 -> \$0.8724" || bad "dated prices and 1-hour write rate"
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("pr", sys.argv[1]); pr = importlib.util.module_from_spec(sp); sp.loader.exec_module(pr)
+ms = sorted(pr.scan_transcript(sys.argv[2])["msgs"], key=lambda m: m["id"])
+old = lambda m: (m["in"] * 5 + m["cw"] * 6.25 + m["cr"] * 0.50 + m["out"] * 25) / 1e6   # master's placeholder rates, one write rate
+new = [pr.cost_of(m, m["model"], pr.DEFAULT_RATES) for m in ms]
+assert [round(old(m), 4) for m in ms] == [0.2472, 4.3487, 1.1046], [old(m) for m in ms]
+assert [round(c, 4) for c in new] == [0.1046, 5.5303, 0.8724], new          # 4 in / 5 5m / 8 1h / 0.20 read / 20 out
+assert [m["cw1h"] for m in ms] == [619, 687964, 0], "1-hour writes not read from usage.cache_creation"
+assert pr.rate_for("claude-opus-4-8", pr.DEFAULT_RATES)[:4] == (5.0, 6.25, 0.50, 25.0), "older Opus lost its own price"
+assert pr.rate_for("claude-sonnet-5-5", pr.DEFAULT_RATES) == (2.0, 2.5, 0.10, 10.0, 4.0)
+assert pr.rate_for("claude-mythos-preview", pr.DEFAULT_RATES) is None, "a model with no published price must stay unpriced"
+m = dict(ms[1]); del m["cw1h"]                                              # a log without the split: all writes at the 5-minute rate
+assert round(pr.cost_of(m, m["model"], pr.DEFAULT_RATES), 4) == 3.4664, pr.cost_of(m, m["model"], pr.DEFAULT_RATES)
+PYEOF19
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P19" --out "$WORK/out19/r.html" --session-log "$WORK/logs19/s.jsonl" >/dev/null 2>&1
+has "$WORK/out19/r.html" "estimate at list prices as of 20[0-9-]*" "the cost figure carries the as-of date of the built-in prices"
+mkdir -p "$P19/.claude"; printf '*opus* 4 5 0.2 20   # a 5-column rates file\n' > "$P19/.claude/progress-report-rates.txt"
+CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P19" --out "$WORK/out19/f.html" --session-log "$WORK/logs19/s.jsonl" >/dev/null 2>&1
+has "$WORK/out19/f.html" "estimate at the rates in your rates file" "a 5-column rates file is still read and named as the source"
+has "$WORK/out19/f.html" "\*opus\* 4 in, 5 write (8 1h)" "the 5-column file's 1-hour write is 2x its input"
+
 echo "F14 autoreload keeps the view, waits for idle and can be paused"
 P14="$WORK/proj14"; mkproj "$P14"; mkdir -p "$P14/.claude/loop"
 NOWU="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -518,7 +595,7 @@ CLAUDE_CONFIG_DIR="$EMPTY" "$PY" "$GEN" "$P14" --out "$WORK/out14/r.html" >/dev/
 has "$WORK/out14/r.html" "history.scrollRestoration='manual'" "scrollRestoration is set to manual"
 has "$WORK/out14/r.html" "sessionStorage" "scroll position and open details go to sessionStorage"
 has "$WORK/out14/r.html" "id=livebtn" "Pause control present"
-has "$WORK/out14/r.html" "Live &middot; refreshes every 30 s" "live indicator present"
+has "$WORK/out14/r.html" "Updates after each build step" "live indicator says the page updates after each build step"
 [ "$(grep -c 'id=stamp' "$WORK/out14/r.html")" -eq 1 ] && ok "exactly one id=stamp on the live page (#479)" || bad "id=stamp count $(grep -c 'id=stamp' "$WORK/out14/r.html")"
 grep 'id=stamp' "$WORK/out14/r.html" | grep -q "Last updated.*id=livetxt.*id=livebtn" && ok "the autoreload finds its stamp: Last updated and the live controls share the one id=stamp line" || bad "autoreload stamp line"
 for _id in livetxt livebtn; do [ "$(grep -o "id=$_id\b" "$WORK/out14/r.html" | wc -l | tr -d ' ')" -eq 1 ] && ok "id=$_id is unique" || bad "id=$_id not unique"; done

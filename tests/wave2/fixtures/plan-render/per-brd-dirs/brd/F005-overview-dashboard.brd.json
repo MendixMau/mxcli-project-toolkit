@@ -1,0 +1,193 @@
+{
+  "id": "F005",
+  "title": "Overview with filters and dashboard",
+  "modules": [
+    "PurchaseRequests"
+  ],
+  "actors": [
+    "Requester",
+    "Approver",
+    "SeniorApprover",
+    "Finance",
+    "Administrator"
+  ],
+  "useCases": [
+    {
+      "id": "UC501",
+      "title": "Find requests with filters",
+      "actors": [
+        "Approver",
+        "SeniorApprover",
+        "Finance",
+        "Administrator"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. User opens All requests",
+        "2. Filters by status, cost centre, band, requester, date range, text",
+        "3. Opens a request"
+      ],
+      "acceptanceCriteria": [
+        "Grid shows number, title, requester, cost centre, total, band, status, submitted on",
+        "Default sort newest first"
+      ],
+      "screens": [
+        "PurchaseRequest_Overview"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC502",
+      "title": "See my requests",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Requester opens My requests",
+        "2. Filters by status"
+      ],
+      "acceptanceCriteria": [
+        "Only own requests are listed (entity access)"
+      ],
+      "screens": [
+        "PurchaseRequest_MyOverview"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC503",
+      "title": "Dashboard",
+      "actors": [
+        "Requester",
+        "Approver",
+        "SeniorApprover",
+        "Finance",
+        "Administrator"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. User signs in and lands on the dashboard"
+      ],
+      "acceptanceCriteria": [
+        "Tiles: my drafts, my pending, my open tasks, approved-not-ordered, EUR approved this month",
+        "Count and total per status",
+        "My task inbox opens the task page"
+      ],
+      "screens": [
+        "Dashboard"
+      ],
+      "status": "proposed"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "DashboardStats",
+      "module": "PurchaseRequests",
+      "persistent": false,
+      "attributes": [
+        {
+          "name": "MyDrafts",
+          "type": "Integer",
+          "mandatory": false
+        },
+        {
+          "name": "MyPending",
+          "type": "Integer",
+          "mandatory": false
+        },
+        {
+          "name": "MyOpenTasks",
+          "type": "Integer",
+          "mandatory": false
+        },
+        {
+          "name": "ApprovedNotOrdered",
+          "type": "Integer",
+          "mandatory": false
+        },
+        {
+          "name": "ApprovedThisMonth",
+          "type": "Decimal",
+          "mandatory": false
+        }
+      ],
+      "auditFields": []
+    },
+    {
+      "name": "StatusSummary",
+      "module": "PurchaseRequests",
+      "persistent": false,
+      "attributes": [
+        {
+          "name": "Status",
+          "type": "Enumeration",
+          "mandatory": false,
+          "enumeration": "RequestStatus"
+        },
+        {
+          "name": "RequestCount",
+          "type": "Integer",
+          "mandatory": false
+        },
+        {
+          "name": "TotalAmount",
+          "type": "Decimal",
+          "mandatory": false
+        }
+      ],
+      "auditFields": [],
+      "associations": [
+        {
+          "name": "StatusSummary_DashboardStats",
+          "target": "DashboardStats",
+          "type": "ManyToOne",
+          "owner": "StatusSummary"
+        }
+      ]
+    }
+  ],
+  "businessRules": [
+    {
+      "id": "BR-10",
+      "rule": "Requesters see only their own requests; approvers, finance and admin see all",
+      "trigger": "any retrieve",
+      "onViolation": "entity access XPath"
+    }
+  ],
+  "pages": [
+    {
+      "name": "PurchaseRequest_Overview",
+      "module": "PurchaseRequests",
+      "purpose": "All requests grid with filters"
+    },
+    {
+      "name": "PurchaseRequest_MyOverview",
+      "module": "PurchaseRequests",
+      "purpose": "My requests grid"
+    },
+    {
+      "name": "Dashboard",
+      "module": "PurchaseRequests",
+      "purpose": "Home page per role: tiles, status table, task inbox"
+    }
+  ],
+  "microflows": [
+    {
+      "name": "DS_Dashboard_Stats",
+      "module": "PurchaseRequests",
+      "purpose": "Compute tiles and status summary for the current user"
+    }
+  ],
+  "openQuestions": [],
+  "sourceKB": [
+    "KB_PR_Requirements.md"
+  ],
+  "provenance": "interview"
+}

@@ -42,10 +42,13 @@
 #       i mixed: confirmed `MyFirstModule` installed + PA1 "Buy (unverified)" -> PENDING with
 #         "confirmed: 1 of 1 confirmed Buy installed" alongside
 #       j mixed: confirmed `Encryption` missing + an unresolved row -> FAIL (dominates)
+#   T15 (#685) exact Verdict/Decision column beats a 'Verdict notes' one left of it (no false
+#       'PASS 0 of 0'); 'Build - no Buy' only -> PASS, 'Build + Buy' stays unresolved
 #   T14 project-bin/exec.sh (beside the subject): a domain-model script is refused on a FAIL,
 #       before the snapshot; a PASS goes on and is remembered (.claude/loop/marketplace-ok.txt,
 #       next exec does not read SHOW MODULES); a non-domain script is not checked;
-#       PENDING warns and goes on; MXTK_MKT_OVERRIDE lets it through and lands in BUILD-LOG
+#       PENDING warns and goes on; MXTK_MKT_OVERRIDE lets it through and lands in BUILD-LOG;
+#       a waiver removed after a cached PASS makes exec recheck (#685)
 # Keep bash-3.2 compatible.
 set -uo pipefail
 
@@ -238,6 +241,35 @@ case "$V" in *"PENDING — 1 Buy row(s)"*"not resolved"*"; confirmed: 1 of 1 con
 P="$(printf '%s\n%s\n%s\n' "$H_V" '| field encryption | `Encryption` module (marketplace) | **Buy** | — |' "$R_BB" | mkraw t13j "$CAP_MKT")"; V="$(lib "$P")"
 case "$V" in *"FAIL — 0 of 1 confirmed Buy installed; NOT INSTALLED: Encryption"*"also 1 Buy row(s)"*"not resolved"*) ok "T13j mixed with a missing confirmed Buy: FAIL dominates" ;; *) bad "T13j: $V" ;; esac
 
+echo "== T15: verdict column choice, negative Buy mentions (#685) =="
+# Fit-gap shapes are authored markdown, not tool output: header/rows are written by hand to
+# mirror T13's s3ab shapes; the SHOW MODULES replay is still the verbatim capture.
+H_VN='| Capability | Verdict notes | Mendix approach | Verdict |
+|---|---|---|---|'
+R_VN='| field encryption | needs the module | `Encryption` module (marketplace) | **Buy** |'
+P="$(printf '%s\n%s\n' "$H_VN" "$R_VN" | mkraw t15a "$CAP_MKT")"; V="$(lib "$P")"
+case "$V" in *"PASS — 0 of 0"*) bad "T15a: false green, Verdict notes won: $V" ;; *"FAIL — 0 of 1 confirmed Buy installed; NOT INSTALLED: Encryption"*) ok "T15a: exact Verdict column beats 'Verdict notes' left of it" ;; *) bad "T15a: $V" ;; esac
+H_DN='| Capability | Decision notes | Mendix approach | Decision |
+|---|---|---|---|'
+P="$(printf '%s\n%s\n' "$H_DN" "$R_VN" | mkraw t15b "$CAP_MKT")"; V="$(lib "$P")"
+case "$V" in *"NOT INSTALLED: Encryption"*) ok "T15b: exact Decision column beats 'Decision notes'" ;; *) bad "T15b: $V" ;; esac
+H_VD='| Capability | Verdict (Buy/Build) | Mendix approach | Decision |
+|---|---|---|---|'
+R_VD='| field encryption | **Buy** | `Encryption` module (marketplace) | Build |'
+P="$(printf '%s\n%s\n' "$H_VD" "$R_VD" | mkraw t15g "$CAP_MKT")"; V="$(lib "$P")"
+case "$V" in *"NOT INSTALLED: Encryption"*) ok "T15g: a prefix Verdict column beats an exact Decision column (no false green)" ;; *) bad "T15g: $V" ;; esac
+R_NOBUY1='| Orders | Entity `Order`, pages | Build - no Buy | custom |'
+R_NOBUY2='| Auth | Native login | **Native**, not Buy | — |'
+P="$(printf '%s\n%s\n%s\n' "$H_V" "$R_NOBUY1" "$R_NOBUY2" | mkraw t15c "$CAP_MKT")"; V="$(lib "$P")"
+case "$V" in *"PASS — 0 of 0: 2 row(s) in 1 verdict table(s)"*) ok "T15c: only 'Build - no Buy' / 'Native, not Buy' rows: PASS" ;; *) bad "T15c: $V" ;; esac
+P="$(printf '%s\n%s\n%s\n' "$H_V" "$R_NOBUY1" '| Upload | File widget | Build + Buy (decide) | x |' | mkraw t15d "$CAP_MKT")"; V="$(lib "$P")"
+unres "T15d 'Build + Buy (decide)' beside a negative row" "$V" 1
+P="$(printf '%s\n%s\n' "$H_V" '| Upload | File widget | Build, no Buy; otherwise **Buy** | x |' | mkraw t15e "$CAP_MKT")"; V="$(lib "$P")"
+unres "T15e negative then positive Buy" "$V" 1
+
+P="$(printf '%s\n%s\n' "$H_V" '| Upload | File widget | No Buy | x |' | mkraw t15f "$CAP_MKT")"; V="$(lib "$P")"
+unres "T15f 'No Buy' (a Buy mention outside a Build/Config/Native/Gap verdict)" "$V" 1
+
 echo "== T14: exec.sh refuses a domain-model script on a FAIL, before the snapshot =="
 TK="$(cd "$(dirname "$GC")/.." && pwd)"
 EXEC_SH="$TK/project-bin/exec.sh"
@@ -299,11 +331,21 @@ else
   runx "$E" ./bin/exec.sh domain.mdl; RC=$?
   grep -q 'Marketplace install gate' "$WORK/xout" && bad "T14 PASS: refused" || ok "PASS: domain-model script goes on (rc $RC)"
   [ "$(snaps "$E")" -ge 1 ] && ok "PASS: the exec reached its snapshot" || bad "T14 PASS: never reached the snapshot: $(tail -5 "$WORK/xout")"
-  [ "$(cat "$E/.claude/loop/marketplace-ok.txt" 2>/dev/null)" = "myfirstmodule " ] && ok "PASS remembered for this confirmed list" || bad "T14: no marketplace-ok.txt"
+  [ "$(cat "$E/.claude/loop/marketplace-ok.txt" 2>/dev/null)" = "myfirstmodule |" ] && ok "PASS remembered for this confirmed list" || bad "T14: no marketplace-ok.txt"
   n1="$(wc -l < "$E/SHOWN" 2>/dev/null | tr -d ' ')"
   runx "$E" ./bin/exec.sh domain.mdl
   n2="$(wc -l < "$E/SHOWN" 2>/dev/null | tr -d ' ')"
   [ "${n1:-0}" -ge 1 ] && [ "$n1" = "$n2" ] && ok "second exec: SHOW MODULES not read again ($n1 read)" || bad "T14: SHOW MODULES reads $n1 -> $n2"
+
+  # #685: a PASS cached under a waiver goes stale when the waiver line is removed.
+  E="$WORK/x4"; mkexec "$E" "$CAP_MKT" '| field encryption | `Encryption` module (marketplace) | **Buy** | — |'
+  printf '# PROJECT\n\nWaived marketplace Encryption: the client licenses it separately\n' > "$E/PROJECT.md"
+  runx "$E" ./bin/exec.sh domain.mdl; RC=$?
+  grep -q 'Marketplace install gate' "$WORK/xout" && bad "T14 waived: refused" || ok "waived Buy: domain-model script goes on (rc $RC)"
+  [ "$(cat "$E/.claude/loop/marketplace-ok.txt" 2>/dev/null)" = "encryption |waived marketplace encryption " ] && ok "waived PASS cached with the waiver in its key" || bad "T14 waived: cache is [$(cat "$E/.claude/loop/marketplace-ok.txt" 2>/dev/null)]"
+  printf '# PROJECT\n' > "$E/PROJECT.md"
+  runx "$E" ./bin/exec.sh domain.mdl; RC=$?
+  grep -q '✗ Marketplace install gate: refusing' "$WORK/xout" && ok "waiver removed after a cached PASS: exec rechecks and refuses" || bad "T14: stale cache let it through (rc $RC)"
 
   E="$WORK/x3"; mkexec "$E" "$CAP_MKT" "$R_UNVER"
   runx "$E" ./bin/exec.sh domain.mdl; RC=$?

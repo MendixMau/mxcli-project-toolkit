@@ -124,9 +124,9 @@ def check():
         ))
     elif widgets_seen >= VOCAB_MIN_WIDGETS and data_seen == 0:
         violations.append(violation(
-            message="PERF002 saw {} widgets and not one widget_type matches a data-widget candidate ({}). The vocabulary needs probing; this rule inspected NOTHING.".format(widgets_seen, ", ".join(DATA_WIDGET_CANDIDATES)),
+            message="PERF002 saw {} widgets in the linted modules and none is a data widget ({}): either no page with a data view, list view or data grid is built yet, or this Mendix version spells them differently. This rule inspected NOTHING.".format(widgets_seen, ", ".join(DATA_WIDGET_CANDIDATES)),
             location=location(module="_rule", document_type="Page", document_name="PERF002"),
-            suggestion="Probe: sqlite3 .mxcli/catalog.db \"SELECT DISTINCT WidgetType FROM widgets ORDER BY 1;\" and add the data-container spellings to DATA_WIDGET_CANDIDATES at the top of this rule.",
+            suggestion="Probe: sqlite3 .mxcli/catalog.db \"SELECT WidgetType, COUNT(*) FROM widgets GROUP BY 1 ORDER BY 1;\" If data-view, list-view or data-grid types are listed (for example in Marketplace modules, whose widgets never reach this rule), the vocabulary is right: no data page is built yet, so build one and lint again. Add spellings to DATA_WIDGET_CANDIDATES at the top of this rule only if no such type appears anywhere.",
         ))
     elif data_seen >= 3 and with_parent == 0:
         violations.append(violation(

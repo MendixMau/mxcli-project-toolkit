@@ -102,7 +102,7 @@ async function launchBrowserAt(x, y, w, h, { videoDir = null, trace = false, mob
   const browser = await chromium.launch(launchOpts);
   // mobile:true → use the real Playwright device profile (iPhone 14 by default).
   // This gives the correct UA, viewport, deviceScaleFactor and touch flags so the
-  // Mendix app's device-routing sends the user to the FieldScan (PhoneScan) home.
+  // Mendix app's device-routing sends the user to its phone home page.
   const device = mobile ? devices[deviceName] || devices['iPhone 14'] : {};
   const context = await browser.newContext({
     ...device,
@@ -331,6 +331,29 @@ async function login(page) {
   for (const id of identities) {
     for (let attempt = 1; attempt <= 3; attempt++) {
       const submitted = await loginOnce(page, id.user, id.pass);
+      // The app opened already signed in: no login form, so NO credential was sent and the
+      // session belongs to whoever the app chose (anonymous access, or a dev auto-login that
+      // is often the administrator). It is NOT the configured identity, and reporting
+      // `user: id.user` here made LOOK, design-audit and journeys certify an admin session
+      // as a persona run (#859). Fail loudly — unless the project declared it has no login
+      // (cfg.allowNoLogin), in which case the run is ok but carries no persona.
+      // The fallback identity is not tried: it would land on the same session.
+      if (submitted === ALREADY_IN) {
+        if (cfg.allowNoLogin) {
+          console.log('    ⚠ no login form: the app opened already signed in (ALLOW_NO_LOGIN) — ' +
+                      'running as the app\'s own session, not as any configured persona');
+          return { ok: true, user: NO_LOGIN_USER, usedFallback: false, noLogin: true,
+                   reason: 'no login form; ALLOW_NO_LOGIN set' };
+        }
+        reason = `no login form: the app at ${cfg.baseUrl}/ opened already signed in and ` +
+          `${cfg.baseUrl}/login.html showed no form either, so no ` +
+          `credential was sent and the session is not "${id.user}" (anonymous access or a dev ` +
+          'auto-login, often the administrator). Nothing measured here would be the persona\'s. ' +
+          'Turn the auto-login off, or set ALLOW_NO_LOGIN=1 (or allowNoLogin: true in ' +
+          'project.config.js) for an app that really has no sign-in.';
+        console.log(`    ✗ login as "${id.user}" NOT DONE: ${reason}`);
+        return { ok: false, user: NO_LOGIN_USER, usedFallback: false, fault: true, noLogin: true, reason };
+      }
       if (!submitted) {
         // Login form never rendered — no credentials sent, no attempt burned.
         // Safe to wait for the client to settle and try again.
@@ -402,7 +425,13 @@ async function logout(page) {
 
 // Submits one set of credentials. Returns true only if they were actually sent,
 // so the caller can distinguish "rejected" (never retry) from "form never
-// appeared" (safe to retry — no login attempt was consumed).
+// appeared" (safe to retry — no login attempt was consumed). Returns ALREADY_IN
+// when the app is showing with no form at all: nothing was sent, and the session
+// is not ours (#859) — it used to return true here, i.e. "submitted".
+const ALREADY_IN = 'already-in';
+// The `user` a no-login session reports: never a configured name, so no identity
+// check (assertIdentity, personaMismatch) can match it to a persona.
+const NO_LOGIN_USER = '(no login: session opened by the app)';
 async function loginOnce(page, user, pass) {
   let submitted = false;
   await page.context().clearCookies();
@@ -414,10 +443,18 @@ async function loginOnce(page, user, pass) {
     .waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(600).catch(() => {});
   const pwField = page.locator('#passwordInput, input[type=password]').first();
-  // Already inside the app (no form at all) — nothing to submit.
+  // Already inside the app (no form at all) — nothing submitted, and nobody signed in by us.
+  // An app with anonymous access (or a dev auto-login) lands here while its login page still
+  // exists, so try /login.html first, as page-audit.js does; only when that has no form either
+  // is the session the app's own (#859).
   if (!(await page.locator('#passwordInput, input[type=password]').count().catch(() => 0))
       && await page.locator('.mx-page').first().isVisible({ timeout: 1000 }).catch(() => false)) {
-    return true;
+    // The opt-in wins: Mendix serves a form at /login.html for every app, so trying it first
+    // would make ALLOW_NO_LOGIN unreachable (#886 re-review).
+    if (cfg.allowNoLogin) return ALREADY_IN;
+    await page.goto(cfg.baseUrl + '/login.html', { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await pwField.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    if (!(await pwField.isVisible().catch(() => false))) return ALREADY_IN;
   }
   if (await pwField.isVisible({ timeout: 5000 }).catch(() => false)) {
     // Use fill() directly — fast, skips humanMove bezier for the login form
@@ -435,7 +472,7 @@ async function loginOnce(page, user, pass) {
   }
   // Wait for the SPA to actually finish routing into the app shell — NOT a fixed
   // sleep. Device-agnostic: desktop shows the nav tree / copilot; the PHONE
-  // layout has neither (it auto-routes to the FieldScan tiles), so we accept any
+  // layout has neither (it auto-routes to the phone home tiles), so we accept any
   // real app content and only require that we've left the login page.
   // The selector list is cfg.readySelectors (project.config), not a literal:
   // three of the five entries here were this project's own widget names.
@@ -458,7 +495,8 @@ async function loginOnce(page, user, pass) {
 // The fallback stays available (a credential problem should degrade to a
 // reported finding, not a zero-coverage run) but it can no longer be silent.
 function assertIdentity(li, A) {
-  A('[UI] logged in', li.ok, li.user || li.reason);
+  // On failure show WHY (e.g. "no login form: …"), not the placeholder user name (#859 review).
+  A('[UI] logged in', li.ok, li.ok ? li.user : (li.reason || li.user));
   A(`[UI] running as configured identity "${cfg.user}"`,
     li.ok && !li.usedFallback && li.user === cfg.user,
     li.usedFallback
@@ -630,8 +668,109 @@ async function screenshotEl(page, selector, file) {
   return true;
 }
 
+// A full-height shot (#812). `fullPage: true` measures the DOCUMENT, and Atlas_SideBar /
+// Atlas_TopBar (mx 11.8) scroll an inner `.mx-scrollcontainer-center` inside a viewport-tall
+// document: measured 1244 px of content behind a 900 px document, shot cut at 900. Atlas_Default
+// scrolls the document, and that shape keeps the plain fullPage path. When an element scrolls,
+// the viewport is grown by its hidden height (width unchanged, so no breakpoint moves), the shot
+// is taken, and the viewport is restored. Returns a record, never a bare boolean: `complete` is
+// false when the capture still came up short, so a cropped shot says so on its own record.
+const SHOT_MAX_PX = 16000;   // Chromium's texture limit is 16384; past this the shot is cut and says so
+const SHOT_ATTR = 'data-mxtk-shot-root';
+// Picks the page's scroll root: the OUTERMOST element that scrolls vertically, hides content and
+// spans at least half the viewport. A fixed-height grid body inside the Atlas centre also
+// qualifies on size, but it sits inside the centre, so the centre wins. The pick is tagged, so
+// it is the same element that is re-measured after the window grows.
+async function pickScrollRoot(page) {
+  return page.evaluate((attr) => {
+    for (const el of document.querySelectorAll(`[${attr}]`)) el.removeAttribute(attr);
+    const cands = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const oy = getComputedStyle(el).overflowY;
+      if (oy !== 'auto' && oy !== 'scroll') continue;
+      if (el.scrollHeight - el.clientHeight > 4 && el.clientHeight >= innerHeight / 2) cands.push(el);
+    }
+    const outer = cands.filter(el => !cands.some(o => o !== el && o.contains(el)));
+    outer.sort((a, b) => b.clientHeight - a.clientHeight);
+    const el = outer[0];
+    if (el) el.setAttribute(attr, '1');
+    return { root: el ? `${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/)[0]}` : null,
+             contentPx: el ? el.scrollHeight : null, clientPx: el ? el.clientHeight : null,
+             docPx: document.documentElement.scrollHeight };
+  }, SHOT_ATTR).catch(() => ({ root: null, docPx: null }));
+}
+// The tagged root's own numbers now (null when it is gone).
+async function measureRoot(page) {
+  return page.evaluate((attr) => {
+    const el = document.querySelector(`[${attr}]`);
+    return { contentPx: el ? el.scrollHeight : null, clientPx: el ? el.clientHeight : null,
+             docPx: document.documentElement.scrollHeight };
+  }, SHOT_ATTR).catch(() => ({ contentPx: null, clientPx: null, docPx: null }));
+}
+// One retry: under load Chromium can answer "Unable to capture screenshot" once, and the old
+// `.catch(() => {})` then left no file and no word about it (seen 1 in 10 fixture runs on 4 busy CPUs).
+async function screenshotRetry(page, opts) {
+  try { await page.screenshot(opts); }
+  catch (e) { await page.waitForTimeout(300); await page.screenshot(opts); }
+}
 async function fullPageShot(page, file) {
-  await page.screenshot({ path: file, fullPage: true }).catch(() => {});
+  const vp = page.viewportSize();
+  const pick = await pickScrollRoot(page);
+  const rec = { file, scrollRoot: pick.root || 'document', documentPx: pick.docPx,
+                contentPx: pick.root ? pick.contentPx : pick.docPx, capturedPx: null, method: 'fullPage', complete: null };
+  // A Node-side wait, not requestAnimationFrame: a page with scripting off (a saved MHTML) never
+  // runs rAF, and reading scrollHeight forces layout anyway. The wait is for the app's resize handlers.
+  const settle = () => page.waitForTimeout(250);
+  let grown = false;
+  if (pick.root && vp) {
+    try {
+      let m = { contentPx: pick.contentPx, clientPx: pick.clientPx };
+      // Grown up to three times: content tied to the viewport height can grow with it.
+      for (let i = 0; i < 3; i++) {
+        const left = m.contentPx - m.clientPx;
+        if (left <= 4) break;
+        const cur = page.viewportSize();
+        const h = Math.min(SHOT_MAX_PX, cur.height + left);
+        if (h <= cur.height) break;
+        await page.setViewportSize({ width: cur.width, height: h });
+        await settle();
+        const n = await measureRoot(page);
+        // Viewport-tied means the root's own box grew with the window. A fixed-height scroller
+        // (a 480 px grid body) does not: growing the window would only add blank page below it.
+        if (n.clientPx == null || n.clientPx - m.clientPx < (h - cur.height) / 2) break;
+        grown = true; m = n;
+      }
+      if (grown) {
+        rec.method = 'viewport grown by the scroll root\'s hidden height, then fullPage';
+        await screenshotRetry(page, { path: file, fullPage: true });
+        rec.capturedPx = Math.max(page.viewportSize().height, m.docPx || 0);
+        rec.contentPx = m.contentPx;
+        rec.complete = m.contentPx - m.clientPx <= 4;   // the root's OWN leftover, not a re-pick
+      } else {
+        rec.method = 'fullPage (the scroller is not tied to the viewport; shot as it is)';
+      }
+    } catch (e) { rec.error = String(e.message).split('\n')[0]; }
+    finally {
+      if (page.viewportSize() && page.viewportSize().height !== vp.height) { await page.setViewportSize(vp).catch(() => {}); await settle().catch(() => {}); }
+      await page.evaluate((attr) => { for (const el of document.querySelectorAll(`[${attr}]`)) el.removeAttribute(attr); }, SHOT_ATTR).catch(() => {});
+    }
+    if (grown || rec.error) return rec;
+    rec.skippedScroller = pick.root; rec.scrollRoot = 'document'; rec.contentPx = pick.docPx;
+  }
+  await screenshotRetry(page, { path: file, fullPage: true }).then(async () => {
+    rec.capturedPx = (await measureRoot(page)).docPx; rec.complete = true;
+  }, (e) => { rec.error = String(e.message).split('\n')[0]; });
+  return rec;
+}
+
+// A refused save on Mendix is HTTP 551 with a `{"datavalidation":[…]}` body: designed validation
+// feedback, not a server error (#818, captured on mx 11.8: an empty required Title). Only that
+// exact shape is exempt. A 551 with any other body (or one whose body could not be read) stays a
+// 5xx: the safer reading, since an unknown 551 is not proven to be feedback.
+function isValidationFeedback(status, body) {
+  if (status !== 551) return false;
+  try { const o = JSON.parse(body); return !!o && typeof o === 'object' && Array.isArray(o.datavalidation); }
+  catch (e) { return false; }
 }
 
 async function computedStyles(page, checks) {
@@ -848,7 +987,7 @@ module.exports = {
   launchBrowser, launchBrowserAt, deviceProfiles: () => devices, injectCursor, injectOqlOverlay, showOqlResult,
   humanMove, humanClick, humanType, humanTypeKeys, humanScroll,
   navTo, ensureSidebar, copilotText, askCopilot, approveConfirmCard,
-  login, logout, assertIdentity, dismissModal, gotoTarget, visibleWithin,
-  screenshotEl, fullPageShot, computedStyles, oql, oqlRows, oqlScalar, oqlAliases, parseOqlOutput, scalarOf, mxcliBin, makeReporter,
+  login, loginOnce, ALREADY_IN, logout, assertIdentity, dismissModal, gotoTarget, visibleWithin,
+  screenshotEl, fullPageShot, isValidationFeedback, computedStyles, oql, oqlRows, oqlScalar, oqlAliases, parseOqlOutput, scalarOf, mxcliBin, makeReporter,
   ensureDirs, parseTokens, path, fs,
 };

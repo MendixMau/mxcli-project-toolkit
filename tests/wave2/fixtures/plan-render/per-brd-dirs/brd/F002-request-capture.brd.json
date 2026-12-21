@@ -1,0 +1,372 @@
+{
+  "id": "F002",
+  "title": "Purchase request capture with line items",
+  "modules": [
+    "PurchaseRequests"
+  ],
+  "actors": [
+    "Requester"
+  ],
+  "useCases": [
+    {
+      "id": "UC201",
+      "title": "Create a draft request",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Requester clicks New request",
+        "2. Fills title, justification, cost centre, needed-by, supplier suggestion",
+        "3. Adds line items (description, category, quantity, unit price)",
+        "4. Saves as draft"
+      ],
+      "acceptanceCriteria": [
+        "Request number PR-nnnnn assigned",
+        "Status Draft",
+        "Total = Σ quantity × unit price"
+      ],
+      "screens": [
+        "PurchaseRequest_NewEdit",
+        "LineItem_NewEdit"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC202",
+      "title": "Edit or delete a draft",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Requester opens own draft from My requests",
+        "2. Edits header or lines, or deletes the draft"
+      ],
+      "acceptanceCriteria": [
+        "Only Draft is editable (BR-03)",
+        "Only the owner can edit/delete"
+      ],
+      "screens": [
+        "PurchaseRequest_NewEdit"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC203",
+      "title": "Submit a request for approval",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Requester clicks Submit on a draft",
+        "2. System validates BR-02/BR-06, fixes the band (BR-04), sets Submitted, starts workflow PR_Approval"
+      ],
+      "acceptanceCriteria": [
+        "Status Submitted, band set, submitted-on set",
+        "Workflow instance running with first task for Approver"
+      ],
+      "screens": [
+        "PurchaseRequest_NewEdit",
+        "PurchaseRequest_Detail"
+      ],
+      "status": "proposed"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "PurchaseRequest",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "RequestNumber",
+          "type": "String",
+          "mandatory": true,
+          "length": 20,
+          "unique": true
+        },
+        {
+          "name": "Title",
+          "type": "String",
+          "mandatory": true,
+          "length": 200
+        },
+        {
+          "name": "Justification",
+          "type": "String",
+          "mandatory": true,
+          "length": 2000
+        },
+        {
+          "name": "NeededBy",
+          "type": "DateTime",
+          "mandatory": true
+        },
+        {
+          "name": "SupplierSuggestion",
+          "type": "String",
+          "mandatory": false,
+          "length": 200
+        },
+        {
+          "name": "Status",
+          "type": "Enumeration",
+          "mandatory": true,
+          "enumeration": "RequestStatus"
+        },
+        {
+          "name": "Band",
+          "type": "Enumeration",
+          "mandatory": false,
+          "enumeration": "ApprovalBand"
+        },
+        {
+          "name": "TotalAmount",
+          "type": "Decimal",
+          "mandatory": true
+        },
+        {
+          "name": "SubmittedOn",
+          "type": "DateTime",
+          "mandatory": false
+        },
+        {
+          "name": "DecidedOn",
+          "type": "DateTime",
+          "mandatory": false
+        },
+        {
+          "name": "RejectionReason",
+          "type": "String",
+          "mandatory": false,
+          "length": 2000
+        },
+        {
+          "name": "PONumber",
+          "type": "String",
+          "mandatory": false,
+          "length": 50
+        },
+        {
+          "name": "Supplier",
+          "type": "String",
+          "mandatory": false,
+          "length": 200
+        },
+        {
+          "name": "OrderedOn",
+          "type": "DateTime",
+          "mandatory": false
+        },
+        {
+          "name": "ReceivedOn",
+          "type": "DateTime",
+          "mandatory": false
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ],
+      "associations": [
+        {
+          "name": "PurchaseRequest_CostCenter",
+          "target": "MasterData.CostCenter",
+          "type": "ManyToOne",
+          "owner": "PurchaseRequest"
+        },
+        {
+          "name": "PurchaseRequest_Requester",
+          "target": "Administration.Account",
+          "type": "ManyToOne",
+          "owner": "PurchaseRequest"
+        }
+      ]
+    },
+    {
+      "name": "LineItem",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "Description",
+          "type": "String",
+          "mandatory": true,
+          "length": 200
+        },
+        {
+          "name": "Category",
+          "type": "Enumeration",
+          "mandatory": true,
+          "enumeration": "ItemCategory"
+        },
+        {
+          "name": "Quantity",
+          "type": "Integer",
+          "mandatory": true
+        },
+        {
+          "name": "UnitPrice",
+          "type": "Decimal",
+          "mandatory": true
+        },
+        {
+          "name": "LineTotal",
+          "type": "Decimal",
+          "mandatory": true
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ],
+      "associations": [
+        {
+          "name": "LineItem_PurchaseRequest",
+          "target": "PurchaseRequest",
+          "type": "ManyToOne",
+          "owner": "LineItem",
+          "deleteBehaviour": "delete lines with request"
+        }
+      ]
+    },
+    {
+      "name": "RequestCounter",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "LastNumber",
+          "type": "Integer",
+          "mandatory": true
+        }
+      ],
+      "auditFields": []
+    }
+  ],
+  "enumerations": [
+    {
+      "name": "RequestStatus",
+      "module": "PurchaseRequests",
+      "values": [
+        "Draft",
+        "Submitted",
+        "Approved",
+        "Rejected",
+        "Ordered",
+        "Received"
+      ]
+    },
+    {
+      "name": "ApprovalBand",
+      "module": "PurchaseRequests",
+      "values": [
+        "Band1",
+        "Band2",
+        "Band3"
+      ]
+    },
+    {
+      "name": "ItemCategory",
+      "module": "PurchaseRequests",
+      "values": [
+        "Hardware",
+        "Software",
+        "Services",
+        "OfficeSupplies",
+        "Travel",
+        "Other"
+      ]
+    }
+  ],
+  "businessRules": [
+    {
+      "id": "BR-02",
+      "rule": "A request needs at least one line item to be submitted",
+      "trigger": "submit",
+      "onViolation": "message, stays Draft"
+    },
+    {
+      "id": "BR-03",
+      "rule": "Only Draft requests are editable or deletable, and only by their requester",
+      "trigger": "edit/delete",
+      "onViolation": "read-only page; entity access"
+    },
+    {
+      "id": "BR-06",
+      "rule": "Needed-by date is not in the past at submit",
+      "trigger": "submit",
+      "onViolation": "validation message"
+    },
+    {
+      "id": "BR-08",
+      "rule": "Quantity ≥ 1 and unit price > 0; line total = quantity × unit price; header total = Σ line totals",
+      "trigger": "save line",
+      "onViolation": "validation message"
+    }
+  ],
+  "pages": [
+    {
+      "name": "PurchaseRequest_NewEdit",
+      "module": "PurchaseRequests",
+      "purpose": "Draft form: header + line items grid + Save/Submit/Delete"
+    },
+    {
+      "name": "LineItem_NewEdit",
+      "module": "PurchaseRequests",
+      "purpose": "Line item popup"
+    },
+    {
+      "name": "PurchaseRequest_Detail",
+      "module": "PurchaseRequests",
+      "purpose": "Read-only request with lines and approval history"
+    }
+  ],
+  "microflows": [
+    {
+      "name": "ACT_PurchaseRequest_New",
+      "module": "PurchaseRequests",
+      "purpose": "Create draft for current user"
+    },
+    {
+      "name": "ACT_PurchaseRequest_Save",
+      "module": "PurchaseRequests",
+      "purpose": "Validate header, assign number, recompute total"
+    },
+    {
+      "name": "ACT_LineItem_Save",
+      "module": "PurchaseRequests",
+      "purpose": "Validate line, compute line total, recompute header total"
+    },
+    {
+      "name": "ACT_PurchaseRequest_Submit",
+      "module": "PurchaseRequests",
+      "purpose": "BR-02/BR-06, set band (BR-04), set Submitted, start workflow"
+    },
+    {
+      "name": "ACT_PurchaseRequest_Delete",
+      "module": "PurchaseRequests",
+      "purpose": "Delete own Draft with its lines (BR-03)"
+    },
+    {
+      "name": "ACT_LineItem_Delete",
+      "module": "PurchaseRequests",
+      "purpose": "Delete a line of a Draft, recompute total"
+    }
+  ],
+  "openQuestions": [],
+  "sourceKB": [
+    "KB_PR_Requirements.md"
+  ],
+  "provenance": "interview"
+}

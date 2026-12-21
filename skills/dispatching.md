@@ -26,7 +26,7 @@ shows up in the bill:
    nothing and silently runs at the lead's price. Pick the tier from §1c's tier table and write
    it on the call. Read-only planning, judging, root-cause reading and drafting a PR or report
    are **mid**: their output is checked by the lead or a gate. Transcriptions and `SHOW` dumps
-   followed by a check are **cheap**. Only §1c's strong rows get the most capable model.
+   followed by a check are **cheap**. Only §1c's strong rows get the most capable model. Running a named gate or fixture and returning its lines verbatim is a `check-agent` (haiku) brief — rule in §1c, "Claude Code names for the three tiers".
 2. **Scans start fresh, with a written brief — never as a fork.** A fork carries everything the
    lead has read; a scan needs a question, the paths to read and the file to write. The brief
    says: the question, the files or globs, the output file and its shape, the model, and "you are
@@ -39,6 +39,7 @@ shows up in the bill:
    attempts and any reason it never wrote down. *How the brief covers it:* the review file
    carries the evidence, the diff carries the work, and the implementer's returned report must
    list every choice the brief did not dictate — require that line in every implementer brief.
+   **Every brief that drives the app or its tests also says:** "read `.mxcli/project-facts.md` first" (made by `bin/project-facts.sh --out .mxcli/project-facts.md` just before dispatch: ports, reset and restart scripts, e2e helper libs, secret key names, screenshot folders). It stops each helper re-discovering them.
    Resume only when a finding needs the implementer's unwritten reasoning, and say why in the
    dispatch. A fresh fixer has not been measured head-to-head against a resume yet; the first
    run that does both records the numbers in `process/`.
@@ -52,18 +53,50 @@ shows up in the bill:
    end the turn — never relay them as prose. A question returned in prose instead (an older stub)
    gets the same treatment: build the options from it.
 
+**Parallel by default for work that never touches the model; one writer per `.mpr`.**
+Dispatch these as one batch, not one after another: wireframes (one agent per screen, after the
+design system exists), BRD drafts (`bin/facts-lock.sh`, `brd-generation.md`), journey drafts,
+follow-up docs, page review and defect diagnosis against the running app (read-only), and MDL
+scripts for the ready set drafted as text (wireframe-built pages excepted, below). Exactly one agent per `.mpr` applies scripts to it (`exec.sh`) and owns
+its running app (a multi-app project has one writer per app); parallel authors hand over scripts,
+never a model.
+- Shared parts (access grants, navigation, theme/SCSS, seed data) get one named owner before the
+  batch starts; authors list what they need in a notes file and never write "someone else adds it".
+- Pages built to a wireframe or design are drafted and applied one at a time: the author must run
+  and look at its own page before handing over, and parallel authors cannot. Simple CRUD pages in
+  the low-risk ready set, and non-page rows (entities, microflows, security), follow "draft the
+  ready set in parallel, apply one at a time" in `iterative-build-loop.md`.
+- Read-only agents on the running app log out after each login — `ui-loop.md`.
+
+*Measured (#732):* 4 wireframe-built pages from parallel authors who could not run their page, plus one executor,
+took 40 min against 16 serial (25 min with a private app copy per author); first journey run 10/31 (two microflows with no access grant, one
+reserved widget name chosen twice, three pages broken on screen that passed `mxcli check`).
+Several builders on separate branches of one app (worktrees, cloud sessions merged afterwards): `parallel-builds.md` §0.
+
+Done when: the batch names its N drafts; each of the 4 shared parts (access grants, navigation,
+theme/SCSS, seed data) has 1 named owner; there is 1 writer per `.mpr`.
+
 **App restarts: the implementer restarts its own app, through one script only.** Write this into
 every implementer brief: "When `exec.sh` prints `restart needed`, or `unknown — restart if
 behaviour looks stale` and it does, run `./bin/app-restart.sh` yourself and carry on; never
 stop or start an app another way (no `pkill`, no second `run --local`) or touch another lane's
 app." The helper stops only the pid that `run --local` recorded for that project and refuses
-otherwise (`ui-loop.md` § "What watch picks up"). The old lead-only rule came from a broad kill
-in one lane that took down another lane's app; the helper cannot do that, and the rule cost 24 implementer
-restart-resumes (41.6M tokens, 8.5% of subagent tokens) in the 2026-10-12 run (#289). If the
+otherwise (`ui-loop.md` § "What watch picks up"). Why the old lead-only rule went: `process/baseline-incident-history.md` § DP1. If the
 helper refuses (exit 3), the app does not come back (exit 1), a process it did not record
 holds the app or admin port (exit 4, nothing started; the recorded app may already be stopped), or the stop left a live
 MxTest after-startup in place (exit 5, nothing started), the implementer reports
 `BLOCKED NEEDS_RESTART` with its output, as before.
+
+**STOP: a per-row brief carries only the per-row checks of the project's `Pipeline mode:`**
+(balanced: the exec gate; on a page row one 1280 LOOK and one run of the journeys that reach it;
+`.test.mdl` only when the module's Unit is yes and the `Every change` row opts in). The full journey
+set, second personas and the 390 + 1280 LOOK go in the module-close brief. Journey-demanding
+row briefs took 36–41 min; a batch brief without one applied two rows in ~10 min (#686).
+
+**Stub check.** Before the
+first dispatch of an agent run `bin/check-stubs-filled.sh <project-root> [agent]`: exit 3 names the
+unfilled `{{...}}` slots, and the stub refuses its first row until they are filled (a dispatch that
+skipped this burned 125k tokens on the refusal). It only reads, so filling the stub is never blocked.
 
 **Prefix you do not control.** Every subagent turn also carries the harness's skill listing,
 tool and MCP notes and the instruction chain — 47–48k tokens in that run before the brief was
@@ -71,6 +104,15 @@ read, about 40% of subagent volume. Each installed skill and plugin adds to it o
 every subagent: disable the ones a project does not use. The toolkit keeps its own share short
 (`CLAUDE.local.md`'s session-start ritual is main-session only and does not repeat what
 `gate-check.sh` prints).
+
+**Independent look before READY (unattended).** Under `Interview mode: auto`, `bin/ready.sh`
+refuses READY without `docs/progress/look-reviews/look-review-<Module>.md` from an agent that did
+not build the pages. Dispatch a fresh reviewer, never the builder resumed. Its brief carries only
+pairs: each page's screenshot and its target (wireframe, or the mapped prototype screen), never the
+builder's verdict, notes or fidelity score. It writes `Reviewer:` and `Builder:` (different names),
+`Reviewed: <UTC ISO time>`, then a table `| Page | Screenshot | Target | Score | Note |`, one row
+per page, Score 1–5 against the target. A page below 4, or rebuilt after its review, blocks READY.
+Failure this prevents (field run, 2026-11): every look was the builder judging its own screens.
 
 **Done when**, for each dispatch batch: N of N calls name a model; 0 scans started as forks;
 every fix round names its review file and commit range; 0 messages sent to agents that already

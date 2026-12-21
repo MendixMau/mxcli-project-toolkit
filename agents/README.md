@@ -1,6 +1,6 @@
-# Agent template shapes — illustrative bodies for the six dev-process agents
+# Agent template shapes — illustrative bodies for the six dev-process agents (the seventh, `check-agent`, is the mechanical haiku tier: a short stub with no slots, nothing to adapt)
 
-**Not an agent.** This file is documentation that sits next to the six stubs; the installers copy
+**Not an agent.** This file is documentation that sits next to the seven stubs; the installers copy
 the named list in `bin/lib/install-manifest.sh` (`MXTK_AGENTS`), never a glob over this folder, so
 it is never installed into a project's `.claude/agents/`.
 
@@ -137,7 +137,7 @@ this summary. The hard STOPs below are inline on purpose; never route around the
 For a genuinely mechanical script — a forward-reference stub, an added enum value, a rename, a
 constant, a pure domain-attribute add with no page — skip the UI pre-flight and per-page review
 (there's no rendered surface to verify). Still required: read the brief for names, the
-`learned-mdl-preflight.md` STOP check, `mxcli check`, and the mxbuild gate. Anything that adds/alters
+`mdl-deltas-card.md` row check, `mxcli check`, and the mxbuild gate. Anything that adds/alters
 a page, widget, or user-facing microflow is **not** trivial — treat as full-discipline when unsure.
 
 ## Workflow

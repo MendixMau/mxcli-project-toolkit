@@ -16,6 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # instruments review-agent.md needs. A fresh project got neither the agent nor its tools.
 . "$SCRIPT_DIR/lib/install-manifest.sh"
 . "$SCRIPT_DIR/lib/install-lint-rules.sh"
+. "$SCRIPT_DIR/lib/gitignore-ensure.sh"   # CRLF-safe .gitignore appends (mxtk_gitignore_has / _ensure)
 
 # The baseline routing block this script writes into CLAUDE.local.md is NOT a heredoc copy of
 # the README's table any more. It is rendered from bin/lib/skill-routing.tsv — the same table
@@ -48,6 +49,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The PROJECT.md "## Change log" section (skills/change-intake.md) — one copy, shared with
 # sync-project.sh, which appends it to projects scaffolded before it existed.
 . "$SCRIPT_DIR/lib/change-log.sh"
+. "$SCRIPT_DIR/lib/register-skeleton.sh"
 
 # SOURCES_MODE: ask | ignore | track. "ask" prompts only when stdin is a TTY; with no TTY it
 # ignores and says so. Ignoring is the default because a source drop is routinely hundreds of
@@ -160,83 +162,50 @@ fi
 # second run the variable was simply unset. The leak-guard registration further
 # down reads it, and an unset name there writes a bare `\b\b` to the denylist:
 # a pattern that matches every file. Assign it once, unconditionally.
-PROJECT_NAME="$(basename "$PROJECT_DIR")"
+#
+# Resolved first (#759): `init-project.sh .` took basename "." as the name, and the denylist
+# line `\b.\b` below then matched every space and hyphen in every bug report and every file.
+PROJECT_NAME="$(basename "$(cd "$PROJECT_DIR" 2>/dev/null && pwd || printf '%s' "$PROJECT_DIR")")"
 
-if [ -f "$PROJECT_MD" ]; then
-  echo "Skip: PROJECT.md already exists — not overwritten."
+# Stamp the toolkit sha this scaffold was built from.
+#
+# This line used to read "(set at session start — see CLAUDE.local.md)", which no sha pattern
+# matches, so gate-check.sh's freshness check FAILed on a project that was seconds old and
+# every stage request exited 1. A brand-new project could not pass its own freshness gate
+# until a human performed the four-step ritual — the gate blocking the very state it exists
+# to certify. Stamping it here is correct rather than a workaround: at this instant the
+# project provably IS current, because these files were just generated from this commit.
+TOOLKIT_SHA="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo "")"
+if [ -n "$TOOLKIT_SHA" ]; then
+  TOOLKIT_COMMIT_LINE="Toolkit commit: $TOOLKIT_SHA"
 else
-  # Stamp the toolkit sha this scaffold was built from.
-  #
-  # This line used to read "(set at session start — see CLAUDE.local.md)", which no sha pattern
-  # matches, so gate-check.sh's freshness check FAILed on a project that was seconds old and
-  # every stage request exited 1. A brand-new project could not pass its own freshness gate
-  # until a human performed the four-step ritual — the gate blocking the very state it exists
-  # to certify. Stamping it here is correct rather than a workaround: at this instant the
-  # project provably IS current, because these files were just generated from this commit.
-  TOOLKIT_SHA="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo "")"
-  if [ -n "$TOOLKIT_SHA" ]; then
-    TOOLKIT_COMMIT_LINE="Toolkit commit: $TOOLKIT_SHA"
-  else
-    # Not a git clone (a tarball install, say). Leave the prose, which still FAILs the freshness
-    # check — correct here, because freshness genuinely cannot be established without a repo.
-    TOOLKIT_COMMIT_LINE="Toolkit commit: (set at session start — see CLAUDE.local.md's session-start ritual)"
+  # Not a git clone (a tarball install, say). Leave the prose, which still FAILs the freshness
+  # check — correct here, because freshness genuinely cannot be established without a repo.
+  TOOLKIT_COMMIT_LINE="Toolkit commit: (set at session start — see CLAUDE.local.md's session-start ritual)"
+fi
+if [ -f "$PROJECT_MD" ]; then
+  # A PROJECT.md that is there is never overwritten — but one without the register's structure
+  # (hand-written before init ran; field run, 2026-11) gets the missing sections appended, loudly.
+  _reg_added="$(mxtk_register_fill "$PROJECT_MD" "$TOOLKIT_COMMIT_LINE" | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+  if [ -n "$_reg_added" ] && ! mxtk_change_log_has_section "$PROJECT_MD"; then
+    { printf '\n'; mxtk_change_log_section; } >> "$PROJECT_MD"; _reg_added="$_reg_added, Change log"
   fi
+  if [ -n "$_reg_added" ]; then
+    echo "⚠ PROJECT.md already existed WITHOUT the decision-register structure — appended: $_reg_added."
+    echo "  init-project.sh runs BEFORE any PROJECT.md or model write; a hand-written register has no"
+    echo "  Decisions table for the ✋ gates and no position. Review the appended sections."
+  else
+    echo "Skip: PROJECT.md already exists — not overwritten."
+  fi
+else
   {
-  cat <<EOF
-# PROJECT.md — ${PROJECT_NAME} Decision Register
-
-Every gate decision lands here as \`CONFIRMED\` or \`ASSUMED\`, never silently decided. See
-\`conversion-runbook.md\` §1 for the interview protocol this file supports.
-
-## Current stage
-
-**Stage P — Kickoff**, in progress.
-
-${TOOLKIT_COMMIT_LINE}
-Exec approval: auto
-Permission profile: project
-Unit tests default: no
-Gate mode: check
-
-<!-- Gate mode: check (the default, also without this line) = bin/exec.sh runs \`mx check\` per
-     script and the full mxbuild before every push, at module close and when Java/theme files
-     change (mxcli's own advice). \`Gate mode: full\` = a full mxbuild on every exec. -->
-
-<!-- Bug filing: auto — take this line out of the comment to let agents post this project's open
-     toolkit/mxcli bugs (docs/bugs.jsonl) as public GitHub issues with your own gh login, redacted and
-     deny-list checked, without a y/N per bug (bin/file-bugs.sh --auto). Left commented, a human files. -->
-
-<!-- The bold line above is a READOUT: bin/gate-check.sh rewrites it on every full run from the
-     verdicts it just produced (first stage neither PASS nor WAIVED). Do not edit it by hand.
-     Where this project joins the pipeline: nothing recorded, so it starts at Stage P — the
-     usual case. If work was already done outside the toolkit, record it once and the earlier
-     stages report WAIVED instead of a red row nobody can clear:
-       bin/gate-check.sh <project> --adopt 5 --reason "..."     every stage before 5
-       bin/gate-check.sh <project> --waive 2 --reason "..."     just that one (one line per stage)
-     Intake Q10 asks this. Never infer it from what happens to be on disk. (No example line is
-     written out here on purpose: gate-check reads these labels back out of this file, and a
-     sample value would waive stages in every project that never deleted it.) -->
-
-## Decisions
-
-| Stage | Decision | Status | Notes |
-|---|---|---|---|
-
-EOF
+  mxtk_reg_intro "$PROJECT_NAME"
+  mxtk_reg_current_stage "$TOOLKIT_COMMIT_LINE"
+  mxtk_reg_decisions
   # The change log — feedback captured BEFORE any edit (skills/change-intake.md). One copy of the
   # section lives in bin/lib/change-log.sh; sync-project.sh appends the same text to older projects.
   mxtk_change_log_section
-  cat <<EOF
-
-## Open questions
-
-| # | Question | Raised at | Status |
-|---|---|---|---|
-
-## Assumptions (ASSUMED, unresolved)
-
-None yet.
-EOF
+  mxtk_reg_tail
   } > "$PROJECT_MD"
   echo "Created: PROJECT.md"
 fi
@@ -256,7 +225,8 @@ TRIAGE="$PROJECT_DIR/triage.md"
 # one; the runbook's documents-only path marks the extraction rows N/A instead).
 #
 # It cannot self-sign: the "Confirmed by:" line ships bracketed placeholders and check_stage_0
-# refuses those explicitly. A fresh scaffold FAILS Stage 0, deliberately.
+# refuses those once the sheet is filled in. A fresh, untouched scaffold reports Stage 0
+# PENDING (not started, #635); it never passes.
 if [ -f "$TRIAGE" ]; then
   echo "Skip: triage.md already exists — not overwritten."
 else
@@ -279,6 +249,11 @@ else
   echo "Created: docs/progress/RESUME.md (starter — the first close-the-loop overwrites it)"
 fi
 
+# .github/workflows/toolkit-gates.yml — the CI gate an agent cannot skip (bin/ci-gates.sh). Create-if-
+# absent, never overwritten (bin/lib/ci-template.sh).
+. "$TOOLKIT_ROOT/bin/lib/ci-template.sh"
+mxtk_ci_install "$TOOLKIT_ROOT" "$PROJECT_DIR" 0 init || true
+
 CLAUDE_LOCAL="$PROJECT_DIR/CLAUDE.local.md"
 if [ -f "$CLAUDE_LOCAL" ]; then
   echo "Skip: CLAUDE.local.md already exists — not overwritten."
@@ -297,7 +272,7 @@ at build time and correct any that differ**; a path that doesn't resolve is a wi
 |---|---|---|
 | Toolkit root | \`$TOOLKIT_ROOT\` | The process authority |
 | Toolkit commit | see \`PROJECT.md\` \`Toolkit commit:\` | Authoritative there; ritual keeps it fresh |
-| Project MPR | \`$(ls "$PROJECT_DIR"/*.mpr 2>/dev/null | head -1 | xargs -r basename || echo "<name>.mpr")\` | The model file |
+| Project MPR | \`$(for f in "$PROJECT_DIR"/*.mpr; do [ -e "$f" ] && { basename "$f"; exit 0; }; done; echo "<name>.mpr")\` | The model file |
 | MDL source dir | \`mdlsource/\` | Numbered build scripts |
 | Module briefs | \`architecture/modules/<Module>/\` | one \`module-brief.md\` per module |
 | Wireframes | \`design/wireframes/\` | one annotated HTML per screen |
@@ -315,6 +290,10 @@ $(mxtk_ritual_new "$TOOLKIT_ROOT")
 This project uses the shared toolkit at \`$TOOLKIT_ROOT\`. For ANY pipeline work
 (analysis, BRDs, architecture, design, build plan, build, test, cutover):
 
+0. **This file exists because \`init-project.sh\` ran — and it runs BEFORE any \`PROJECT.md\` or
+   model write.** A register written by hand first has no Decisions table and no position; re-run
+   init (it appends what is missing). Unattended run? Quote the kick-off brief in
+   \`$TOOLKIT_ROOT/CONVERSION-RUNBOOK.md\` → "Running unattended" instead of writing your own.
 1. **Read \`$TOOLKIT_ROOT/skills/conversion-runbook.md\` §1b plus your own stage's section FIRST —
    every session; not the whole file** (\`bin/gate-check.sh <project-root> <stage>\` prints the line
    spans). It is the executable spec. The toolkit README and toolkit-guide.html are orientation only; stage
@@ -326,11 +305,17 @@ This project uses the shared toolkit at \`$TOOLKIT_ROOT\`. For ANY pipeline work
 3. **Every gate question is asked in chat, then the turn ends and waits** (runbook §1).
    \`ASSUMED\` is earned by asking — the user said "you decide" — never by skipping.
 4. **Before calling a stage done:** \`$TOOLKIT_ROOT/bin/gate-check.sh <project-root> <stage>\`.
+   **READY / done on a module or the app only via** \`$TOOLKIT_ROOT/bin/ready.sh <project-root> [--module M]\`
+   — it writes the READY line and commits the evidence; never write READY by hand.
 5. **Before any page MDL:** read \`$TOOLKIT_ROOT/skills/ui-preflight-pages.md\` in full — its
    *text*; a delegated page draft carries the text or reads the file first. **After it:** the
    \`check-page-shell\`, \`page-fidelity\` and \`ui-loop\` rows below, then look at the page at
-   1280px and 390px and write what you saw to \`design/ui-reviews/\` — a 100% fidelity score
-   once matched under half its wireframe (2026-09-19).
+   one viewport (1280px; 390px too on a module's first page), run the journeys that reach it once,
+   and write what you saw to \`design/ui-reviews/\` — a 100% fidelity score once matched under
+   half its wireframe (2026-09-19). Both 1280px and 390px on every page, the full journey set and
+   the polish loop run once at module review (\`module-review.md\`). That is \`Pipeline mode:
+   balanced\` (PROJECT.md; \`high-speed\` skips the per-page look and journeys,
+   \`high-quality\` adds 390px and all reached journeys per page script).
 
 EOF
   echo "Created: CLAUDE.local.md (runbook-first wiring + baseline routing)"
@@ -485,7 +470,7 @@ fi
 # resolves $ANALYSIS_BASE against it. sources/ was created here from day one; analysis/ was not,
 # on the unstated assumption that an extraction pipeline would `mkdir -p` it on its way past.
 #
-# That assumption holds for exactly one entry mode. A requirements-driven or greenfield project
+# That assumption holds for exactly one entry mode. A requirements-driven project or a POC
 # runs no pipeline, so nothing ever created the folder, so every surface the runbook promises had
 # nowhere to be written — reported from a customer round on 2026-08-20, where the absence of
 # analysis/ was the first visible symptom of a much larger hole (Stage 0 being skipped entirely).
@@ -515,7 +500,7 @@ and the honest way to change one is to re-run its producer.
 | `extraction-report.html` | the extraction pipeline, or `kb-generation.md` for a document corpus | 1 |
 | `brd-report.html` | `bin/brd-report.sh <project> [--stage N]`: process map, requirements and open questions | 2, any gate |
 
-**This folder exists in every entry mode.** A requirements-driven or greenfield project runs no
+**This folder exists in every entry mode.** A requirements-driven project (or a POC) runs no
 extraction pipeline, but it still produces a sufficiency grade, a scope decision and a BRD report
 — `bin/brd-report.sh` reads BRDs, not source, so the Stage 2 surface is the same page whatever
 wrote the BRDs.
@@ -561,7 +546,7 @@ fi
 # Gitignore decision. Only relevant if the project is (or becomes) a git repo, but writing the
 # entry unconditionally is harmless and survives a later `git init`.
 GITIGNORE="$PROJECT_DIR/.gitignore"
-if [ -f "$GITIGNORE" ] && grep -qE '^/?sources/?$' "$GITIGNORE"; then
+if mxtk_gitignore_has "$GITIGNORE" sources; then
   echo "Skip: sources/ already listed in .gitignore."
 else
   case "$SOURCES_MODE" in
@@ -584,10 +569,7 @@ else
   esac
 
   if [ "$SOURCES_MODE" = "ignore" ]; then
-    if [ -f "$GITIGNORE" ] && [ -s "$GITIGNORE" ] && [ -n "$(tail -c 1 "$GITIGNORE")" ]; then
-      printf '\n' >> "$GITIGNORE"
-    fi
-    printf '# Legacy source drop — see sources/README.md\nsources/\n' >> "$GITIGNORE"
+    mxtk_gitignore_ensure "$GITIGNORE" sources '# Legacy source drop — see sources/README.md' 'sources/'
     echo "Created/updated: .gitignore (sources/ ignored)"
   else
     echo "sources/ will be tracked by git — not added to .gitignore."
@@ -598,40 +580,68 @@ fi
 # per-machine, never-shared shape as the old .claude/.exec-approval sentinel it replaces, so it
 # is always ignored, unconditionally, with no ask/track choice (there is nothing here a
 # teammate should ever pull down from another machine's git history).
-if [ -f "$GITIGNORE" ] && grep -qE '^/?\.mxtk/?$' "$GITIGNORE"; then
+if mxtk_gitignore_has "$GITIGNORE" .mxtk; then
   echo "Skip: .mxtk/ already listed in .gitignore."
 else
-  if [ -f "$GITIGNORE" ] && [ -s "$GITIGNORE" ] && [ -n "$(tail -c 1 "$GITIGNORE")" ]; then
-    printf '\n' >> "$GITIGNORE"
-  fi
-  printf '# Per-machine session state (exec-approval.sh and friends) — never shared\n.mxtk/\n' >> "$GITIGNORE"
+  mxtk_gitignore_ensure "$GITIGNORE" .mxtk '# Per-machine session state (exec-approval.sh and friends) — never shared' '.mxtk/'
   echo "Created/updated: .gitignore (.mxtk/ ignored)"
 fi
 
+# .claude/loop/ holds append-only machine ledgers (lint, dispatch, look, verify); their summaries
+# are committed elsewhere (docs/). close-task.sh, look-ledger.sh, ready.sh and gate-check.sh all
+# assume it is ignored (#941).
+if mxtk_gitignore_has "$GITIGNORE" .claude/loop; then
+  echo "Skip: /.claude/loop/ already listed in .gitignore."
+else
+  mxtk_gitignore_ensure "$GITIGNORE" .claude/loop '# Machine-local loop ledgers (lint, dispatch, look, verify) — summaries are committed under docs/' '/.claude/loop/'
+  echo "Created/updated: .gitignore (/.claude/loop/ ignored)"
+fi
+
+# .env holds the demo password (DEMO_PASSWORD) and any other secret the build needs; the plan
+# names the variable, never the value (brd-to-build-plan.md Step 7, #893). Never shared.
+if mxtk_gitignore_has "$GITIGNORE" .env; then
+  echo "Skip: .env already listed in .gitignore."
+else
+  mxtk_gitignore_ensure "$GITIGNORE" .env '# Local secrets (DEMO_PASSWORD, ...) — never committed; the build plan names the variable only' '.env'
+  echo "Created/updated: .gitignore (.env ignored)"
+fi
+
 # .claude/settings.local.json (Claude Code's own "project local" precedence tier — see
-# https://code.claude.com/docs/en/settings) holds the two install-claude-permissions.sh allow
+# https://code.claude.com/docs/en/settings) holds the install-claude-permissions.sh allow
 # entries that embed $TOOLKIT_ROOT, an absolute path under this machine's home directory.
 # Same reasoning as .mxtk/ above: never shared, so never tracked.
-if [ -f "$GITIGNORE" ] && grep -qE '^/?\.claude/settings\.local\.json$' "$GITIGNORE"; then
+if mxtk_gitignore_has "$GITIGNORE" .claude/settings.local.json; then
   echo "Skip: .claude/settings.local.json already listed in .gitignore."
 else
-  if [ -f "$GITIGNORE" ] && [ -s "$GITIGNORE" ] && [ -n "$(tail -c 1 "$GITIGNORE")" ]; then
-    printf '\n' >> "$GITIGNORE"
-  fi
-  printf '# Per-machine Claude Code permissions (absolute toolkit-root paths) — never shared\n.claude/settings.local.json\n' >> "$GITIGNORE"
+  mxtk_gitignore_ensure "$GITIGNORE" .claude/settings.local.json '# Per-machine Claude Code permissions (absolute toolkit-root paths) — never shared' '.claude/settings.local.json'
   echo "Created/updated: .gitignore (.claude/settings.local.json ignored)"
 fi
 
 # The progress report caches which session logs belong to this project: absolute paths with a
 # user name and session ids. Machine-local, never tracked.
-if [ -f "$GITIGNORE" ] && grep -qE '^/?\.claude/progress-report-sessions\.txt$' "$GITIGNORE"; then
+if mxtk_gitignore_has "$GITIGNORE" .claude/progress-report-sessions.txt; then
   echo "Skip: .claude/progress-report-sessions.txt already listed in .gitignore."
 else
-  if [ -f "$GITIGNORE" ] && [ -s "$GITIGNORE" ] && [ -n "$(tail -c 1 "$GITIGNORE")" ]; then
-    printf '\n' >> "$GITIGNORE"
-  fi
-  printf '# Machine-local progress report session cache (absolute session-log paths) — never shared\n/.claude/progress-report-sessions.txt\n' >> "$GITIGNORE"
+  mxtk_gitignore_ensure "$GITIGNORE" .claude/progress-report-sessions.txt '# Machine-local progress report session cache (absolute session-log paths) — never shared' '/.claude/progress-report-sessions.txt'
   echo "Created/updated: .gitignore (.claude/progress-report-sessions.txt ignored)"
+fi
+
+# The mxcli binary in the project root (`mxcli init`'s Linux build for the Dev Container,
+# doctor.sh --install's mxcli.exe for Git Bash): ~100 MB, per platform, never tracked (#980).
+# One comment line over whichever of the two entries is missing.
+_mx_missing=""
+for _mx in mxcli.exe mxcli; do
+  if mxtk_gitignore_has "$GITIGNORE" "$_mx"; then
+    echo "Skip: /$_mx already listed in .gitignore."
+  else
+    _mx_missing="$_mx_missing /$_mx"
+  fi
+done
+if [ -n "$_mx_missing" ]; then
+  _mx_first="${_mx_missing# }"; _mx_first="${_mx_first%% *}"
+  # shellcheck disable=SC2086  # word-split on purpose: one argument per entry line
+  mxtk_gitignore_ensure "$GITIGNORE" "$_mx_first" '# The mxcli binary (per platform, ~100 MB) — never committed' $_mx_missing
+  echo "Created/updated: .gitignore ($(echo $_mx_missing) ignored)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -664,11 +674,20 @@ if [ -w "$TOOLKIT_ROOT" ]; then
   # matching the name with `[^A-Za-z0-9]` boundaries — never fires, because the
   # stored form is `\bName\b` and the character immediately before the name is
   # the `b` of `\b`, which is alphanumeric. Every re-run appended a duplicate.
-  # -F also removes any need to escape names containing `.`, `+` or `-`.
-  if [ ! -f "$DENYFILE" ] || ! grep -qiF -- "$PROJECT_NAME" "$DENYFILE" 2>/dev/null; then
+  #
+  # The name is written regex-escaped (#759): a `.` or `+` in it is a metacharacter in the
+  # extended-regex list, and `my.app` would also match `my-app` and `myXapp`. The dedupe looks
+  # for that exact line. A name under 3 characters is not registered: as a pattern it matches
+  # ordinary words everywhere.
+  DENY_LINE="\\b$(printf '%s' "$PROJECT_NAME" | sed 's/[][\.*^$+?(){}|]/\\&/g')\\b"
+  if [ "${#PROJECT_NAME}" -lt 3 ]; then
+    echo ""
+    echo "NOTE: \"$PROJECT_NAME\" is too short to register with the toolkit leak guard (it would match"
+    echo "  ordinary words). Add a longer pattern for this project to $DENYFILE by hand."
+  elif [ ! -f "$DENYFILE" ] || ! grep -qixF -- "$DENY_LINE" "$DENYFILE" 2>/dev/null; then
     {
       [ -f "$DENYFILE" ] || printf '# Leak-guard denylist — gitignored. See bin/check-no-client-data.sh header.\n'
-      printf '\\b%s\\b\n' "$PROJECT_NAME"
+      printf '%s\n' "$DENY_LINE"
     } >> "$DENYFILE" 2>/dev/null && {
       echo ""
       echo "Registered \"$PROJECT_NAME\" with the toolkit leak guard ($DENYFILE)."
@@ -821,12 +840,14 @@ echo "Machine preflight (bin/doctor.sh):"
 # three lines, never a prompt, never a failure: the denylist protects the TOOLKIT repo, and
 # a project scaffold must not block on it (kickoff is just the cheapest moment to remember).
 echo ""
-if [ -f "$TOOLKIT_ROOT/.leakguard-deny" ]; then
+# $DENYFILE, not $TOOLKIT_ROOT/.leakguard-deny: with MXTK_LEAKGUARD_DENYFILE set, the registration above
+# wrote that file and this line then said "no …/.leakguard-deny found" (real-mxcli scaffold, 2026-11-20).
+if [ -f "$DENYFILE" ]; then
   echo "Leak guard: if this project is for a new client, add their name (and codename) to"
-  echo "  $TOOLKIT_ROOT/.leakguard-deny — one regex per line — and update the toolkit repo's"
+  echo "  $DENYFILE — one regex per line — and update the toolkit repo's"
   echo "  LEAKGUARD_DENY GitHub Actions secret to match. 30 seconds now beats a scrub later."
 else
-  echo "Leak guard: no $TOOLKIT_ROOT/.leakguard-deny found on this machine. Create it (one"
+  echo "Leak guard: no $DENYFILE found on this machine. Create it (one"
   echo "  client-name regex per line, gitignored) so check-no-client-data.sh can catch client"
   echo "  names before they reach the public toolkit repo — see that script's header."
 fi

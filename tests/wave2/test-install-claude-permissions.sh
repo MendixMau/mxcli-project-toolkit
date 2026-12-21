@@ -54,23 +54,30 @@ echo "== harness subject: $HARNESS_SUBJECT"
 
 [ -x "$SUBJECT" ] || { echo "FAIL — subject not found/executable: $SUBJECT"; echo "PASS=0 FAIL=1"; exit 1; }
 
-# The nine relative entries -> the SHARED, committable settings.json.
+# No mxbuild under a scratch HOME, so the per-version mx rules appear only where T12 adds one.
+export HOME="$WORK/home"; mkdir -p "$HOME"
+
+# The relative entries -> the SHARED, committable settings.json. These scratch projects have no
+# bin/ of their own, so only the always-listed exec.sh rules and the mxcli rules (#780 shape:
+# one rule per script, `*` only at the end).
 EXPECTED_SHARED=(
-  "Bash(./bin/exec.sh:*)"
-  "Bash(bin/exec.sh:*)"
-  "Bash(bash bin/exec.sh:*)"
-  "Bash(./bin/*.sh:*)"
-  "Bash(bin/*.sh:*)"
-  "Bash(bash bin/*.sh:*)"
-  "Bash(~/.mxcli/mxbuild/*/modeler/mx:*)"
-  "Bash(./mxcli:*)"
-  "Bash(mxcli:*)"
+  "Bash(./bin/exec.sh *)"
+  "Bash(bin/exec.sh *)"
+  "Bash(bash bin/exec.sh *)"
+  "Bash(./mxcli *)"
+  "Bash(mxcli *)"
 )
-# The two entries that embed the absolute toolkit-root path -> the per-machine settings.local.json.
-EXPECTED_LOCAL=(
-  "Bash($TOOLKIT_ROOT/bin/*.sh:*)"
-  "Bash(bash $TOOLKIT_ROOT/bin/*.sh:*)"
-)
+# The entries that embed the absolute toolkit-root path -> the per-machine settings.local.json:
+# two per toolkit script (exec.sh is the project's own copy, never the toolkit's; the installers
+# that record a person's decision and the sourced _*.sh libraries get none — #781 review, #782).
+# exec-approval.sh, interview-mode.sh and permission-profile.sh are allowed; their --set/--clear
+# prompt through ask rules (#782, T12).
+EXPECTED_LOCAL=()
+for _f in "$TOOLKIT_ROOT"/bin/*.sh; do
+  _n="${_f##*/}"
+  case "$_n" in exec.sh|_*|init-project.sh|install-claude-permissions.sh|install-harness-permissions.sh|install-claude-hooks.sh) continue ;; esac
+  EXPECTED_LOCAL+=( "Bash($TOOLKIT_ROOT/bin/$_n *)" "Bash(bash $TOOLKIT_ROOT/bin/$_n *)" )
+done
 
 # The one deny entry and the one SessionStart hook the script also installs — same spec,
 # same script, but not exercised anywhere else once test-model-stamp.sh's T8 (which used to
@@ -83,6 +90,14 @@ EXPECTED_DENY=(
   "Bash(*file-bugs.sh*--all*)"
   "Bash(*file-bugs.py*--file*)"
   "Bash(*file-bugs.py*--all*)"
+  "Bash(*file-bugs.sh*--import*)"
+  "Bash(*file-bugs.py*--import*)"
+  "Bash(*security-check.sh*--approve*)"
+  "Bash(*security-check.sh*--accept*)"
+  "Bash(*security-check.sh*--accept-file*)"
+  "Edit(/docs/security/access-approved.txt)"
+  "Edit(/docs/security/approvals.tsv)"
+  "Edit(/.claude/loop/security-accepted.tsv)"
 )
 SESSION_HOOK="bash bin/session-check.sh || true"
 
@@ -214,7 +229,7 @@ _check_present "T2" "$EXIST/.claude/settings.json" "${EXPECTED_SHARED[@]}"
 _check_present "T2" "$EXIST/.claude/settings.local.json" "${EXPECTED_LOCAL[@]}"
 
 # Pre-existing entries kept exactly once each (merge, not append-blind — a naive append would
-# duplicate Bash(./mxcli:*) and Bash(mxcli:*), which are both in EXPECTED_SHARED and already present).
+# duplicate Bash(./mxcli *), which is in EXPECTED_SHARED and already present).
 ALLOW2="$(py_get_allow "$EXIST/.claude/settings.json")"
 for pre in "Bash(mxcli:*)" "Bash(./mxcli:*)" "Bash(./mxcli *)" "Bash(playwright-cli:*)" "Bash(playwright-cli *)"; do
   N="$(printf '%s\n' "$ALLOW2" | grep -cxF "$pre")"
@@ -257,7 +272,7 @@ grep -q 'nothing to do' "$WORK/t3.out" \
 # ── T4: --check on a project missing entries ────────────────────────────────────────────────
 MISS="$WORK/missing"
 mkdir -p "$MISS/.claude"
-echo '{"permissions":{"allow":["Bash(mxcli:*)"]}}' > "$MISS/.claude/settings.json"
+echo '{"permissions":{"allow":["Bash(mxcli *)"]}}' > "$MISS/.claude/settings.json"
 SNAP_BEFORE="$(cat "$MISS/.claude/settings.json")"
 "$SUBJECT" "$MISS" --check >"$WORK/t4.out" 2>&1
 RC=$?
@@ -265,12 +280,12 @@ RC=$?
                  || bad "T4: --check exited 0 despite missing entries"
 MISSING_NAMED=0
 for e in "${EXPECTED_SHARED[@]}" "${EXPECTED_LOCAL[@]}"; do
-  [ "$e" = "Bash(mxcli:*)" ] && continue  # already present in this fixture, correctly not "missing"
+  [ "$e" = "Bash(mxcli *)" ] && continue  # already present in this fixture, correctly not "missing"
   grep -qxF "  $e" "$WORK/t4.out" || { MISSING_NAMED=1; echo "     not named: $e"; }
 done
 [ "$MISSING_NAMED" -eq 0 ] && ok "T4: --check names every missing entry (both files)" \
                             || bad "T4: --check did not name every missing entry"
-grep -qxF "  Bash(mxcli:*)" "$WORK/t4.out" \
+grep -qxF "  Bash(mxcli *)" "$WORK/t4.out" \
   && bad "T4: --check names an entry that was already present" \
   || ok "T4: --check does not name the already-present entry"
 MISSING_DENY_NAMED=0
@@ -302,7 +317,7 @@ ALLOW5L="$(py_get_allow "$EXIST/.claude/settings.local.json")"
 STILL_ADDED=0
 for e in "${EXPECTED_SHARED[@]}"; do
   case "$e" in
-    "Bash(./mxcli:*)"|"Bash(mxcli:*)") continue ;;  # pre-existing; must survive
+    "Bash(./mxcli *)") continue ;;  # pre-existing in the T2 capture; must survive
   esac
   printf '%s\n' "$ALLOW5" | grep -qxF "$e" && { STILL_ADDED=1; echo "     still present: $e"; }
 done
@@ -368,6 +383,176 @@ py_get_allow "$PROF/.claude/settings.local.json" | grep -qx "Bash" && bad "T5b: 
 TYPO="$(MXTK_PERMISSION_PROFILE=fulll "$(dirname "$SUBJECT")/permission-profile.sh" "$PROF" 2>/dev/null)"
 [ "$TYPO" = wrappers ] && ok "T5b: a misspelt profile falls back to wrappers" \
                        || bad "T5b: misspelt profile resolved to '$TYPO' (want wrappers)"
+
+# ── T12 (#780): rule shape — bare script calls match, no startup warning, old entries migrate ──
+# Matcher per https://code.claude.com/docs/en/permissions ("Wildcard patterns"): `*` is any run of
+# characters; a trailing ` *` (or legacy `:*`) also matches the bare command ONLY when it is the
+# rule's only wildcard (`Bash(* --help *)` does not match `npm --help`). A `*` before the rest of
+# the command raises a startup warning (https://code.claude.com/docs/en/errors).
+py_rules() {  # $1 = mode (shape|match|has) $2... = settings files, then "--" and commands
+  "$PY" - "$@" <<'PY'
+import json, os, re, sys
+mode, args = sys.argv[1], sys.argv[2:]
+cut = args.index("--") if "--" in args else len(args)
+files, cmds = args[:cut], args[cut + 1:]
+rules, asks = [], []
+for f in files:
+    if os.path.exists(f):
+        perms = json.load(open(f)).get("permissions", {})
+        rules += [r for r in perms.get("allow", []) if r.startswith("Bash")]
+        asks += [r for r in perms.get("ask", []) if r.startswith("Bash")]
+def match(rule, cmd):
+    if rule == "Bash":
+        return True
+    inner = rule[5:-1]
+    if inner.endswith(":*"):
+        inner = inner[:-2] + " *"
+    if inner.count("*") == 1 and inner.endswith(" *"):
+        return cmd == inner[:-2] or cmd.startswith(inner[:-2] + " ")
+    return re.fullmatch(re.escape(inner).replace(r"\*", ".*"), cmd) is not None
+if mode == "shape":
+    badr = [r for r in rules if r != "Bash" and "*" in r[5:-1][:-1]]
+    for r in badr:
+        print("     wildcard before the end: " + r)
+    sys.exit(1 if badr else 0)
+if mode == "match":
+    miss = [c for c in cmds if not any(match(r, c) for r in rules)]
+    for c in miss:
+        print("     no rule matches: " + c)
+    sys.exit(1 if miss else 0)
+if mode in ("runs", "asks"):  # an ask rule beats an allow rule (docs: deny > ask > allow)
+    def runs(c):
+        return any(match(r, c) for r in rules) and not any(match(r, c) for r in asks)
+    def asked(c):
+        return any(match(r, c) for r in asks)
+    wrong = [c for c in cmds if not (runs(c) if mode == "runs" else asked(c))]
+    for c in wrong:
+        print("     " + ("prompts: " if mode == "runs" else "no ask rule matches: ") + c)
+    sys.exit(1 if wrong else 0)
+PY
+}
+P12="$WORK/p780"; mkdir -p "$P12/bin" "$HOME/.mxcli/mxbuild/11.12.0/modeler"
+: > "$HOME/.mxcli/mxbuild/11.12.0/modeler/mx"
+for s in exec.sh gate-check.sh status.sh doctor.sh interview-mode.sh exec-approval.sh _common.sh; do : > "$P12/bin/$s"; done
+"$SUBJECT" "$P12" --profile wrappers >"$WORK/t12.out" 2>&1
+MX="$HOME/.mxcli/mxbuild/11.12.0/modeler/mx"
+py_rules shape "$P12/.claude/settings.json" "$P12/.claude/settings.local.json" \
+  && ok "T12: no allow rule has a * before its final ' *' (no startup warning rows)" \
+  || bad "T12: allow rules with a * before the end (each one a startup warning)"
+py_rules match "$P12/.claude/settings.json" -- ./bin/gate-check.sh bin/status.sh "bash bin/doctor.sh" ./bin/exec.sh \
+  && ok "T12: bare ./bin/gate-check.sh, bin/status.sh, bash bin/doctor.sh, ./bin/exec.sh are allowed (shared)" \
+  || bad "T12: a bare project-script call still prompts"
+py_rules match "$P12/.claude/settings.json" -- "./bin/gate-check.sh $P12 3" "bin/exec.sh --patch x.mdl" \
+  && ok "T12: the same scripts with arguments are allowed" || bad "T12: a script call with arguments prompts"
+py_rules match "$P12/.claude/settings.local.json" -- "$TOOLKIT_ROOT/bin/doctor.sh" "bash $TOOLKIT_ROOT/bin/status.sh $P12" \
+     "~/.mxcli/mxbuild/11.12.0/modeler/mx" "$MX check App.mpr" "~/.mxcli/mxbuild/11.12.0/modeler/mx check App.mpr" \
+  && ok "T12: toolkit scripts by absolute path and the installed mx (both spellings) are allowed (local)" \
+  || bad "T12: a toolkit-script or mx call prompts"
+py_get_allow "$P12/.claude/settings.json" | grep -qF "mxbuild" \
+  && bad "T12: a per-machine mxbuild rule leaked into the shared settings.json" \
+  || ok "T12: mxbuild rules stay in settings.local.json"
+{ py_get_allow "$P12/.claude/settings.json"; py_get_allow "$P12/.claude/settings.local.json"; } \
+  | grep -E 'init-project\.sh|install-claude-permissions\.sh|install-harness-permissions\.sh|install-claude-hooks\.sh|/_[a-z]+\.sh' \
+  && bad "T12: an allow rule lets the agent run an installer that records a person's decision, or a sourced library" \
+  || ok "T12: init-project, the permission and hooks installers, and _*.sh libraries keep prompting (#781 review, #782)"
+# #782: the decision scripts' reads run unprompted (exec-approval.sh is read before every exec);
+# their writers --set/--clear prompt in every spelling, under every profile.
+TK="$TOOLKIT_ROOT/bin"
+py_rules runs "$P12/.claude/settings.json" "$P12/.claude/settings.local.json" -- \
+     "$TK/exec-approval.sh $P12" "$TK/exec-approval.sh $P12 --explain" "bash $TK/exec-approval.sh $P12" \
+     "$TK/interview-mode.sh $P12 --explain" "$TK/interview-mode.sh $P12 --remote" "bash $TK/interview-mode.sh $P12" \
+     "$TK/permission-profile.sh $P12" "$TK/permission-profile.sh $P12 --explain" \
+     "./bin/exec-approval.sh ." "bin/interview-mode.sh . --explain" \
+  && ok "T12: exec-approval/interview-mode/permission-profile reads are allowed (#782)" \
+  || bad "T12: a read-only exec-approval/interview-mode/permission-profile call prompts (#782)"
+DECIDE_WRITES=()
+for _s in exec-approval.sh interview-mode.sh permission-profile.sh; do
+  DECIDE_WRITES+=( "$TK/$_s $P12 --set auto" "bash $TK/$_s $P12 --set full" "$TK/$_s $P12 --clear" \
+                   "./bin/$_s . --set auto" "bin/$_s . --clear" "bash bin/$_s . --set unattended" )
+done
+py_rules asks "$P12/.claude/settings.json" "$P12/.claude/settings.local.json" -- "${DECIDE_WRITES[@]}" \
+  && ok "T12: every --set/--clear of the three decision scripts hits an ask rule (#782)" \
+  || bad "T12: a --set/--clear of a decision script is not behind an ask rule (#782)"
+PF="$WORK/p782full"; mkdir -p "$PF"
+"$SUBJECT" "$PF" --profile full >/dev/null 2>&1
+py_get_allow "$PF/.claude/settings.local.json" | grep -qxF 'Bash' \
+  && py_rules asks "$PF/.claude/settings.json" -- "${DECIDE_WRITES[@]}" \
+  && ok "T12: under the full profile (bare Bash allowed) --set/--clear still ask (#782)" \
+  || bad "T12: under the full profile an ask rule is missing (#782)"
+"$SUBJECT" "$P12" --hooks-only --check >"$WORK/t12-hooks.out" 2>&1
+grep -q "the next install removes" "$WORK/t12-hooks.out" \
+  && bad "T12: --hooks-only --check lists allow entries as stale (it never prunes)" \
+  || ok "T12: --hooks-only --check lists no stale allow entries"
+py_rules match "$P12/.claude/settings.json" -- ./bin/gate-check.shx >/dev/null \
+  && bad "T12: a rule matches a different program (./bin/gate-check.shx)" \
+  || ok "T12: rules end at the script name (./bin/gate-check.shx is not allowed)"
+
+# Migration: a project installed by the pre-#780 script (entries and sidecars copied from its
+# output on master c3c8a303), plus entries someone else wrote. Re-install removes only ours.
+M12="$WORK/m780"; mkdir -p "$M12/bin" "$M12/.claude"; : > "$M12/bin/gate-check.sh"
+cat > "$M12/.claude/settings.json" <<'JSON'
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm test *)",
+      "Bash(./bin/exec.sh:*)",
+      "Bash(bin/exec.sh:*)",
+      "Bash(bash bin/exec.sh:*)",
+      "Bash(./bin/*.sh:*)",
+      "Bash(bin/*.sh:*)",
+      "Bash(bash bin/*.sh:*)",
+      "Bash(~/.mxcli/mxbuild/*/modeler/mx:*)",
+      "Bash(./mxcli:*)",
+      "Bash(mxcli:*)"
+    ]
+  }
+}
+JSON
+cat > "$M12/.claude/.mxtk-permissions-added.json" <<'JSON'
+{"allow": ["Bash(./bin/*.sh:*)", "Bash(./bin/exec.sh:*)", "Bash(./mxcli:*)", "Bash(bash bin/*.sh:*)", "Bash(bash bin/exec.sh:*)", "Bash(bin/*.sh:*)", "Bash(bin/exec.sh:*)", "Bash(mxcli:*)", "Bash(~/.mxcli/mxbuild/*/modeler/mx:*)"], "deny": [], "hook": false}
+JSON
+printf '{"permissions": {"allow": ["Bash(make *)", "Bash(%s/bin/*.sh:*)", "Bash(bash %s/bin/*.sh:*)"]}}\n' "$TOOLKIT_ROOT" "$TOOLKIT_ROOT" > "$M12/.claude/settings.local.json"
+printf '{"allow": ["Bash(%s/bin/*.sh:*)", "Bash(bash %s/bin/*.sh:*)"], "deny": []}\n' "$TOOLKIT_ROOT" "$TOOLKIT_ROOT" > "$M12/.claude/.mxtk-permissions-added-local.json"
+"$SUBJECT" "$M12" --profile wrappers --check >"$WORK/t12c.out" 2>&1
+grep -qxF '  - Bash(./bin/*.sh:*)' "$WORK/t12c.out" && grep -qxF "  - Bash($TOOLKIT_ROOT/bin/*.sh:*)" "$WORK/t12c.out" \
+  && ok "T12: --check names the old wildcard entries the next install removes" \
+  || bad "T12: --check does not name the old wildcard entries"
+"$SUBJECT" "$M12" --profile wrappers >"$WORK/t12m.out" 2>&1
+LEFT="$( { py_get_allow "$M12/.claude/settings.json"; py_get_allow "$M12/.claude/settings.local.json"; } | grep -F '*.sh:*' ; py_get_allow "$M12/.claude/settings.json" | grep -F 'mxbuild/*/' )"
+[ -z "$LEFT" ] && ok "T12: re-install removes the old wildcard entries it added (both files)" \
+               || bad "T12: old wildcard entries survived re-install: $(echo $LEFT)"
+py_get_allow "$M12/.claude/settings.json" | grep -qxF 'Bash(npm test *)' && py_get_allow "$M12/.claude/settings.local.json" | grep -qxF 'Bash(make *)' \
+  && ok "T12: entries someone else wrote survive the migration" || bad "T12: a foreign entry was removed"
+py_rules match "$M12/.claude/settings.json" -- ./bin/gate-check.sh && py_rules shape "$M12/.claude/settings.json" "$M12/.claude/settings.local.json" \
+  && ok "T12: after migration a bare ./bin/gate-check.sh is allowed and no rule warns" \
+  || bad "T12: after migration a bare call prompts or a rule still warns"
+
+# #782 migration: a project installed by #781 (master 1e0c38a0) has an allow rule for
+# install-claude-hooks.sh, recorded in the local sidecar, and no decision ask rules. Re-install
+# removes the hooks rule it added, keeps an identical-looking foreign one in a second project,
+# and adds the ask rules; --check names the stale rule and reports the ask rules missing.
+M2="$WORK/m782"; mkdir -p "$M2/.claude"
+HK="Bash($TOOLKIT_ROOT/bin/install-claude-hooks.sh *)"; HKB="Bash(bash $TOOLKIT_ROOT/bin/install-claude-hooks.sh *)"
+printf '{"permissions": {"allow": ["Bash(make *)", "%s", "%s"]}}\n' "$HK" "$HKB" > "$M2/.claude/settings.local.json"
+printf '{"allow": ["%s", "%s"], "deny": []}\n' "$HK" "$HKB" > "$M2/.claude/.mxtk-permissions-added-local.json"
+"$SUBJECT" "$M2" --profile wrappers --check >"$WORK/t782c.out" 2>&1; rc782=$?
+[ "$rc782" -ne 0 ] && grep -qxF "  - $HK" "$WORK/t782c.out" && grep -qxF '  Bash(*exec-approval.sh*--set*)' "$WORK/t782c.out" \
+  && ok "T12: --check on a #781 install names the stale hooks rule and the missing ask rules (#782)" \
+  || bad "T12: --check on a #781 install does not name the stale hooks rule / missing ask rules (#782)"
+"$SUBJECT" "$M2" --profile wrappers >"$WORK/t782m.out" 2>&1
+py_get_allow "$M2/.claude/settings.local.json" | grep -qF 'install-claude-hooks.sh' \
+  && bad "T12: re-install left the install-claude-hooks.sh allow rule it added (#782)" \
+  || ok "T12: re-install removes the install-claude-hooks.sh allow rule it added (#782)"
+py_get_allow "$M2/.claude/settings.local.json" | grep -qxF 'Bash(make *)' \
+  && py_rules asks "$M2/.claude/settings.json" -- "$TK/exec-approval.sh $M2 --set auto" >/dev/null \
+  && ok "T12: after the #782 migration foreign entries survive and --set asks" \
+  || bad "T12: after the #782 migration a foreign entry is gone or --set does not ask"
+F2="$WORK/f782"; mkdir -p "$F2/.claude"
+printf '{"permissions": {"allow": ["%s"]}}\n' "$HK" > "$F2/.claude/settings.local.json"
+"$SUBJECT" "$F2" --profile wrappers >/dev/null 2>&1
+py_get_allow "$F2/.claude/settings.local.json" | grep -qxF "$HK" \
+  && ok "T12: a hooks-installer rule someone else wrote (no sidecar record) is left alone (#782)" \
+  || bad "T12: a foreign hooks-installer rule was removed (#782)"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════
 # install-harness-permissions.sh — Copilot and Aider (Claude delegated, spot-checked only)

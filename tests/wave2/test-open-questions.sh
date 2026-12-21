@@ -243,6 +243,29 @@ else
   out="$(MXTK_STRICT_PROTOCOL=0 "$GATE" --no-html "$P" 2>&1)"
   printf '%s' "$out" | grep -q "Open questions (raised?):.*examined 1 BRD file" \
     && ok "informational run reports the open-questions row with what it examined" || bad "informational row missing or without an examined count"
+
+  # Windows jq.exe writes CRLF (#946): `.blocking` read back as "1\r" made `-gt 0` error, which
+  # reads as false, so the row said "every question has been raised" and the stage gate let an
+  # unraised question through. A stub jq on PATH that ends every output line in \r stands in for
+  # jq.exe; the same project must still block, and the row must still say FAIL.
+  REAL_JQ="$(command -v jq)"
+  mkdir -p "$TMP/crjq"
+  printf '#!/usr/bin/env bash\nset -o pipefail\n"%s" "$@" | awk '"'"'{ printf "%%s\\r\\n", $0 }'"'"'\n' "$REAL_JQ" > "$TMP/crjq/jq"
+  chmod +x "$TMP/crjq/jq"
+  if [ "$(printf '{"b":1}' | PATH="$TMP/crjq:$PATH" jq -r .b | od -An -c | tr -d ' \n')" != '1\r\n' ]; then
+    bad "CR jq stub does not emit CRLF — the case below would test nothing"
+  else
+    P="$(mkproj gate-crlf-jq)"
+    brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Is the engine in scope?","status":"Open"}]'
+    out="$(PATH="$TMP/crjq:$PATH" MXTK_STRICT_PROTOCOL=0 "$GATE" --no-html "$P" 2 2>&1)"; rc=$?
+    [ "$rc" -ne 0 ] && ok "CRLF jq (Windows jq.exe): an unraised question still blocks the stage gate" \
+      || bad "CRLF jq: gate PASSED with an unraised question (#946)" "rc=$rc"
+    printf '%s' "$out" | grep -q "Open questions (raised?): FAIL — 1 question(s) never put to the user" \
+      && ok "CRLF jq: the open-questions row is FAIL with the count" \
+      || bad "CRLF jq: open-questions row is not FAIL" "$(printf '%s' "$out" | grep 'Open questions (raised?)' | od -c | head -3)"
+    printf '%s' "$out" | grep -q "Gate BLOCKED: 1 question(s) at stage 2" \
+      && ok "CRLF jq: the stage refusal names the count" || bad "CRLF jq: no stage refusal line"
+  fi
 fi
 
 echo ""

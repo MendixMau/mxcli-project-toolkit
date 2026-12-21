@@ -1,0 +1,90 @@
+{
+  "id": "F004",
+  "title": "Ordering and receipt",
+  "modules": [
+    "PurchaseRequests"
+  ],
+  "actors": [
+    "Finance",
+    "Requester"
+  ],
+  "useCases": [
+    {
+      "id": "UC401",
+      "title": "Place the order",
+      "actors": [
+        "Finance"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Finance opens Approved requests",
+        "2. Enters PO number, supplier, order date",
+        "3. Marks Ordered"
+      ],
+      "acceptanceCriteria": [
+        "Status Ordered; PO number and supplier mandatory"
+      ],
+      "screens": [
+        "PurchaseRequest_Order"
+      ],
+      "status": "proposed"
+    },
+    {
+      "id": "UC402",
+      "title": "Confirm receipt",
+      "actors": [
+        "Requester",
+        "Finance"
+      ],
+      "preconditions": [
+        "User is signed in with one of the listed roles"
+      ],
+      "mainFlow": [
+        "1. Requester (own) or Finance opens an Ordered request",
+        "2. Clicks Confirm receipt"
+      ],
+      "acceptanceCriteria": [
+        "Status Received, received-on set"
+      ],
+      "screens": [
+        "PurchaseRequest_Detail"
+      ],
+      "status": "proposed"
+    }
+  ],
+  "domainEntities": [],
+  "businessRules": [
+    {
+      "id": "BR-09",
+      "rule": "Only Approved requests can be ordered (Finance); only Ordered requests can be received (own requester or Finance)",
+      "trigger": "order/receive",
+      "onViolation": "button hidden; microflow guard"
+    }
+  ],
+  "pages": [
+    {
+      "name": "PurchaseRequest_Order",
+      "module": "PurchaseRequests",
+      "purpose": "Popup: PO number, supplier, order date"
+    }
+  ],
+  "microflows": [
+    {
+      "name": "ACT_PurchaseRequest_Order",
+      "module": "PurchaseRequests",
+      "purpose": "Guard Approved, validate PO/supplier, set Ordered"
+    },
+    {
+      "name": "ACT_PurchaseRequest_Receive",
+      "module": "PurchaseRequests",
+      "purpose": "Guard Ordered, set Received"
+    }
+  ],
+  "openQuestions": [],
+  "sourceKB": [
+    "KB_PR_Requirements.md"
+  ],
+  "provenance": "interview"
+}

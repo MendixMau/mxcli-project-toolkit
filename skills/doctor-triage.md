@@ -97,7 +97,7 @@ Every mxbuild/`mx` red belongs to exactly one lane, and the fix is lane-specific
 | Lane | Where the binary comes from | Runs on | What red means |
 |---|---|---|---|
 | **Studio Pro bundled** | the install's own `modeler/mx` (`Contents/modeler/mx` on macOS, `modeler/mx.exe` on Windows) | macOS, Windows | The install is missing, or is a build that ships no bundled `mx` — list the installs and look for the file |
-| **Standalone CDN toolchain** | `mxcli setup mxbuild` / `doctor.sh --install` (add `--yes` with no terminal), cached under `~/.mxcli/mxbuild/` | Linux; macOS only when the cached build is Mach-O | Run `file ~/.mxcli/mxbuild/<ver>/modeler/mx` first: an ELF (seen on macOS for 10.24 and 11.12) cannot run natively, a Mach-O arm64 build (seen for 11.14.0, #525) does. Windows: unverified |
+| **Standalone CDN toolchain** | `mxcli setup mxbuild` / `doctor.sh --install` (add `--yes` with no terminal), cached under `~/.mxcli/mxbuild/` | Linux (WSL included) only: the Mendix CDN publishes Linux mxbuild only, and `mxcli setup mxbuild` refuses elsewhere | On macOS, run `file ~/.mxcli/mxbuild/<ver>/modeler/mx`: an ELF (seen for 10.24 and 11.12) cannot run natively; a Mach-O build in the cache (seen for 11.14.0, #525) did not come from the CDN, so treat it as the Studio Pro lane. Windows: use Studio Pro |
 | **Container** | the same Linux toolchain, inside a container | anywhere a container runtime runs | See the limitation below before believing this one |
 
 **macOS: Mendix 11 is a platform requirement, not a toolkit preference.** macOS Studio Pro was Beta
@@ -113,6 +113,11 @@ Podman — and `doctor.sh` currently probes only the `docker` command, so such a
 `WARN  docker is not installed` while the lane is in fact available. Read that WARN as Class C,
 confirm the lane by running your own runtime's `info`, and leave it: a separate in-flight fix is
 widening the probe. **Do not patch doctor from inside a triage.**
+
+**Mendix 10 on a Mac: the gate runs through an `MXBUILD_PATH` shim.** A script that reads the model's
+version, runs the matching cached Linux `mx check -j` in a container, writes `problems[]`, and exits
+0 / 1 / 3 (3 = not checked) served `exec.sh`'s gate on 10.24.18 (2026-10-21). It is `mx check`, not a
+deploy build. It must answer `--version` and `--help` with exit 0, or doctor reports "mxbuild cannot run".
 
 ## Step 5 — Check that your findings are about the machine you mean
 

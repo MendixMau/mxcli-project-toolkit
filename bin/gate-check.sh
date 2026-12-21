@@ -161,14 +161,55 @@ fi
 # --closeout, never on a stage query, never a verdict, never an exit code (CLAUDE.md guard rule 7:
 # a reminder must not block). A finding about the toolkit or mxcli that stays in the project's
 # log reaches nobody — 8 real toolkit findings sat in one project's FINDINGS.md that way. A row
-# counts as open when its status is "open" or it has none (file-bugs.py's own default).
+# counts as open when its status is "open" or it has none (file-bugs.py's own default); a "bundled"
+# row (file-bugs.sh --bundle: mailed to the maintainer) is counted on its own line, not yet filed either.
 bugs_unfiled_line() {
-  local f="$PROJECT_DIR/docs/bugs.jsonl" n
+  local f="$PROJECT_DIR/docs/bugs.jsonl" n b
   [ -f "$f" ] || return 0
   n="$(grep -E '^[[:space:]]*\{' "$f" 2>/dev/null \
        | awk '/"status"[[:space:]]*:[[:space:]]*"open"/ || !/"status"[[:space:]]*:/ { c++ } END { print c + 0 }')"
-  [ "${n:-0}" -gt 0 ] 2>/dev/null || return 0
-  echo "note: $n toolkit/mxcli bug(s) logged but not filed — run bin/file-bugs.sh --auto (or --links)"
+  b="$(grep -E '^[[:space:]]*\{' "$f" 2>/dev/null | grep -cE '"status"[[:space:]]*:[[:space:]]*"bundled"')"
+  if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
+    echo "note: $n toolkit/mxcli bug(s) logged but not filed — run bin/file-bugs.sh --auto (or --links)"
+  fi
+  if [ "${b:-0}" -gt 0 ] 2>/dev/null; then
+    echo "note: $b toolkit/mxcli bug(s) bundled, not yet filed — mail the toolkit-bugs-*.md file, or file one with bin/file-bugs.sh --file PBUG-NN (or --links)"
+  fi
+  return 0
+}
+
+# Access check (project bin/security-check.sh): one advisory line on a full run and at --closeout,
+# same footing as bugs_unfiled_line: never a stage verdict, never an exit code (guard rule 7).
+# Reads only the tiny state file the script writes (.claude/loop/security-check.last) - gate-check
+# never runs mxcli. A result recorded for an older model is reported as stale, not as clean.
+# Without the script in the project: silent.
+security_check_line() {
+  local d="$PROJECT_DIR" last v n a m cur
+  last="$d/.claude/loop/security-check.last"
+  [ -f "$d/bin/security-check.sh" ] || return 0
+  if [ ! -f "$d/docs/security/access-approved.txt" ]; then
+    echo "note: no approved access snapshot yet - run bin/security-check.sh (who can see and do what, plus security findings); a person approves it with --approve --reason"
+    return 0
+  fi
+  if [ ! -f "$last" ]; then
+    echo "note: no recorded access check - run bin/security-check.sh"; return 0
+  fi
+  v="$(sed -n 's/^verdict=//p' "$last" | head -1)"; n="$(sed -n 's/^new=//p' "$last" | head -1)"
+  a="$(sed -n 's/^access_changes=//p' "$last" | head -1)"; m="$(sed -n 's/^model=//p' "$last" | head -1)"
+  if [ "$v" != clean ]; then
+    echo "note: last access check (bin/security-check.sh) was $v (new findings ${n:-?}, access changes ${a:-?}) - run it again and show the person the result"
+    return 0
+  fi
+  cur=""
+  if [ -n "$m" ] && [ -f "$d/bin/model-stamp.sh" ]; then
+    cur="$(PROJECT_ROOT="$d" bash "$d/bin/model-stamp.sh" fingerprint 2>/dev/null | head -1 | tr -d '\r')"
+  fi
+  if [ -z "$cur" ]; then
+    echo "note: last clean access check $(sed -n 's/^date=//p' "$last" | head -1 | cut -c1-10); freshness unknown - re-run bin/security-check.sh"
+  elif [ "$cur" != "$m" ]; then
+    echo "note: the last clean access check is for an older model - re-run bin/security-check.sh"
+  fi
+  return 0
 }
 
 # Machine preflight receipt — informational only, on full runs only (stage queries run inside
@@ -178,6 +219,7 @@ bugs_unfiled_line() {
 # line never affects a verdict or an exit code: a machine check is not a stage gate.
 if [ -z "$REQUESTED_STAGE" ]; then
   bugs_unfiled_line
+  security_check_line
   _DOCTOR_RECEIPT="$PROJECT_DIR/.claude/.doctor-receipt"
   if [ -f "$_DOCTOR_RECEIPT" ]; then
     case "$(cat "$_DOCTOR_RECEIPT" 2>/dev/null)" in
@@ -400,46 +442,13 @@ resolve_stage_file() {
 #   2. IDENTICAL COPIES. bug02's draft refused on count alone. Aligned with
 #      resolve_stage_file() instead: byte-identical copies are not ambiguous, either one
 #      grades the same, and refusing over them is pure cry-wolf. Only differing copies refuse.
-REGISTER=""
-REG_MATCHES=""
-REG_COUNT=0
-REG_FIRST=""
-REG_DIFFER=0
-# PROJECT-*.md siblings are candidates too (bug65). A project running two tracks against one
-# directory keeps a second register next to the first — PROJECT.md + PROJECT-<TRACK>.md. Without
-# this term the sibling was never a CANDIDATE, so REG_COUNT stayed 1, REG_DIFFER stayed 0, the
-# ambiguity path below never fired, and the run graded the primary track in silence. That is
-# the failure this whole block exists to prevent, arriving through the one door left open.
-# Adding the term needs no new mechanism: the sibling now differs from PROJECT.md, trips
-# REG_DIFFER=1, and lands in the existing refusal-to-guess path, which blocks nothing and
-# names both candidates and both remedies. $GATE_REGISTER still overrides, as before.
-for candidate in "$PROJECT_DIR/PROJECT.md" "$PROJECT_DIR"/PROJECT-*.md "$PROJECT_DIR"/analysis/*/PROJECT.md; do
-  [ -f "$candidate" ] || continue
-  REG_MATCHES="${REG_MATCHES}  $candidate"$'\n'
-  REG_COUNT=$((REG_COUNT + 1))
-  if [ -z "$REG_FIRST" ]; then
-    REG_FIRST="$candidate"
-  elif ! cmp -s "$REG_FIRST" "$candidate"; then
-    REG_DIFFER=1
-  fi
-  REGISTER="$candidate"
-done
-# With only identical copies, grade the first — deterministic, and every copy says the same.
-[ "$REG_DIFFER" = "0" ] && REGISTER="$REG_FIRST"
+# The candidate search and the explicit-selection lookup are in bin/lib/decision-register.sh, shared
+# with bin/register.sh (the writer); this block keeps what to do with them. The bug65 note (PROJECT-*.md
+# siblings are candidates) and the identical-copies rule now live in that file's header.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/decision-register.sh"
+mxtk_register_locate "$PROJECT_DIR"
 
 # Explicit selection wins over any inference.
-REG_SEL="${GATE_REGISTER:-}"
-if [ -z "$REG_SEL" ] && [ -f "$PROJECT_DIR/CLAUDE.local.md" ]; then
-  REG_SEL="$(awk -F'|' '
-    /^## Wiring/ { w = 1; next }
-    /^## / { w = 0 }
-    w && /^\|/ && tolower($2) ~ /decision register/ {
-      p = $3
-      gsub(/`/, "", p)
-      gsub(/^[ \t]+|[ \t]+$/, "", p)
-      if (p != "") { print p; exit }
-    }' "$PROJECT_DIR/CLAUDE.local.md")"
-fi
 if [ -n "$REG_SEL" ]; then
   case "$REG_SEL" in
     /*) REGISTER="$REG_SEL" ;;
@@ -645,7 +654,43 @@ fi
 # replaces read "migration (not greenfield)" as greenfield, and stage_waiver() below
 # then excused stages on that label. See bin/lib/entry-mode.sh for why.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/entry-mode.sh"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/render-fresh.sh"
+# The accepted shape of each parsed format, printed with its FAIL (#821 point 1; bin/lib/format-hints.sh).
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/format-hints.sh"
+# Which file IS the design system stylesheet — the CSS design-system.html links, else ds.css (#856).
+# One rule for Stage 3, Stage 5, check-design-reaches-app.sh and design-audit.js.
+if [ -f "$(dirname "${BASH_SOURCE[0]}")/../project-bin/_design-css.sh" ]; then
+  . "$(dirname "${BASH_SOURCE[0]}")/../project-bin/_design-css.sh"
+else  # a gate-check.sh copied without its toolkit: the documented names only
+  mxtk_design_css() { local d; for d in "$@"; do [ -f "$d/ds.css" ] && { printf '%s\n' "$d/ds.css"; return 0; }; done; return 1; }
+fi
 ENTRY_MODE="$(entry_mode_token "$ENTRY_RAW")"
+BUILD_TYPE_RAW="$(reg_field "build type" 2>/dev/null || true)"
+# poc only when the value starts with the word poc AND never names full: "poc → full (CR-01)" is a
+# switch to full, and reading it as poc excused every stage of a build that left POC (review of #828).
+# "Names full" is the WORD full (mxtk_bt_names_full, project-bin/_position.sh): "fullscreen" is not.
+_bt_l="$(printf '%s' "$BUILD_TYPE_RAW" | tr '[:upper:]' '[:lower:]')"
+POC_CONFLICT=""
+case "$_bt_l" in
+  poc|poc[!a-z]*)
+    if mxtk_bt_names_full "$_bt_l"; then
+      BUILD_TYPE=full
+      POC_CONFLICT="Build type: $BUILD_TYPE_RAW starts with poc but names full — read as a FULL build (stages owed); write Build type: poc or Build type: full"
+    else BUILD_TYPE=poc; fi ;;
+  *) BUILD_TYPE=full ;;
+esac
+# `Entry mode: poc` (#819 option 3) is the same contract as `Build type: poc` (project-bin/_position.sh)
+# — unless a Build type line says full: then full wins, loudly (POC_CONFLICT, printed in the summary).
+# The louder reading: a POC switched to full by editing only its Build type line keeps its gates.
+if [ "$ENTRY_MODE" = poc ]; then
+  case "$BUILD_TYPE:$_bt_l" in
+    full:*) mxtk_bt_names_full "$_bt_l" || { BUILD_TYPE=poc; _bt_l=poc; } ;;
+  esac
+  case "$BUILD_TYPE" in
+    full) POC_CONFLICT="Entry mode: poc but Build type: $BUILD_TYPE_RAW — read as a FULL build (stages owed); make the two lines agree (a POC: Build type: poc; a full build: the real Entry mode)" ;;
+    *) BUILD_TYPE=poc ;;
+  esac
+fi
 
 # stage_waiver <stage> — "<scope>|<reason>", or nothing. Most specific source of truth first.
 #
@@ -686,20 +731,29 @@ stage_waiver() {
       "$ADOPTED_AT" "${ADOPTED_REASON:+: $ADOPTED_REASON}"
     return 0
   fi
+  # The mode contract (conversion-runbook.md → Entry Modes; artifact-manifest.tsv column 6).
+  # `Build type: poc` is its own contract whatever the entry mode: skills/poc-build.md owes its
+  # steps and must-haves, not stage gates, so 0-4, 6 and 7 read "not owed (mode)" instead of a
+  # PENDING row nobody may clear. Stage 5 stays checked (MANUAL), and P (the build-type answer).
+  if [ "$BUILD_TYPE" = poc ]; then
+    case "$st" in
+      [0-4]|6|7) printf 'mode|not owed (mode: Build type: poc) — skills/poc-build.md owes steps 1–9 and its must-haves instead\n'; return 0 ;;
+    esac
+  fi
   # Entry mode. The runbook's Entry Modes table already says these stages do not run; until now
   # the gate did not know that, so it demanded artifacts the runbook had excused.
   case "$ENTRY_MODE" in
-    greenfield)
-      case "$st" in
-        1|2|3|4) printf 'mode|greenfield entry mode — stages 1–4 collapse into the plan the user already has (conversion-runbook.md → Entry Modes)\n'; return 0 ;;
-      esac ;;
     requirements-driven)
       case "$st" in
-        7) printf 'mode|requirements-driven entry mode — no legacy system to cut over from; if legacy data turns up, record a Stage-7 decision and this goes back to being checked (conversion-runbook.md → Entry Modes)\n'; return 0 ;;
+        7) printf 'mode|not owed (mode: requirements-driven) — no legacy system to cut over from; if legacy data turns up, record a Stage-7 decision and this goes back to being checked (conversion-runbook.md → Entry Modes)\n'; return 0 ;;
       esac ;;
     existing-app-change)
       case "$st" in
-        7) printf 'mode|existing-app entry mode — the app is live and stays live; there is no cutover (existing-app-change.md → Deliverables)\n'; return 0 ;;
+        7) printf 'mode|not owed (mode: existing-app) — the app is live and stays live; there is no cutover (existing-app-change.md → Deliverables)\n'; return 0 ;;
+      esac ;;
+    a-la-carte)
+      case "$st" in
+        [0-7]) printf 'mode|not owed (mode: a-la-carte) — no pipeline: audit or tooling use only (existing-app-assurance.md); declare another mode to run the stages\n'; return 0 ;;
       esac ;;
   esac
   return 1
@@ -904,8 +958,25 @@ check_stage_0() {
     echo "PENDING|app mapped (analysis/app-report.html), waiting on the change — triage.md is signed off at Stage 0b, once the user says what to work on and what it touches is written ($f, ## Sign-off)"
   elif _signoff_is_not_yet "$signer"; then
     echo "FAIL|'Confirmed by:' says the sign-off has not happened yet: \"$signer\" — ask the user, then replace it with whatever they actually said (\"confirmed in chat 2026-08-20\" is fine) ($f, ## Sign-off)"
+  elif grep -q '\[' <<<"$signer" && mxtk_triage_is_pristine "$f"; then
+    # Not started is not failed (#635). init-project.sh writes this file on day one, so the
+    # placeholder sign-off on a scaffold nobody has touched yet is the PENDING the verdict table
+    # defines ("nothing is there yet"), not a FAIL ("there and wrong"). A fresh scaffold read
+    # "Needs attention" on day one. The test is sync-project.sh's own: stub marker AND an
+    # unfilled {{placeholder}}. Once the sheet is filled in, the placeholder sign-off FAILs (#620).
+    echo "PENDING|triage.md is the untouched scaffold init-project.sh wrote — Stage 0 has not started: fill it in per skills/source-triage.md, then ask the user to sign off ($f)"
   elif grep -q '\[' <<<"$signer"; then
     echo "FAIL|'Confirmed by:' still holds the shipped placeholder: \"$signer\" — replace it with whatever the user actually said (\"confirmed in chat 2026-08-20\" is fine; a full name is not required) ($f, ## Sign-off)"
+  elif grep -qE -- 'auto-mode|interview mode:[[:space:]*`]*(auto|unattended)([^a-z]|$)' \
+       <<<"$(printf '%s' "$signer" | tr '[:upper:]' '[:lower:]')"; then
+    # One rule for every ✋ gate (#636, consistent with #624): an auto-mode sign-off is an
+    # auto-mode ASSUMED decision. It passes only under Interview mode: auto, is listed in the
+    # "confirm before release" line (auto_hand_pending), and Stage 6 FAILs until a person confirms.
+    if interview_mode_is_auto; then
+      echo "PASS|triage.md signed off by auto-mode (Interview mode: auto): \"$signer\" — ASSUMED; a human confirms it before release [$f]"
+    else
+      echo "FAIL|triage.md is signed off by auto-mode (\"$signer\"), which passes only under Interview mode: auto — ask the user, then replace it with what they said ($f, ## Sign-off)"
+    fi
   else
     echo "PASS|triage.md signed off by \"$signer\" [$f]"
   fi
@@ -966,7 +1037,95 @@ check_stage_1() {
   # Recovery when the conversation was skipped anyway is also a skill, not a gate:
   # skills/checkpoints/checkpoint-extraction.md holds it late, with the extraction report as its
   # input instead of the triage map — better input, since you can see what actually came out.
-  echo "PASS|extraction-report.html present and non-empty$( [ -f "$kb_md" ] && echo ", KB.md present and non-empty")"
+  # --- Extraction quality (#638): the validator's own score file, when one exists. ----------
+  # migration-pipeline.md: "Phase 3 does not start until the extraction quality score >= 95%".
+  # extractor-quality-loop.md makes extraction-quality*.json the proof. Stage 1 PASSed on the
+  # report page's presence while that file said 62.5 / passed=false. This is a file test, not a
+  # conversation test (skills-over-scripts.md): the file is the validator's, its numbers are
+  # read, never typed by the gate. No file = unchanged PASS, but the line says quality was not
+  # scored (no shipped pipeline writes one yet). A below-threshold extraction the user accepts
+  # anyway is recorded, never silent: `Waived artifact extraction-quality: <reason>`.
+  local q qv w
+  q="$(stage1_quality)"
+  qv="${q%%|*}"
+  if [ "$qv" = "FAIL" ] || [ "$qv" = "PENDING" ]; then
+    if w="$(artifact_waived extraction-quality)"; then
+      q="NOTE|extraction quality below its gate but waived — $w (${q#*|})"
+    elif [ "$qv" = "PENDING" ]; then
+      echo "$q — or record it: gate-check.sh <project> --waive artifact/extraction-quality --reason \"...\""
+      return
+    else
+      echo "$q — re-run the extractor's quality loop to >= threshold (skills/extractor-quality-loop.md), or record it: gate-check.sh <project> --waive artifact/extraction-quality --reason \"...\""
+      return
+    fi
+  fi
+  # CAC-1b stays a skill, not a refusal (see above) — but the PASS line no longer implies it ran.
+  local scope=""
+  grep -qi 'extraction scope:' "${REGISTER:-/dev/null}" 2>/dev/null \
+    || scope="; no 'Extraction scope:' decision in the register yet — CAC-1b is advisory (skills/checkpoints/checkpoint-extraction.md), not checked here"
+  echo "PASS|extraction-report.html present and non-empty$( [ -f "$kb_md" ] && echo ", KB.md present and non-empty"); ${q#*|}$scope"
+}
+
+# stage1_quality → "FAIL|…", "PENDING|…" or "NOTE|…" for the Stage 1 line (#638). Reads every
+# extraction-quality*.json at the four places extraction-report.sh reads them: analysis/<src>/,
+# its extracted/, and the same two inside the knowledge base. The rules are the skill's
+# (extractor-quality-loop.md), the faults extraction-report.sh flags plus the threshold itself.
+# FAIL: a file that will not parse or is not an object; no `dimensions` object; a 0 found /
+# 0 expected dimension not in `confirmedZeros` (Suspicious-Zero Gate); passed=false or
+# overallScore under threshold (default 95). PENDING: selfGraded with passed=true — the skill
+# says the verdict "stays open" until a second mechanism scores it, so it is not-yet, not wrong.
+stage1_quality() {
+  local py src
+  . "$TOOLKIT_DIR/bin/lib/portable.sh"
+  py="$(resolve_py)" || { echo "NOTE|extraction quality not read (no Python 3 — cannot evaluate, which is not a pass)"; return; }
+  src="$(dirname "$KB_DIR")"
+  KB="$(native_path "$KB_DIR")" SRC="$(native_path "$src")" PROJ="$(native_path "$PROJECT_DIR")" "$py" -c '
+import json, os, re, sys
+kb, src, proj = os.environ["KB"], os.environ["SRC"], os.environ["PROJ"]
+seen, files = set(), []
+for d in (src, os.path.join(src, "extracted"), kb, os.path.join(kb, "extracted")):
+    r = os.path.realpath(d)
+    if r in seen or not os.path.isdir(d): continue
+    seen.add(r)
+    files += [os.path.join(d, f) for f in sorted(os.listdir(d)) if re.match(r"extraction-quality.*\.json$", f)]
+if not files:
+    print("NOTE|extraction quality NOT scored — no extraction-quality*.json (skills/extractor-quality-loop.md; no shipped pipeline writes one yet)"); sys.exit()
+num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+bad, ok, open_ = [], [], []
+for f in files:
+    rel = os.path.relpath(f, proj)
+    try: d = json.load(open(f))
+    except Exception as e:
+        bad.append("%s will not parse (%s)" % (rel, type(e).__name__)); continue
+    if not isinstance(d, dict):
+        bad.append("%s is not the report object" % rel); continue
+    thr = num(d.get("threshold")); thr = 95 if thr is None else thr
+    sc, passed = num(d.get("overallScore")), d.get("passed")
+    shown = "%s / threshold %g" % ("?" if sc is None else "%g" % sc, thr)
+    dims = d.get("dimensions")
+    cz = d.get("confirmedZeros") if isinstance(d.get("confirmedZeros"), list) else []
+    czn = {z.get("dimension") for z in cz if isinstance(z, dict)}
+    zeros = [k for k, v in (dims.items() if isinstance(dims, dict) else [])
+             if isinstance(v, dict) and num(v.get("found")) == 0 and num(v.get("expected")) == 0 and k not in czn]
+    if not isinstance(dims, dict) or not dims:
+        bad.append("%s has no `dimensions` object (%s) — nothing the overall score is an average of" % (rel, shown))
+    elif zeros:
+        bad.append("%s scores 0 found / 0 expected on %s, not in confirmedZeros (%s) — the Suspicious-Zero Gate needs two methods agreeing" % (rel, ", ".join(zeros), shown))
+    elif passed is False or (sc is not None and sc < thr):
+        bad.append("%s scores %s, passed=%s" % (rel, shown, passed))
+    elif d.get("selfGraded") and passed is True:
+        open_.append("%s is a self-graded pass (%s) — awaiting a second mechanism" % (rel, shown))
+    elif passed is True and sc is not None:
+        ok.append("%s %s" % (rel, shown))
+    else:
+        bad.append("%s states no passed/overallScore verdict" % rel)
+if bad:
+    print("FAIL|extraction quality below its gate: " + "; ".join(bad + open_))
+elif open_:
+    print("PENDING|extraction quality not verified yet: " + "; ".join(open_) + " (extractor-quality-loop.md: the gate verdict stays open until a second mechanism scores it)")
+else:
+    print("NOTE|extraction quality " + "; ".join(ok))
+' 2>/dev/null || echo "NOTE|extraction quality not read (python error — cannot evaluate, which is not a pass)"
 }
 
 check_stage_2() {
@@ -1012,8 +1171,11 @@ check_stage_2() {
       # (2026-10-28): facts-lock.sh reached 1 of 6 projects as advice; 20 parallel BRDs on
       # PROJECT-C carried 10 casing conflicts into Stage 3 as "open questions".
       local nbrd fl_out fl_dev fl_note="" req
-      req="$(stage2_brd_required "$brd_dir")"
+      req="$(stage2_brd_required "$brd_dir"; printf '\x1f%s' "${STAGE2_BRD_JSON:-}")"
+      STAGE2_BRD_JSON="${req#*$'\x1f'}"; req="${req%%$'\x1f'*}"
       case "$req" in FAIL\|*) echo "$req"; return ;; esac
+      local bf; bf="$(stage2_brd_faults "$brd_dir")"
+      [ -n "$bf" ] && req="${req:+$req; }$bf"
       nbrd=$(find "$brd_dir" -maxdepth 1 -name '*.brd.json' 2>/dev/null | wc -l | tr -d ' ')
       if [ "${nbrd:-0}" -ge 2 ] && [ -f "$TOOLKIT_DIR/bin/facts-lock.sh" ]; then
         if [ -f "$PROJECT_DIR/analysis/facts.lock.json" ]; then
@@ -1069,6 +1231,7 @@ stage2_brd_required() {
   # project would also defeat bin/lib/gate-cache.sh, which treats any project write as a change).
   out="$(bash "$rep" "$PROJECT_DIR" --json --quiet --html "$tmp" 2>&1)"; rc=$?
   rm -f "$tmp"
+  STAGE2_BRD_JSON=""; [ "$rc" = 0 ] && STAGE2_BRD_JSON="$out"   # stage2_brd_faults reads it (#640)
   case "$rc" in
     0) ;;
     4) if w="$(artifact_waived brds)"; then echo "BRD shape not checked: waived — $w"; return 0; fi
@@ -1136,6 +1299,49 @@ for f in errs[:3]: print("%s [%s] %s" % (f.get("id"), f.get("check"), f.get("mes
   printf '%s' "$note"
 }
 
+# stage2_brd_faults <brd-dir> → "" or a note for the PASS line (#640).
+#
+# WHY. Stage 2 PASSed while brd-report.sh, on the same BRDs, printed FAULT lines, and the PASS
+# line said nothing: the gate reads only `missingRequired` (a section key not there at all).
+# The other two FAULT kinds are now named on the PASS line, never hidden by it:
+#   - an UNREADABLE item key (`domainEntities[].attributes` under none of its names): the section
+#     renders and those cells are unknown;
+#   - a present-but-EMPTY section a code-extracted BRD owes (a capability with no microflows).
+# Neither FAILs. A requirements-driven BRD legitimately names entities before it has attributes
+# (Stage 3 designs them), and an enumeration-only capability has no microflows; a refusal here
+# would turn correct BRDs red. The false FAULTs (#640: enumerations, a backend-only source with
+# no screens) are fixed in brd-report.sh itself. Reads the JSON stage2_brd_required fetched;
+# only BRDs under <brd-dir> are judged.
+stage2_brd_faults() {
+  local brd_dir="$1" py res
+  [ -n "${STAGE2_BRD_JSON:-}" ] || return 0
+  . "$TOOLKIT_DIR/bin/lib/portable.sh"
+  py="$(resolve_py)" || return 0
+  res="$(printf '%s' "$STAGE2_BRD_JSON" | BRD_DIR="$(native_path "$brd_dir")" "$py" -c '
+import json, os, sys
+try: d = json.load(sys.stdin)
+except Exception: sys.exit(0)
+norm = lambda p: os.path.normcase(os.path.realpath(p))
+base = norm(os.environ["BRD_DIR"])
+unread, empty = [], []
+for b in d.get("brds", []):
+    if norm(os.path.dirname(b.get("path", ""))) != base: continue
+    n = os.path.basename(b["path"])
+    for u in b.get("unreadable") or []: unread.append("%s: %s" % (n, u.split(" — ")[0]))
+    miss = set(b.get("missingRequired") or [])
+    for k, v in (b.get("verdicts") or {}).items():
+        if v == "fault" and k not in miss: empty.append("%s: %s" % (n, k))
+print("\x1f".join([str(len(unread)), str(len(empty)), "; ".join(unread[:3]), "; ".join(empty[:3])]))
+' 2>/dev/null)" || return 0
+  [ -n "$res" ] || return 0
+  local nu ne eu ee msg=""
+  IFS=$'\x1f' read -r nu ne eu ee <<<"$res"
+  [ "${nu:-0}" -gt 0 ] 2>/dev/null && msg="$nu unreadable item key(s), e.g. $eu"
+  [ "${ne:-0}" -gt 0 ] 2>/dev/null && msg="${msg:+$msg; }$ne owed section(s) left empty, e.g. $ee"
+  [ -n "$msg" ] && echo "⚠ brd-report FAULT: $msg — read each (bin/brd-report.sh <project>); not a gate failure"
+  return 0
+}
+
 # ✋ stages need a CONFIRMED decision row in PROJECT.md's Decisions table
 # (| Stage | Decision | Status | Notes |) — artifacts alone don't pass a hard gate.
 # Matches a whole table FIELD equal to CONFIRMED, never a substring of the row.
@@ -1178,7 +1384,7 @@ find_artifact() {
     if [ "$first" = 1 ]; then prune+=( -name "$d" ); first=0
     else prune+=( -o -name "$d" ); fi
   done
-  find "$PROJECT_DIR" \( "${prune[@]}" \) -prune -o \( "$@" \) -print -quit 2>/dev/null
+  find -H "$PROJECT_DIR" \( "${prune[@]}" \) -prune -o \( "$@" \) -print -quit 2>/dev/null
 }
 
 # advise <key> <message> — print an advisory the FIRST time this project sees it, then never again.
@@ -1215,6 +1421,9 @@ reg_unavailable_note() {
   echo "MANUAL|cannot evaluate: $REG_COUNT differing decision registers exist and none is named — see the ⚠ notice above; set GATE_REGISTER or add the CLAUDE.local.md ## Wiring row"
 }
 
+# DECISIONS_TABLE_AWK — the shared prefix every Decisions-table reader below starts with (#676):
+# defined in bin/lib/decision-register.sh (sourced above, where the register is located).
+
 has_confirmed_decision() {
   local stage="$1"
   local f="$REGISTER"
@@ -1223,8 +1432,7 @@ has_confirmed_decision() {
   # "Stage") count. Scanning every pipe row let the Open-questions table
   # ("| 7 | ... | Raised at | CONFIRMED |") stand in for a stage decision. A register with
   # no such header anywhere falls back to scanning every table, as before.
-  awk -F'|' -v want="$stage" '
-    !/^\|/ { intab = 0; next }
+  awk -F'|' -v want="$stage" "$DECISIONS_TABLE_AWK"'
     {
       h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
       if (h == "stage") { intab = 1; hdr = 1; next }
@@ -1252,7 +1460,7 @@ has_confirmed_decision() {
       }
     }
     END { exit !(hdr ? tabf : anyf) }
-  ' "$f"
+  ' "$f" "$f"
 }
 
 # AUTO MODE AND THE ✋ GATES (#624, maintainer decision 2026-11-05). Under `Interview mode: auto`
@@ -1270,8 +1478,7 @@ interview_mode_is_auto() { [ "${INTERVIEW_MODE:-}" = "auto" ]; }
 has_auto_assumed_decision() {
   local stage="$1" f="$REGISTER"
   [ -n "$f" ] && [ -f "$f" ] || return 1
-  awk -F'|' -v want="$stage" '
-    !/^\|/ { intab = 0; next }
+  awk -F'|' -v want="$stage" -v autore="$MXTK_AUTO_STAMP_RE" "$DECISIONS_TABLE_AWK"'
     {
       h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
       if (h == "stage") { intab = 1; hdr = 1; next }
@@ -1279,13 +1486,13 @@ has_auto_assumed_decision() {
       s = $2; gsub(/^[ \t]+|[ \t]+$/, "", s); sub(/^[Ss]tage[ \t]*/, "", s)
       if (s != want) next
       row = tolower($0); gsub(/[`*]/, "", row)
-      if (row !~ /consentby[ \t]*:[ \t]*auto-mode/ || row !~ /consentat[ \t]*:[ \t]*[0-9]/) next
+      if (row !~ autore || row !~ /consentat[ \t]*:[ \t]*[0-9]/) next
       a = 0
       for (i = 3; i <= NF; i++) { v = toupper($i); gsub(/^[ \t]+|[ \t]+$/, "", v); if (v ~ /^ASSUMED([ \t]|$)/) a = 1 }
       if (a) { anyf = 1; if (intab) tabf = 1 }
     }
     END { exit !(hdr ? tabf : anyf) }
-  ' "$f"
+  ' "$f" "$f"
 }
 
 # auto_assumed_hint <N> — on the FAIL line of a non-auto run: say why the auto-mode row no longer counts.
@@ -1301,8 +1508,7 @@ auto_assumed_hint() {
 auto_hand_pending() {
   local f="$REGISTER" t
   if [ -n "$f" ] && [ -f "$f" ]; then
-    awk -F'|' -v name="$(basename "$f")" '
-      !/^\|/ { intab = 0; next }
+    awk -F'|' -v autore="$MXTK_AUTO_STAMP_RE" -v name="$(basename "$f")" "$DECISIONS_TABLE_AWK"'
       {
         h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
         if (h == "stage") { intab = 1; hdr = 1; next }
@@ -1310,11 +1516,11 @@ auto_hand_pending() {
         s = $2; gsub(/^[ \t]+|[ \t]+$/, "", s); sub(/^[Ss]tage[ \t]*/, "", s)
         if (s !~ /^[0347]$/) next
         row = tolower($0); gsub(/[`*]/, "", row)
-        if (row !~ /consentby[ \t]*:[ \t]*auto-mode/) next
-        n++; id[n] = name ":" NR " (Stage " s ")"; tab[n] = intab
+        if (row !~ autore) next
+        n++; id[n] = name ":" FNR " (Stage " s ")"; tab[n] = intab
       }
       END { for (i = 1; i <= n; i++) if (!hdr || tab[i]) print id[i] }
-    ' "$f"
+    ' "$f" "$f"
   fi
   t="$(resolve_stage_file "triage.md")"
   if [ -n "$t" ] && [ "$t" != "AMBIGUOUS" ] && [ -f "$t" ] && awk '
@@ -1367,7 +1573,7 @@ stage_exit_recorded() {
   local stage="$1"
   local f="$REGISTER"
   [ -n "$f" ] && [ -f "$f" ] || return 1
-  awk -F'|' -v want="$stage" '
+  awk -F'|' -v want="$stage" "$DECISIONS_TABLE_AWK"'
     function rank(s) { s = toupper(s); if (s == "P") return 0; if (s ~ /^[0-7]$/) return s + 1; return -1 }
     BEGIN {
       wr = rank(want); w = tolower(want); r6 = rank("6")
@@ -1376,7 +1582,6 @@ stage_exit_recorded() {
       SEP = "([ \t:-]|—|–)*"
       ARTS = "^(the )?(build plan|plan|blueprint|architecture|design( system)?|wireframes?|scope|triage|brds?|requirements)"
     }
-    !/^\|/ { intab = 0; next }
     {
       h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
       if (h == "stage") { intab = 1; hdr = 1; next }
@@ -1405,7 +1610,7 @@ stage_exit_recorded() {
       }
     }
     END { exit !(hdr ? (texit || (town && tlater)) : (aexit || (aown && alater))) }
-  ' "$f"
+  ' "$f" "$f"
 }
 
 # Counts the Screen Inventory table in design/target-ui.md (design-artifacts.md Step 2): a
@@ -1554,12 +1759,23 @@ check_stage_3() {
     echo "PENDING|missing:${missing:- none} | present:${present:- none}${note} (design-artifacts.md Step 3 wants one wireframe per screen; architecture-blueprint.md Step 7 the blueprint render)"
     return
   fi
+  # The stylesheet the showcase links is the one Stage 5's design-reaches-app obligation and
+  # design-audit read (_design-css.sh, #856). Said here, at the gate that signs the showcase off,
+  # so a name no later check can find is a visible note now and not an owed obligation forever.
+  # A note, never a verdict: nothing new blocks.
+  local ds_css ds_dir
+  ds_dir="$(dirname "$design_system")"
+  if ds_css="$(mxtk_design_css "$ds_dir")"; then
+    case "$ds_css" in "$ds_dir/ds.css") ;; *) wf_note="$wf_note; design system stylesheet: design/${ds_css#"$ds_dir"/} (what design-system.html links)" ;; esac
+  else
+    wf_note="$wf_note; WARNING design-system.html links no stylesheet that exists and there is no design/ds.css — the design-reaches-app obligation and design-audit will find no design system (design-artifacts.md Step 1)"
+  fi
   # Every wireframe the Stage-3 documents NAME must exist (2026-11-05): see wireframe_refs_missing().
   local wf_missing w
   wf_missing="$(wireframe_refs_missing "$wireframes_dir" "$(stage3_ref_docs "$(dirname "$blueprint_html")" "$(dirname "$wireframes_dir")")")"
   if [ -n "$wf_missing" ]; then
     if w="$(artifact_waived wireframes)"; then
-      wf_note="; referenced wireframe(s) absent but waived — $w"
+      wf_note="$wf_note; referenced wireframe(s) absent but waived — $w"
     else
       echo "FAIL|wireframe(s) referenced but not in $wireframes_dir — $wf_missing — draw them (design-artifacts.md Step 3) or correct the reference; to excuse it: gate-check.sh <project> --waive artifact/wireframes --reason \"...\""
       return
@@ -1622,7 +1838,7 @@ check_stage_3() {
   arch_base="$(dirname "$blueprint_html")"
   local src
   for src in "$arch_base/blueprint.md" "$arch_base/fit-gap.md" "$arch_base/open-issues.md"; do
-    if [ -f "$src" ] && [ "$blueprint_html" -ot "$src" ]; then
+    if [ -f "$src" ] && mxtk_render_is_stale "$blueprint_html" "$src"; then
       echo "FAIL|architecture/blueprint.html is older than $(basename "$src") — stale render at a sign-off gate; regenerate (architecture-blueprint.md Step 7)"
       return
     fi
@@ -1639,7 +1855,7 @@ check_stage_3() {
       return
     fi
     for pb_src in "$pb_model" "$(dirname "$pb_model")/question-anchors.json" "$(dirname "$pb_model")"/wireframes/*.html; do
-      if [ -f "$pb_src" ] && [ "$pb_html" -ot "$pb_src" ]; then
+      if [ -f "$pb_src" ] && mxtk_render_is_stale "$pb_html" "$pb_src"; then
         echo "FAIL|design/process-map.html is older than $(basename "$pb_src"): stale render at a sign-off gate; regenerate (process-map.md Step 4)"
         return
       fi
@@ -1728,11 +1944,38 @@ stage4_content() {
     ?*) notes="${notes:+$notes; }$r" ;;
   esac
   unset -f _s4_add
+  r="$(stage4_literal_passwords "$plan" "$arch")"
+  [ -n "$r" ] && notes="${notes:+$notes; }$r"
   if [ -n "$why" ]; then
     echo "FAIL|$why — fix the plan/ledger/brief, or excuse one: gate-check.sh <project> --waive artifact/<id> --reason \"...\" (ids: build-plan, module-brief, wireframes, coverage-ledger)${notes:+ ($notes)}"
   else
     printf '%s' "$notes"
   fi
+}
+
+# stage4_literal_passwords <build-plan.md> <architecture-dir> → a NOTE (never a FAIL), or nothing.
+# A plan or brief that writes `password: <literal>` / `password = '<literal>'` / `password '<literal>'` puts the demo or admin
+# password in git (#893: three of four unattended builds). A NOTE, not a block: the plan is prose and
+# the scan is a pattern, so a false positive must not stop Stage 4, and it never prints the value.
+# `<placeholder>`, `$VAR`, `${VAR}` and an UPPER_SNAKE variable name are fine. Fix: brd-to-build-plan.md Step 7.
+stage4_literal_passwords() {
+  local f hits="" n
+  for f in "$1" "$2"/modules/*/module-brief.md "$2"/modules/*-brief.md; do
+    [ -f "$f" ] || continue
+    n="$(awk -v q="'" '{ l = tolower($0); p = index(l, "password"); if (!p) next
+      if (l ~ /(wrong|invalid|incorrect|negative|unhappy|lockout|too short)/) next   # a test input, not a real credential
+      r = substr($0, p + 8); sub(/^[`*_ ]*/, "", r)
+      if (r ~ /^(:|=)/) sub(/^(:|=)[ ]*/, "", r)
+      else if (substr(r, 1, 1) != q && substr(r, 1, 1) != "\"" && substr($0, p + 8, 2) !~ /^ ?`/) next
+      while (substr(r, 1, 1) ~ /[`"*_ ]/ || substr(r, 1, 1) == q) r = substr(r, 2)
+      t = r; sub(/[ `",;)|*].*$/, "", t); i = index(t, q); if (i) t = substr(t, 1, i - 1)
+      if (length(t) < 4 || t ~ /^[$<{%(]/ || t ~ /^[A-Z][A-Z0-9_]*$/) next
+      if (tolower(t) ~ /^(hashstring|string|integer|long|decimal|boolean|datetime|binary|enum|microflow|nanoflow|page|attribute|field|input|text|required|optional|hidden|masked|mandatory)$/) next   # attribute/type rows
+      c++ } END { print c + 0 }' "$f" 2>/dev/null)"
+    [ "${n:-0}" -gt 0 ] && hits="${hits:+$hits, }$(basename "$f") ($n)"
+  done
+  [ -n "$hits" ] && printf 'literal password in %s — the plan names the variable (DEMO_PASSWORD), the value lives in git-ignored .env (brd-to-build-plan.md Step 7)' "$hits"
+  return 0
 }
 
 # stage4_ref_docs <architecture-dir> — the Stage-4 documents that cite wireframes: the build plan
@@ -1842,7 +2085,27 @@ stage4_briefs_missing() {
 # level would write into docs/coverage/, which a gate must not do. Read only for architecture/ at
 # the project root, the layout preflight resolves; the nested analysis/<name>/architecture layout
 # is not measured here (said in the note, never a FAIL).
+#
+# Cached by its inputs (#686 speed audit): the measurement is ~25 s of every Stage 5+ round on a
+# field project and its inputs rarely change between rounds. The key is a content checksum of
+# architecture/, every BRD and the toolkit code that measures (bin/lib/gate-cache.sh,
+# "Stage-4 coverage cache", says exactly what and why a stale verdict cannot replay).
 stage4_coverage() {
+  local arch="$1" r
+  if gc_s4cov_enabled && gc_s4cov_key "$arch"; then
+    if gc_s4cov_get; then
+      [ -n "${MXTK_GATE_CACHE_TRACE:-}" ] && echo "s4cov-cache: hit" >&2
+      return 0
+    fi
+    r="$(stage4_coverage_measure "$arch")"
+    gc_s4cov_put "$arch" "$r"
+    [ -n "${MXTK_GATE_CACHE_TRACE:-}" ] && echo "s4cov-cache: miss" >&2
+    [ -n "$r" ] && printf '%s\n' "$r"
+    return 0
+  fi
+  stage4_coverage_measure "$arch"
+}
+stage4_coverage_measure() {
   local arch="$1" pf="$TOOLKIT_DIR/project-bin/coverage-preflight.sh" m mods="" out rc r bad="" nm="" n=0
   [ -f "$pf" ] || return 0
   [ -n "$(discover_brds "$PROJECT_DIR")" ] || return 0
@@ -1873,7 +2136,7 @@ stage4_coverage() {
       0) ;;
       1) bad="${bad:+$bad; }$label: $(printf '%s\n' "$out" | awk '
              /^coverage-check:/ { b = $NF; sub(/.*\//, "", b); sub(/\.brd\.json$/, "", b); next }
-             /^  (UNCLAIMED|PHANTOM|DOUBLE-CLAIMED|COUNT-MISMATCH):/ { k = $1; sub(/:.*/, "", k); v = $0; sub(/^[^:]*:[ \t]*/, "", v)
+             /^  (UNCLAIMED|PHANTOM|DOUBLE-CLAIMED|COUNT-MISMATCH|SECTION-WIDE):/ { k = $1; sub(/:.*/, "", k); v = $0; sub(/^[^:]*:[ \t]*/, "", v)
                if (v + 0 > 0) { out = out (out == "" ? "" : ", ") b " " k " " v + 0 } next }
              /PHANTOM CLAIM:/ { p++ }
              END { if (p) out = out (out == "" ? "" : ", ") p " phantom build-plan claim(s)"; print out }')" ;;
@@ -1938,7 +2201,14 @@ stage4_closing_rows() {
     n="$(printf '%s\n' "$closed" | sed '/^$/d' | wc -l | tr -d ' ')"
     [ "$n" -gt 0 ] || missing=" (no module has one)"
   fi
-  ncoh="$(printf '%s\n' "$rows" | grep -ciE 'process-coherence-pass|coherence pass')"
+  # A coherence row is a HARNESS/RUN step naming the pass (brd-to-build-plan.md: Kind HARNESS +
+  # process-coherence-pass.md). A BRIEF row that merely says "the coherence pass comes later" is
+  # prose, not a step (#683). Plans with no Kind cells keep the old any-row match.
+  if grep -qE -- '\|[[:space:]]*`?(BRIEF|BUILD|PROVE|RUN|HARNESS)`?[[:space:]]*\|' <<<"$rows"; then
+    ncoh="$(printf '%s\n' "$rows" | grep -E '\|[[:space:]]*`?(HARNESS|RUN)`?[[:space:]]*\|' | grep -ciE 'process-coherence-pass|coherence pass')"
+  else
+    ncoh="$(printf '%s\n' "$rows" | grep -ciE 'process-coherence-pass|coherence pass')"
+  fi
   need=0; [ "$n" -ge 2 ] && need=$(( (n + 2) / 3 ))
   last="$(printf '%s\n' "$rows" | tail -1)"
 
@@ -1970,15 +2240,29 @@ stage4_closing_rows() {
 # own "Marketplace installs:" line and never changes this verdict, so a project whose Stage 5
 # exit is already recorded cannot flip to "approved over a failing gate". It blocks earlier, in
 # build-ready and in exec.sh before a domain-model script, where the install belongs.
+#
+# A checkout without the ledger (#T3, two field runs 2026-11): .claude/loop/ is git-ignored, so a
+# copy of the repo has no owed.tsv and used to stay MANUAL over a build with 0 of ~78 pages looked
+# at. docs/progress/look-summary.tsv is the TRACKED summary look-ledger.sh writes (bin/ready.sh,
+# close-task.sh); its `unseen` rows are judged exactly like OWED ledger rows below, so PROOF-OF-LOOK
+# citations and waivers still clear them. MXTK_LOOK_MODULE=<Module> scopes the check to one module
+# (bin/ready.sh --module); unset, nothing changes.
 check_stage_5() {
-  local owed="$PROJECT_DIR/.claude/loop/look/owed.tsv" rows proofs="" n=0 n_seen=0 n_proof=0 n_waived=0
-  local unseen="" n_unseen=0 st page epoch mod rep line shot f sz mt
-  if [ ! -s "$owed" ] || [ ! -f "$TOOLKIT_DIR/project-bin/look-ledger.sh" ]; then
-    check_stage_manual; return
+  local owed="$PROJECT_DIR/.claude/loop/look/owed.tsv" rows="" proofs="" n=0 n_seen=0 n_proof=0 n_waived=0
+  local unseen="" n_unseen=0 st page epoch mod rep line shot f sz mt src=""
+  local summ="$PROJECT_DIR/docs/progress/look-summary.tsv" scope="${MXTK_LOOK_MODULE:-}"
+  if [ -s "$owed" ] && [ -f "$TOOLKIT_DIR/project-bin/look-ledger.sh" ]; then
+    # The toolkit's copy, not the project's: the same join for every project, whichever version
+    # of the script it installed.
+    rows="$(PROJECT_ROOT="$PROJECT_DIR" bash "$TOOLKIT_DIR/project-bin/look-ledger.sh" status 2>/dev/null)"
+  elif [ -s "$summ" ]; then
+    # SEEN rows are not listed by page in the summary: one placeholder per seen page of the scope.
+    rows="$(awk -F'\t' -v m="$scope" '
+      $1=="module" && (m=="" || $2==m) { for (i=0; i<$4+0; i++) print "SEEN\t" $2 ".(seen)\t0" }
+      $1=="unseen" { print "OWED\t" $2 "\t" $3 }' "$summ")"
+    src=" (from the committed docs/progress/look-summary.tsv, $(awk -F'\t' '$1=="as-of"{print "as of " $2; exit}' "$summ"); the ledger is not in this checkout)"
   fi
-  # The toolkit's copy, not the project's: the same join for every project, whichever version
-  # of the script it installed.
-  rows="$(PROJECT_ROOT="$PROJECT_DIR" bash "$TOOLKIT_DIR/project-bin/look-ledger.sh" status 2>/dev/null)"
+  [ -n "$scope" ] && rows="$(printf '%s\n' "$rows" | awk -F'\t' -v m="$scope" 'index($2, m ".") == 1')"
   [ -n "$rows" ] || { check_stage_manual; return; }
 
   # PROOF-OF-LOOK citations, once: "Module.Page<TAB>shot-mtime" per citation with a real shot.
@@ -2022,10 +2306,15 @@ EOF
   local how="$n_seen opened"
   [ "$n_proof" -gt 0 ] && how="$how, $n_proof by PROOF-OF-LOOK"
   [ "$n_waived" -gt 0 ] && how="$how, $n_waived waived"
-  if [ "$n_unseen" -gt 0 ]; then
-    echo "FAIL|look: $n_unseen of $n built page(s) never looked at since their last build: $unseen — screenshot each, open the PNG (a file name containing the page name, or the journey screenshot bin/look-ledger.sh shots lists), compare it to its wireframe (skills/ui-loop.md); or --waive look/<Module> --reason \"...\""
+  if [ "$n_unseen" -gt 0 ] && [ "$BUILD_TYPE" = poc ]; then
+    # Build type: poc (#819): skills/poc-build.md owes its LOOK in steps 7-8 and promises Stage 5
+    # MANUAL, not a gate. The count stays in the line, so an unseen page is still visible.
+    # The "look: N of M ... never looked at ... — screenshot" wording is what bin/ready.sh parses.
+    echo "MANUAL|look: $n_unseen of $n built page(s)${scope:+ in $scope} never looked at since their last build$src: $unseen — screenshot each and compare it to its wireframe; MANUAL, not FAIL, under Build type: poc (skills/poc-build.md steps 7-8 own the LOOK)"
+  elif [ "$n_unseen" -gt 0 ]; then
+    echo "FAIL|look: $n_unseen of $n built page(s)${scope:+ in $scope} never looked at since their last build$src: $unseen — screenshot each, open the PNG (a file name containing the page name, or the journey screenshot bin/look-ledger.sh shots lists), compare it to its wireframe (skills/ui-loop.md); or --waive look/<Module> --reason \"...\""
   else
-    echo "MANUAL|look: $n of $n built page(s) accounted for ($how); the rest of Stage 5 is manual"
+    echo "MANUAL|look: $n of $n built page(s)${scope:+ in $scope} accounted for ($how)$src; the rest of Stage 5 is manual"
   fi
 }
 
@@ -2047,7 +2336,16 @@ test_surface_hit() {
 }
 
 check_stage_6() {
-  local test_ok="" review_ok=""
+  local test_ok="" review_ok="" rcf=""
+  # A READY line bin/ready.sh did not write is not READY (bin/lib/ready-claims.sh): Stage 6 FAILs on
+  # it before anything else, so a hand-written READY cannot carry a project into its test stage.
+  if [ -r "$TOOLKIT_DIR/bin/lib/ready-claims.sh" ]; then
+    . "$TOOLKIT_DIR/bin/lib/ready-claims.sh"
+    if ! rcf="$(mxtk_ready_claim_faults "$PROJECT_DIR")"; then
+      echo "FAIL|READY claimed without bin/ready.sh ($(printf '%s\n' "$rcf" | grep -c .) line(s)): $(printf '%s\n' "$rcf" | head -3 | tr '\n' ';' | sed 's/;$//') — READY is written only by bin/ready.sh <project-root> [--module M]; remove the hand-written line or run it"
+      return
+    fi
+  fi
   test_surface_hit && test_ok=1
   # module-review.md report — any non-empty dated report under a ui-reviews/ dir
   if [ -n "$(find_artifact -path '*/ui-reviews/ui-review-*.html' -size +0c)" ]; then
@@ -2057,11 +2355,98 @@ check_stage_6() {
     echo "PENDING|no test surface yet — need test-report.html (project root or reports/), or docs/verification/report.html + docs/report.json (verify-module.sh's render rung)"
     return
   fi
+  # Read the result, not the file's existence (#719, option 1). docs/report.json is the only
+  # machine-readable verdict source: any `fail`/`fault` check, or an aborted run, is FAIL.
+  # Freshness is a warning (run.startedAt older than the .mpr's mtime), not a block.
+  local rj="$PROJECT_DIR/docs/report.json" note="" stale=""
+  local py=""
+  . "$TOOLKIT_DIR/bin/lib/portable.sh"
+  py="$(resolve_py)" || py=""
+  if [ -s "$rj" ] && [ -z "$py" ]; then
+    echo "PENDING|docs/report.json exists but no Python interpreter found to read its verdicts — install one and re-run; an unread report is not a pass"
+    return
+  fi
+  if [ -s "$rj" ]; then
+    local res ds_css=""
+    # Inputs the report was built from: the model and the design system stylesheet (#856 A3 —
+    # a report written before design/ds.css existed kept saying "ds.css missing" after the fix,
+    # and the next review quoted it as a live finding).
+    ds_css="$(mxtk_design_css "$PROJECT_DIR/design" "$ANALYSIS_BASE/design" "$PROJECT_DIR/app/design")" || ds_css=""
+    res="$("$py" - "$(native_path "$rj")" "$(native_path "$(find_mpr_for_stage6)")" "${ds_css:+$(native_path "$ds_css")}" <<'PY' 2>&1
+import json,sys,os,datetime,collections
+mpr=sys.argv[2]
+dsc=sys.argv[3] if len(sys.argv)>3 else ""
+try:
+    j=json.load(open(sys.argv[1]))
+except Exception as e:
+    print("ERR|not valid JSON (%s: %s)"%(type(e).__name__,str(e).replace("|","/").replace("\n"," ")[:120])); sys.exit(0)
+if not isinstance(j,dict): print("ERR|top level is not an object"); sys.exit(0)
+if not isinstance(j.get('checks'),list): print("ERR|no `checks` array"); sys.exit(0)
+ch=j['checks']
+if not ch: print("EMPTY|0 checks"); sys.exit(0)
+if not all(isinstance(x,dict) and x.get('verdict') for x in ch): print("ERR|check rows without a `verdict`"); sys.exit(0)
+c=collections.Counter(x['verdict'] for x in ch)
+ab=j.get('aborted')
+stale=""
+try:
+    t=j['run']['startedAt'].replace('Z','+00:00')
+    st=datetime.datetime.fromisoformat(t).timestamp()
+    why=[]
+    if mpr and os.path.exists(mpr) and os.path.getmtime(mpr)>st: why.append("the last .mpr save")
+    if dsc and os.path.exists(dsc) and os.path.getmtime(dsc)>st: why.append("the last change to the design system stylesheet "+os.path.basename(dsc))
+    stale=" and ".join(why)
+except Exception: pass
+print("OK|%d|%d|%d|%d|%s|%s"%(c.get('pass',0),c.get('fail',0),c.get('fault',0),len(ch),ab or "",stale))
+PY
+)"
+    local kind np nf nt na ab
+    IFS='|' read -r kind np nf nt na ab stale <<<"$res"
+    case "$kind" in
+      OK) ;;
+      EMPTY)
+        echo "PENDING|docs/report.json has 0 checks — an empty report is not a pass; run the e2e/verify-module run so it records its checks"
+        return ;;
+      *)
+        echo "FAIL|docs/report.json is unreadable: ${np:-${res:-no output from python}} — regenerate it with the e2e/verify-module run"
+        return ;;
+    esac
+    # fields: pass|fail|fault|total|aborted|stale. fault = did not run (report-schema.md): not a pass, not a fail.
+    if [ -n "$ab" ] || [ "$nf" -gt 0 ]; then
+      echo "FAIL|docs/report.json is not green: $np pass, $nf fail, $nt fault (did not run) of $na checks${ab:+; run aborted ($ab)} — fix the failing checks and re-run"
+      return
+    fi
+    if [ "$nt" -gt 0 ]; then
+      echo "PENDING|docs/report.json: $nt of $na checks did not run (fault), $np pass — fix the harness (not the app) and re-run; a check that did not run is not a pass"
+      return
+    fi
+    note="; report.json: $np pass, $((na-np)) skipped/manual of $na checks"
+    [ -n "$stale" ] && note="$note; STALE report.json predates $stale (run.startedAt older) — its findings are not current; re-run before quoting one or releasing (a stale report still reads PASS)"
+  fi
   if [ -z "$review_ok" ]; then
     echo "PENDING|test surface present but no module-review report (ui-review-*.html under a ui-reviews/ dir) — Stage 6 requires the full-app module-review.md pass, zero open P1"
     return
   fi
-  echo "PASS|test surface (test-report.html, or docs/verification/report.html + docs/report.json) + module-review report both present"
+  # mxcli's pre-release reports (skills/mxcli-reports.md). Only a folder that EXISTS is judged: readiness "not
+  # ready", a release that destroys data nobody signed off, a high/critical vulnerability on a library whose own
+  # `checked` is true. A project that never ran them keeps its verdict and gets a note (an mxcli without `report`
+  # cannot run them: that is a note, never a FAIL). Report-only elsewhere; never read before Stage 6.
+  local rrs="$TOOLKIT_DIR/project-bin/mxcli-reports.sh" rr="" rrc=0
+  if [ -f "$rrs" ] && [ -n "$(ls -d "$PROJECT_DIR"/docs/reports/prerelease/*/ 2>/dev/null)" ]; then
+    rr="$(bash "$rrs" check --project "$PROJECT_DIR" 2>&1)"; rrc=$?
+    if [ "$rrc" = 1 ]; then
+      echo "FAIL|pre-release mxcli reports block the release ($(printf '%s\n' "$rr" | grep -c '^BLOCK|') item(s)): $(printf '%s\n' "$rr" | grep '^BLOCK|' | head -2 | sed 's/^BLOCK|//' | tr '\n' ';' | sed 's/;$//') — the full list: bin/mxcli-reports.sh check"
+      return
+    fi
+    note="$note; pre-release reports: $(printf '%s\n' "$rr" | grep -E '^(OK|NOTE|PENDING)\|' | head -3 | cut -d'|' -f2- | tr '\n' ';' | sed 's/;$//')"
+  else
+    note="$note; NOTE pre-release mxcli reports not run (bin/mxcli-reports.sh prerelease --against <deployed>; skills/mxcli-reports.md)"
+  fi
+  echo "PASS|test surface (test-report.html, or docs/verification/report.html + docs/report.json) + module-review report both present$note"
+}
+
+find_mpr_for_stage6() {
+  local f
+  for f in "$PROJECT_DIR"/*.mpr "$PROJECT_DIR"/app/*.mpr; do [ -f "$f" ] && { echo "$f"; return; }; done
 }
 
 check_stage_7() {
@@ -2087,8 +2472,7 @@ check_stage_7() {
   # table mentioning the cutover is not a candidate. Status matching is word-anchored like
   # has_confirmed_decision (TD-07), so "CONFIRMED 2026-08-10" passes here as it does for
   # every other stage; "NOT CONFIRMED" and a Notes cell mentioning the word still do not.
-  verdict=$(awk -F'|' '
-    !/^\|/ { intab=0; next }
+  verdict=$(awk -F'|' "$DECISIONS_TABLE_AWK"'
     {
       h=tolower($2); gsub(/^[ \t]+|[ \t]+$/,"",h)
       if (h=="stage") { intab=1; hdr=1; next }
@@ -2101,7 +2485,7 @@ check_stage_7() {
       anyr++; if (c) anyf=1
       if (intab) { tabr++; if (c) tabf=1 }
     }
-    END { if (hdr) print (tabf?"PASS":"FAIL") " " tabr+0; else print (anyf?"PASS":"FAIL") " " anyr+0 }' "$f")
+    END { if (hdr) print (tabf?"PASS":"FAIL") " " tabr+0; else print (anyf?"PASS":"FAIL") " " anyr+0 }' "$f" "$f")
   rows="${verdict#* }"
   if [ "${verdict%% *}" = "PASS" ]; then
     echo "PASS|a Stage-7/cutover decision row in $f has Status CONFIRMED ($rows candidate row(s))"
@@ -2121,6 +2505,10 @@ check_stage_manual() {
 check_build_ready() {
   local fails=0 f found
   echo "Build-ready check for: $PROJECT_DIR"
+  # Build type: poc (#819 option 1): skills/poc-build.md owes no build-ready, and exec.sh's plan rule
+  # already exempts it. The list below still prints, informational, so a POC that continues as a
+  # full build sees what it would owe; the verdict line says N/A and the exit is 0.
+  [ "$BUILD_TYPE" = poc ] && echo "  (Build type: poc — informational only: skills/poc-build.md owes its own steps, not build-ready)"
   echo ""
 
   # 1. Project wired: CLAUDE.local.md with a Wiring block
@@ -2148,16 +2536,16 @@ check_build_ready() {
     fails=$((fails+1))
   fi
 
-  # 3. All 6 agents present with no unfilled placeholders
+  # 3. All 7 agents present (check-agent, the mechanical haiku tier, added 2026-12-01) with no unfilled placeholders
   #
   # review-agent was missing from this list until 2026-08-20, and so was every count that
   # said "five". It owns module-review.md stage 4 — the LOOK, the one pass that assesses
   # rendered pages — so a project could pass build-ready with the reviewer an inert stub,
   # then run a module review with no configured owner for the stage that finds the escaped
   # defects. Measured: an end-to-end run that executed journeys, DB/OQL assertions and a
-  # monkey pass, reported all three, and never looked at a page. The count is six.
+  # monkey pass, reported all three, and never looked at a page. The count is seven (check-agent, the mechanical haiku tier, joined 2026-12-01).
   local agents_dir="$PROJECT_DIR/.claude/agents" missing_agents="" a
-  for a in ba-agent architect-agent mdl-agent gate-agent test-agent review-agent; do
+  for a in ba-agent architect-agent mdl-agent gate-agent test-agent review-agent check-agent; do
     [ -f "$agents_dir/$a.md" ] || missing_agents="$missing_agents $a"
   done
   # {{DOUBLE_BRACE}} is EXCLUDED, and the exclusion is load-bearing. Every agent
@@ -2170,10 +2558,18 @@ check_build_ready() {
   # positive made deleting the safety net the cheapest way to get a green gate.
   # A check that punishes the correct state trains people to break it.
   local remaining
-  remaining=$(sed 's/{{DOUBLE_BRACE}}//g' "$agents_dir"/*.md 2>/dev/null \
-              | grep -o '{{[^}]*}}' | sort -u | tr '\n' ' ')
+  # tr joins each file's lines first so a placeholder wrapped over several lines counts (#509);
+  # per file, and the body excludes `{`, so the `'{{'` quoted in prose on line 11 of every stub
+  # cannot run on to a later slot's `}}` (see bin/lib/placeholders.sh).
+  # A slot longer than 80 characters (a wrapped one carries its whole hint text) is printed as
+  # {{NAME…}} so the failure line stays readable; shorter slots print unchanged.
+  remaining=$(for _af in "$agents_dir"/*.md; do
+                [ -f "$_af" ] && sed 's/{{DOUBLE_BRACE}}//g' "$_af" 2>/dev/null | tr '\n' ' '; echo
+              done | grep -o '{{[^{}]*}}' | sort -u \
+                   | awk '{ if (length($0) > 80) { n=$0; sub(/^\{\{/, "", n); sub(/[^A-Za-z0-9_].*$/, "", n); print "{{" n "…}}" } else print }' \
+                   | tr '\n' ' ')
   if [ -n "$missing_agents" ]; then
-    echo "  ✗ missing agent(s):$missing_agents — run bin/init-agents.sh"
+    echo "  ✗ missing agent(s):$missing_agents — run bin/sync-project.sh <project-root> (adds it; keeps every completed stub)"
     fails=$((fails+1))
   elif [ -n "$remaining" ]; then
     # Name them. "still have placeholders" sends you grepping five files by hand.
@@ -2184,20 +2580,19 @@ check_build_ready() {
     echo "  ✗ agent(s) still have unfilled placeholders: ${remaining}— complete them (agent-roles.md)"
     fails=$((fails+1))
   else
-    # A placeholder whose description spans lines (`{{NAME — prose…` on one line, `…}}` on a
-    # later one — mdl-agent's PROJECT_LOCAL_SOURCES_OF_TRUTH is four lines long) never matched
-    # the per-line grep above, so a stub with it untouched read "no unfilled placeholders"
-    # (#509). WARN, not FAIL: every project scaffolded before this check would flip to FAIL on
-    # a line nobody was ever told about; whether it should block is a maintainer call.
+    # Decision (maintainer, 2026-11-13, supersedes the #509 warning): an unfilled multi-line
+    # placeholder FAILs build-ready, like any other unfilled slot. The joined-lines count above
+    # already catches it; this perl scan is kept only for the one shape that count cannot match,
+    # a slot whose own text contains a single `{` (the count's body is `[^{}]*`).
     local multi=""
     multi=$(sed 's/{{DOUBLE_BRACE}}//g' "$agents_dir"/*.md 2>/dev/null \
             | perl -0777 -ne 'while (/\{\{([A-Z][A-Z0-9_]+)[^}\n]*\n.*?\}\}/sg) { print "{{$1…}}\n" }' 2>/dev/null \
             | sort -u | tr '\n' ' ')
     if [ -n "$multi" ]; then
-      echo "  ✓ all 6 agents present, no single-line placeholders"
-      echo "  ⚠ multi-line placeholder(s) still unfilled: ${multi}— complete them (agent-roles.md); WARN only, not counted as a FAIL"
+      echo "  ✗ agent(s) still have unfilled multi-line placeholders: ${multi}— complete them (agent-roles.md)"
+      fails=$((fails+1))
     else
-      echo "  ✓ all 6 agents present, no unfilled placeholders"
+      echo "  ✓ all 7 agents present, no unfilled placeholders"
     fi
   fi
 
@@ -2226,7 +2621,11 @@ check_build_ready() {
   # single-module project, 2026-09-08; exec.sh's advisory already recognised the merged form.
   if find_artifact -path '*/architecture/modules/*-brief.md' | grep -q .; then
     echo "  ✓ at least one module brief exists (architecture/modules/)"
-  elif grep -qE '^## +Module brief +(—|-) +' "$PROJECT_DIR/architecture/build-plan.md" 2>/dev/null; then
+  elif for _bp in "$PROJECT_DIR/architecture/build-plan.md" "${ANALYSIS_BASE:-$PROJECT_DIR}/architecture/build-plan.md"; do
+         # the shared heading expression (stage4_briefs_missing, obligation-check.sh, artifact-check.sh; #950)
+         [ -s "$_bp" ] && [ -n "$(tr -d '\r' < "$_bp" | sed -nE 's/^#+[[:space:]]+Module brief[[:space:]]+(—|–|-|:)[[:space:]]*([A-Za-z0-9_]+).*/\2/p')" ] && break
+         _bp=""
+       done; [ -n "$_bp" ]; then
     echo "  ✓ module brief merged into architecture/build-plan.md (single-module form, brd-to-build-plan.md)"
   else
     echo "  ✗ no module brief — either architecture/modules/<Module>/module-brief.md, or a '## Module brief — <Module>' section in architecture/build-plan.md (module-brief.md)"
@@ -2241,7 +2640,14 @@ check_build_ready() {
     fails=$((fails+1))
   fi
   if find_artifact \( -name 'ds.css' -o -name 'design-system.html' \) | grep -q .; then
-    echo "  ✓ design system present (ds.css / design-system.html)"
+    # Name the stylesheet the later checks will read (_design-css.sh, #856) — or say none resolves.
+    local ds_css
+    if ds_css="$(mxtk_design_css "$PROJECT_DIR/design" "$ANALYSIS_BASE/design" "$PROJECT_DIR/app/design")"; then
+      echo "  ✓ design system present (${ds_css#"$PROJECT_DIR"/})"
+    else
+      echo "  ✓ design system present (ds.css / design-system.html)"
+      echo "  ⚠ Design system: no stylesheet resolves — design/design-system.html links none that exists and there is no design/ds.css, so check-design-reaches-app.sh and design-audit will find no design system (not counted as a FAIL)"
+    fi
   else
     echo "  ✗ no design system (ds.css or design-system.html) — design-artifacts.md"
     fails=$((fails+1))
@@ -2263,7 +2669,58 @@ check_build_ready() {
       echo "  ✓ Marketplace: $MXTK_MKT_STATUS — $MXTK_MKT_NOTE" ;;
   esac
 
+  # 7. A fit-gap with a Marketplace review exists (bin/lib/marketplace-check.sh mxtk_fitgap_review;
+  #    the judgement is skills/marketplace-catalogue.md). An unattended build skipped Stage 3 and
+  #    hand-built, in Java, an LLM call the Marketplace GenAI modules provide; item 6 above reads
+  #    only Buys, so a project with NO fit-gap passed it as PENDING. Not owed: joined above Stage
+  #    3, or Stage 3 waived / excused by entry mode, or `Build type: poc` (skills/poc-build.md: no
+  #    stage gates), while no fit-gap exists. A fit-gap that exists is always read.
+  #    `--waive artifact/fit-gap --reason "..."` excuses it, never by deleting rows.
+  #    ADVISORY: reported with a warning marker and NEVER counted in `fails`, until one real
+  #    project has passed it with a real fit-gap; then make it blocking in its own PR.
+  #    Field run 2026-11-14 on 2 toolkit-built apps (scratch copies; both are POC builds with no
+  #    fit-gap): item 7 read 'not owed - Build type: poc' on both. With the build type edited to
+  #    `full` in the copies it printed the ADVISORY 'no architecture/fit-gap.md' line on both and the
+  #    fail count stayed 2 (other items); waived it read 'Fit-gap: WAIVED'. Exit 1 each time, from
+  #    the other items. The has-a-fit-gap case was fixture-only: no real app had one.
+  local fg_path fg_w=""
+  fg_path="$(resolve_artifact_nonempty "architecture/fit-gap.md")"
+  if [ -n "$ADOPTED_AT" ] && [ "$(stage_rank "$ADOPTED_AT")" -gt "$(stage_rank 3)" ]; then
+    echo "  ✓ Fit-gap: not owed — project joined the toolkit at stage $ADOPTED_AT"
+  elif fg_w="$(artifact_waived fit-gap)"; then
+    echo "  ✓ Fit-gap: WAIVED — $fg_w"
+  elif [ -z "$fg_path" ] && [ "$BUILD_TYPE" = poc ]; then
+    # Before stage_waiver: that now also excuses Stage 3 for poc, in its own words.
+    echo "  ✓ Fit-gap: not owed — Build type: poc (skills/poc-build.md) and no fit-gap exists"
+  elif [ -z "$fg_path" ] && fg_w="$(stage_waiver 3)" && [ "${fg_w%%|*}" != "noreason" ]; then
+    # A mode reason reads "not owed (mode: <m>) — <why>"; this line already says "not owed".
+    fg_r="${fg_w#*|}"
+    case "$fg_r" in "not owed (mode: "*)
+      fg_m="${fg_r#not owed (mode: }"; fg_r="${fg_m%%)*} entry mode ${fg_m#*) }" ;;
+    esac
+    echo "  ✓ Fit-gap: not owed — $fg_r"
+  else
+    if ! type mxtk_fitgap_review >/dev/null 2>&1; then
+      # shellcheck source=lib/marketplace-check.sh
+      [ -r "$TOOLKIT_DIR/bin/lib/marketplace-check.sh" ] && . "$TOOLKIT_DIR/bin/lib/marketplace-check.sh"
+    fi
+    if type mxtk_fitgap_review >/dev/null 2>&1; then
+      mxtk_fitgap_review "$fg_path" "$TOOLKIT_DIR/bin/lib/marketplace-catalogue.tsv"
+      if [ "$MXTK_FG_STATUS" = PASS ]; then
+        echo "  ✓ Fit-gap: $MXTK_FG_NOTE"
+      else
+        echo "  ⚠ Fit-gap: ADVISORY — $MXTK_FG_NOTE (not counted as a FAIL for now). Not owed here? gate-check.sh <project> --waive artifact/fit-gap --reason \"...\""
+      fi
+    else
+      echo "  ⚠ Fit-gap: NOT CHECKED — bin/lib/marketplace-check.sh missing from $TOOLKIT_DIR (not counted as a FAIL)"
+    fi
+  fi
+
   echo ""
+  if [ "$BUILD_TYPE" = poc ]; then
+    echo "BUILD-READY: N/A (Build type: poc) — not owed (skills/poc-build.md); $fails item(s) above would block a full build"
+    return 0
+  fi
   if [ "$fails" -eq 0 ]; then
     echo "BUILD-READY: PASS — all wiring checks passed"
     return 0
@@ -2520,11 +2977,11 @@ stage_protocol_paths() {
     0)  echo "skills/interview-protocol.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-scope.md skills/source-triage.md skills/image-transcription.md skills/small-project-tier.md skills/existing-app-change.md skills/decompose-app.md skills/app-analysis.md skills/layering-review.md skills/module-dependency-review.md skills/microflow-loop-antipatterns.md skills/assess-migration.md skills/migration-pipeline.md skills/rehost-app.md skills/migrate-general.md skills/migrate-outsystems.md skills/source-os11.md skills/os-xml-schema.md skills/source-node-express-react.md skills/document-discovery.md skills/extractor-quality-loop.md skills/qa-loop-goal-pattern.md skills/mendix-epics-api.md skills/corpus-extraction-integrity.md skills/gate-check-file-locations.md" ;;
     1)  echo "skills/interview-protocol.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-extraction.md skills/dispatching.md skills/image-transcription.md skills/small-project-tier.md skills/migration-pipeline.md skills/rehost-app.md skills/source-os11.md skills/os-xml-schema.md skills/source-node-express-react.md skills/document-discovery.md skills/extractor-quality-loop.md skills/kb-generation.md skills/corpus-extraction-integrity.md" ;;
     2)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-brd.md skills/checkpoints/checkpoint-architecture.md skills/dispatching.md skills/image-transcription.md skills/small-project-tier.md skills/kb-generation.md skills/brd-generation.md skills/brd-validation.md" ;;
-    3)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-design.md skills/dispatching.md skills/small-project-tier.md skills/mendix-best-practices-index.md skills/decompose-app.md skills/mendix-service-seam.md skills/layering-review.md skills/architecture-blueprint.md skills/modularize-domain.md skills/design-artifacts.md skills/process-map.md skills/interaction-model.md skills/brd-to-build-plan.md skills/learned-multilingual-app.md skills/workflow-structure-rules.md skills/rest-between-mendix-apps.md skills/learned-mdl-cannot-express.md" ;;
-    4)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-build.md skills/agent-roles.md skills/dispatching.md skills/small-project-tier.md skills/module-brief.md skills/module-folder-convention.md skills/brd-to-build-plan.md skills/coverage-ledger.md skills/workflow-structure-rules.md skills/rest-integration-first-time-right.md skills/rest-between-mendix-apps.md skills/learned-constants-and-secrets.md" ;;
-    5|build-ready) echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/agent-roles.md skills/dispatching.md skills/module-brief.md skills/learned-mdl-preflight.md skills/module-folder-convention.md skills/learned-microflow-patterns.md skills/microflow-preflight.md skills/mendix-best-practices-index.md skills/ui-preflight-pages.md skills/design-spacing.md skills/learned-stylegallery.md skills/ui-loop.md skills/module-review.md skills/testing-shape.md skills/decompose-app.md skills/mendix-service-seam.md skills/microflow-loop-antipatterns.md skills/rehost-app.md skills/iterative-build-loop.md skills/mdl-cookbook-microflows.md skills/build/mdl/oneshot-mdl-method.md skills/learned-page-patterns.md skills/learned-multilingual-app.md skills/oneshot-page-structure-patterns.md skills/mendix-agents.md skills/mendix-agent-ui.md skills/mendix-agent-setup.md skills/fixture-seeding.md skills/journey-proof.md skills/unhappy-path-testing.md skills/monkey-test.md skills/load-test.md skills/unit-test.md skills/e2e-locators-that-lie.md skills/report-schema.md skills/harness-architecture.md skills/process-coherence-pass.md skills/lint-that-actually-runs.md skills/improvement-register.md skills/journey-examples.md skills/wiring-sweep.md skills/learned-workflow-patterns.md skills/workflow-structure-rules.md skills/rest-integration-first-time-right.md skills/rest-between-mendix-apps.md skills/bug-submission-checklist.md skills/empty-widget-triage.md skills/learned-sidebar-collapse-icons.md skills/learned-popup-navigation.md skills/learned-datagrid-customcontent-binding.md skills/learned-popup-feedback-pattern.md skills/learned-mdl-cannot-express.md skills/learned-css-that-never-applied.md skills/learned-detection-gaps.md skills/learned-dg2-patterns.md skills/learned-file-upload-widget.md skills/security-is-not-a-later-script.md skills/learned-local-db-confusion.md skills/full-harness-audit.md skills/test-result-audit.md skills/finding-disposition.md skills/preview-over-hub-tunnel.md skills/walking-skeleton.md skills/platform-link.md skills/teamserver-alignment.md skills/learned-constants-and-secrets.md" ;;
-    6)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-cutover.md skills/dispatching.md skills/mendix-best-practices-index.md skills/module-review.md skills/testing-shape.md skills/existing-app-assurance.md skills/decompose-app.md skills/app-analysis.md skills/module-dependency-review.md skills/microflow-loop-antipatterns.md skills/rehost-app.md skills/qa-loop-goal-pattern.md skills/learned-multilingual-app.md skills/mendix-agent-setup.md skills/e2e-harness-base.md skills/learned-db-assertions.md skills/fixture-seeding.md skills/journey-proof.md skills/unhappy-path-testing.md skills/monkey-test.md skills/load-test.md skills/unit-test.md skills/e2e-locators-that-lie.md skills/learned-skill-ux-audit.md skills/learned-skill-scope-delta.md skills/report-schema.md skills/harness-architecture.md skills/process-coherence-pass.md skills/e2e-evidence-report.md skills/record-demo-video.md skills/demo-recording-polish.md skills/live-demo-autopilot.md skills/share-demo-package.md skills/lint-that-actually-runs.md skills/improvement-register.md skills/journey-examples.md skills/wiring-sweep.md skills/workflow-structure-rules.md skills/rest-between-mendix-apps.md skills/bug-submission-checklist.md skills/empty-widget-triage.md skills/anonymize-client-app-for-demo.md skills/learned-css-that-never-applied.md skills/learned-detection-gaps.md skills/learned-local-db-confusion.md skills/full-harness-audit.md skills/test-result-audit.md skills/finding-disposition.md skills/handoff-to-studio-pro.md skills/preview-over-hub-tunnel.md skills/platform-link.md skills/teamserver-alignment.md skills/learned-constants-and-secrets.md" ;;
-    7)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-cutover.md skills/close-the-loop.md skills/share-demo-package.md skills/handoff-to-studio-pro.md skills/platform-link.md skills/teamserver-alignment.md skills/deploy-to-sandbox.md" ;;
+    3)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-design.md skills/dispatching.md skills/small-project-tier.md skills/mendix-best-practices-index.md skills/decompose-app.md skills/mendix-service-seam.md skills/layering-review.md skills/architecture-blueprint.md skills/marketplace-catalogue.md skills/modularize-domain.md skills/design-artifacts.md skills/process-map.md skills/interaction-model.md skills/brd-to-build-plan.md skills/learned-multilingual-app.md skills/workflow-structure-rules.md skills/rest-between-mendix-apps.md skills/learned-mdl-cannot-express.md" ;;
+    4)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-build.md skills/agent-roles.md skills/dispatching.md skills/small-project-tier.md skills/module-brief.md skills/module-folder-convention.md skills/brd-to-build-plan.md skills/coverage-ledger.md skills/workflow-structure-rules.md skills/rest-integration-first-time-right.md skills/rest-between-mendix-apps.md skills/learned-constants-and-secrets.md skills/mxcli-reports.md" ;;
+    5|build-ready) echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/agent-roles.md skills/dispatching.md skills/module-brief.md skills/mdl-deltas-card.md skills/learned-mdl-preflight.md skills/module-folder-convention.md skills/learned-microflow-patterns.md skills/learned-rules-archive.md skills/microflow-preflight.md skills/mendix-best-practices-index.md skills/ui-preflight-pages.md skills/design-spacing.md skills/learned-stylegallery.md skills/ui-loop.md skills/module-review.md skills/change-review.md skills/review-checklists.md skills/testing-shape.md skills/decompose-app.md skills/mendix-service-seam.md skills/microflow-loop-antipatterns.md skills/rehost-app.md skills/marketplace-catalogue.md skills/iterative-build-loop.md skills/mdl-cookbook-microflows.md skills/build/mdl/oneshot-mdl-method.md skills/learned-page-patterns.md skills/learned-multilingual-app.md skills/oneshot-page-structure-patterns.md skills/mendix-agents.md skills/mendix-agent-ui.md skills/mendix-agent-setup.md skills/fixture-seeding.md skills/journey-proof.md skills/unhappy-path-testing.md skills/monkey-test.md skills/load-test.md skills/unit-test.md skills/e2e-locators-that-lie.md skills/report-schema.md skills/harness-architecture.md skills/process-coherence-pass.md skills/lint-that-actually-runs.md skills/improvement-register.md skills/journey-examples.md skills/wiring-sweep.md skills/must-haves.md skills/learned-workflow-patterns.md skills/workflow-structure-rules.md skills/rest-integration-first-time-right.md skills/rest-between-mendix-apps.md skills/bug-submission-checklist.md skills/empty-widget-triage.md skills/learned-sidebar-collapse-icons.md skills/learned-popup-navigation.md skills/learned-datagrid-customcontent-binding.md skills/learned-popup-feedback-pattern.md skills/learned-mdl-cannot-express.md skills/learned-css-that-never-applied.md skills/learned-detection-gaps.md skills/learned-dg2-patterns.md skills/learned-file-upload-widget.md skills/security-is-not-a-later-script.md skills/learned-local-db-confusion.md skills/full-harness-audit.md skills/test-result-audit.md skills/finding-disposition.md skills/preview-over-hub-tunnel.md skills/walking-skeleton.md skills/platform-link.md skills/teamserver-alignment.md skills/learned-constants-and-secrets.md skills/mxcli-reports.md" ;;
+    6)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-cutover.md skills/dispatching.md skills/learned-rules-archive.md skills/mendix-best-practices-index.md skills/module-review.md skills/change-review.md skills/review-checklists.md skills/testing-shape.md skills/existing-app-assurance.md skills/decompose-app.md skills/app-analysis.md skills/module-dependency-review.md skills/microflow-loop-antipatterns.md skills/rehost-app.md skills/qa-loop-goal-pattern.md skills/learned-multilingual-app.md skills/mendix-agent-setup.md skills/e2e-harness-base.md skills/learned-db-assertions.md skills/fixture-seeding.md skills/journey-proof.md skills/unhappy-path-testing.md skills/monkey-test.md skills/load-test.md skills/unit-test.md skills/e2e-locators-that-lie.md skills/learned-skill-ux-audit.md skills/learned-skill-scope-delta.md skills/report-schema.md skills/harness-architecture.md skills/process-coherence-pass.md skills/e2e-evidence-report.md skills/record-demo-video.md skills/demo-recording-polish.md skills/live-demo-autopilot.md skills/share-demo-package.md skills/lint-that-actually-runs.md skills/improvement-register.md skills/journey-examples.md skills/wiring-sweep.md skills/must-haves.md skills/workflow-structure-rules.md skills/rest-between-mendix-apps.md skills/bug-submission-checklist.md skills/empty-widget-triage.md skills/anonymize-client-app-for-demo.md skills/learned-css-that-never-applied.md skills/learned-detection-gaps.md skills/learned-local-db-confusion.md skills/full-harness-audit.md skills/test-result-audit.md skills/finding-disposition.md skills/handoff-to-studio-pro.md skills/preview-over-hub-tunnel.md skills/platform-link.md skills/teamserver-alignment.md skills/learned-constants-and-secrets.md skills/mxcli-reports.md" ;;
+    7)  echo "skills/interview-protocol.md skills/change-intake.md skills/change-intake-detail.md skills/grill-mode.md skills/checkpoints/checkpoint-template.md skills/checkpoints/checkpoint-cutover.md skills/close-the-loop.md skills/share-demo-package.md skills/handoff-to-studio-pro.md skills/platform-link.md skills/teamserver-alignment.md skills/deploy-to-sandbox.md skills/mxcli-reports.md" ;;
     *)  echo "" ;;
 # <!-- ROUTING:END -->
   esac
@@ -2569,6 +3026,11 @@ protocol_is_relevant() {
 . "$TOOLKIT_DIR/bin/lib/gate-cache.sh"
 # The one BRD locator (its header says why there is only one); stage4_coverage asks it.
 . "$TOOLKIT_DIR/bin/lib/discover-brds.sh"
+# The "untouched scaffold" predicate sync-project.sh uses; check_stage_0 asks it (#635).
+. "$TOOLKIT_DIR/bin/lib/triage-template.sh"
+# mxtk_jq: jq with \r stripped, so a Windows jq.exe's CRLF cannot turn a blocking count into a
+# failed `-gt` that reads as false (#946). Every captured `jq -r` below goes through it.
+. "$TOOLKIT_DIR/bin/lib/portable.sh"
 GC_CACHE_HIT=0
 [ "$CLOSEOUT" = "1" ] && gc_cache_try
 [ -n "${MXTK_GATE_CACHE_TRACE:-}" ] && [ "$CLOSEOUT" = "1" ] && echo "gate-cache: $([ "$GC_CACHE_HIT" = 1 ] && echo hit || echo miss)" >&4
@@ -2802,6 +3264,11 @@ fi
 # more correct for projects that keep their build log elsewhere, and is the obvious follow-up;
 # it is not done here because a missing/renamed log must never be the reason an ack fails.
 BUILD_LOG="$PROJECT_DIR/docs/BUILD-LOG.md"
+# Read-time checks over that log (#767): the stale-readout note and the unlogged-ask nudge.
+if [ -r "$TOOLKIT_DIR/bin/lib/build-log-read.sh" ]; then
+  # shellcheck source=lib/build-log-read.sh
+  . "$TOOLKIT_DIR/bin/lib/build-log-read.sh"
+fi
 build_log_append() {
   mkdir -p "$(dirname "$BUILD_LOG")" 2>/dev/null || true
   printf '%s  %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$BUILD_LOG"
@@ -2844,6 +3311,25 @@ register_set_line() { # register_set_line <Label> <value> — replace the line, 
   printf '\n## Toolkit position\n\n%s: %s\n' "$label" "$value" >> "$REGISTER"
 }
 
+# register_add_decision <stage> <decision> <status> <notes> — append one row to the register's
+# "## Decisions" table (after its last row), or a new section when there is none.
+register_add_decision() {
+  local tmp row; tmp="$(mktemp "${TMPDIR:-/tmp}/gc-dec.XXXXXX")" || return 1
+  row="| $1 | $2 | $3 | $4 |"
+  if awk -v row="$row" '
+       /^##[ \t]+Decisions/ { insec = 1 }
+       insec && /^\|/ { intab = 1; print; next }
+       insec && intab && !/^\|/ { print row; done = 1; insec = 0; intab = 0 }
+       insec && /^##[ \t]/ && !/Decisions/ { if (!done) { print row; print ""; done = 1 }; insec = 0 }
+       { print }
+       END { if (insec && !done) { print row; done = 1 }; exit !done }
+     ' "$REGISTER" > "$tmp"; then
+    cat "$tmp" > "$REGISTER"; rm -f "$tmp"; return 0
+  fi
+  rm -f "$tmp"
+  printf '\n## Decisions\n\n| Stage | Decision | Status | Notes |\n|---|---|---|---|\n%s\n' "$row" >> "$REGISTER"
+}
+
 if [ -n "$ADOPT_STAGE" ] || [ -n "$WAIVE_STAGE" ]; then
   if [ -z "$REGISTER" ] || [ ! -f "$REGISTER" ]; then
     echo "No decision register (PROJECT.md) found under $PROJECT_DIR — nothing to record in." >&2
@@ -2858,6 +3344,28 @@ if [ -n "$ADOPT_STAGE" ] || [ -n "$WAIVE_STAGE" ]; then
     echo "Recorded in $REGISTER:  Adopted at stage: $ADOPT_STAGE — $WAIVER_REASON"
     echo "Every stage before $ADOPT_STAGE now reports WAIVED and exits 0. Stage P is deliberately"
     echo "not covered — the kickoff interview is how the toolkit learns what this project is."
+    # UNATTENDED IS THE PRIMARY CASE (2026-11-17). Under `Interview mode: auto` an agent can adopt
+    # past the design and plan stages with any reason it likes, so on a pipeline-mode project an
+    # adoption that skips Stage 3 or 4 is also a ✋ decision a person still owes: an ASSUMED row
+    # stamped consentBy: auto-mode, which auto_hand_pending() lists on every run and which keeps
+    # Stage 6 FAILing until a person puts their name in consentBy. Interactive runs are unchanged.
+    case "$ADOPT_STAGE" in 4|5|6|7)
+      case "$ENTRY_MODE" in migration|requirements-driven)
+        # Strictest reading (mxtk_auto_word, project-bin/_position.sh): the resolver, or the register
+        # line's first word — interview-mode.sh reads "auto (questions go to ...)" as steering.
+        if [ "$(bash "$TOOLKIT_DIR/bin/interview-mode.sh" "$PROJECT_DIR" 2>/dev/null)" = auto ] \
+           || { declare -F mxtk_auto_word >/dev/null && mxtk_auto_word "$(reg_field "interview mode" 2>/dev/null || true)"; }; then
+          _ad_st=4; [ "$ADOPT_STAGE" = 4 ] && _ad_st=3
+          register_add_decision "$_ad_st" "Adopted at stage $ADOPT_STAGE (skips design/plan): $WAIVER_REASON" "ASSUMED" \
+            "consentBy: auto-mode · consentAt: $(date -u +%Y-%m-%d) — ✋ human-pending: a person confirms or overturns it (their name in consentBy); Stage 6 FAILs until then" \
+            || { echo "Could not write the ✋ decision row to $REGISTER" >&2; exit 1; }
+          build_log_append "TOOLKIT-ADOPTED-AT $ADOPT_STAGE human-pending (Interview mode: auto)"
+          echo "✋ Interview mode: auto — this adoption skips Stage $_ad_st on a $ENTRY_MODE project, so it is"
+          echo "  recorded as a human-pending Stage-$_ad_st decision (ASSUMED, consentBy: auto-mode). It clears the"
+          echo "  plan rule for building, and Stage 6 FAILs until a person confirms it."
+        fi ;;
+      esac ;;
+    esac
   else
     # An obligation waiver (bin/lib/obligations.tsv) uses the SAME flag and the same reason
     # requirement, because a second waiver vocabulary is a second place to look and a second
@@ -3176,6 +3684,14 @@ else
     fi
   fi
 fi
+# Unlogged asks (#767): exec scripts run since Stage 5 started that carry no `cr:` tag and that the
+# build plan does not name — the asks that went straight into MDL, which the counts above cannot
+# see (0 rows reads PASS). A separate warn line under "Change log:", never a verdict change.
+CR_UNLOGGED=""
+if command -v mxtk_unlogged_execs >/dev/null 2>&1; then
+  _cr_plan="$(resolve_artifact "architecture/build-plan.md" || true)"
+  [ -n "$_cr_plan" ] && CR_UNLOGGED="$(mxtk_unlogged_execs "$BUILD_LOG" "$_cr_plan")"
+fi
 # ---------------------------------------------------------------------------
 # Read for this gate — the runbook lines this stage actually needs.
 #
@@ -3253,6 +3769,12 @@ if [ -n "$CR_ROWS" ]; then
   _cr_more=$(( $(printf '%s\n' "$CR_ROWS" | grep -c .) - 10 ))
   [ "$_cr_more" -gt 0 ] && echo "  … and $_cr_more more in the register"
 fi
+if [ -n "$CR_UNLOGGED" ]; then
+  _cr_un_n="$(printf '%s\n' "$CR_UNLOGGED" | grep -c .)"
+  echo "  WARN — $_cr_un_n exec script(s) since Stage 5 started with no cr: tag and no build-plan row (an unlogged ask? log it in ## Change log, then exec --cr CR-NN — skills/change-intake.md) — warn-only:"
+  printf '%s\n' "$CR_UNLOGGED" | head -n 10 | sed 's/^/    /'
+  [ "$_cr_un_n" -gt 10 ] && echo "    … and $((_cr_un_n - 10)) more in docs/BUILD-LOG.md"
+fi
 
 # ---------------------------------------------------------------------------
 # Open questions — has the project actually ASKED what it wrote down?
@@ -3287,14 +3809,14 @@ else
   if [ -z "$OQ_JSON" ]; then
     OQ_STATUS="MANUAL"
     OQ_NOTE="open-questions collector produced no output — cannot evaluate, which is not a pass"
-  elif [ "$(printf '%s' "$OQ_JSON" | jq -r '.examined.nothingExamined')" = "true" ]; then
+  elif [ "$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.examined.nothingExamined')" = "true" ]; then
     # Zero questions because zero sources. Never render as clean.
     OQ_STATUS="MANUAL"
     OQ_NOTE="NOTHING EXAMINED — no *.brd.json and no analysis/sme-questions.md exist; zero questions found because zero sources were read"
   else
-    OQ_BLOCKING="$(printf '%s' "$OQ_JSON" | jq -r '.blocking')"
-    oq_examined="$(printf '%s' "$OQ_JSON" | jq -r '"\(.examined.brdFiles) BRD file(s), \(.examined.smeQuestionFiles) sme-questions file(s), \(.examined.duplicatesCollapsed) duplicate(s) collapsed"')"
-    oq_counts="$(printf '%s' "$OQ_JSON" | jq -r '.counts | "UNRAISED=\(.UNRAISED) RAISED=\(.RAISED) ANSWERED=\(.ANSWERED) ASSUMED=\(.ASSUMED) MOOT=\(.MOOT) UNRECOGNISED=\(.UNRECOGNISED)"')"
+    OQ_BLOCKING="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.blocking')"
+    oq_examined="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '"\(.examined.brdFiles) BRD file(s), \(.examined.smeQuestionFiles) sme-questions file(s), \(.examined.duplicatesCollapsed) duplicate(s) collapsed"')"
+    oq_counts="$(printf '%s' "$OQ_JSON" | mxtk_jq -r '.counts | "UNRAISED=\(.UNRAISED) RAISED=\(.RAISED) ANSWERED=\(.ANSWERED) ASSUMED=\(.ASSUMED) MOOT=\(.MOOT) UNRECOGNISED=\(.UNRECOGNISED)"')"
     if [ "${OQ_BLOCKING:-0}" -gt 0 ]; then
       OQ_STATUS="FAIL"
       OQ_NOTE="$OQ_BLOCKING question(s) never put to the user [$oq_counts; examined $oq_examined]"
@@ -3402,6 +3924,32 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Demo coverage — does every role see items on its pages on a fresh demo start? (#954)
+#
+# Report only, never a verdict: printed for stages 6 and 7, read from the report
+# tests/e2e/demo-coverage.js writes (docs/progress/demo-coverage.txt). Owner decision 2026-12-16:
+# MANUAL first — no synced project gets a new FAIL — until two upstream field projects have run it.
+# Producer: tests/e2e/demo-coverage.js, run by the tester on a fresh demo start (skills/fixture-seeding.md
+# "Done when"); absent, the line says so out loud instead of passing by silence.
+case "$REQUESTED_STAGE" in
+  6|7)
+    _dc="$PROJECT_DIR/docs/progress/demo-coverage.txt"
+    if [ ! -s "$_dc" ]; then
+      printf 'Demo coverage (stage 6, MANUAL): not run — no docs/progress/demo-coverage.txt; run tests/e2e/demo-coverage.js on a fresh demo start (skills/fixture-seeding.md)\n'
+    else
+      _dc_head="$(head -1 "$_dc" | tr -d '\r' | sed 's/^demo-coverage: //')"
+      _dc_res="$(grep -m1 '^RESULT: ' "$_dc" | tr -d '\r' | sed 's/^RESULT: //')"
+      _dc_first="$(grep -m1 -E '^(empty|NOT DONE): ' "$_dc" | tr -d '\r')"
+      case "$_dc_res" in
+        PASS*) printf 'Demo coverage (stage 6, MANUAL): PASS — %s\n' "$_dc_head" ;;
+        FAIL*) printf 'Demo coverage (stage 6, MANUAL): FAIL — %s; first: %s (docs/progress/demo-coverage.txt)\n' "$_dc_head" "${_dc_first:-see the report}" ;;
+        *)     printf 'Demo coverage (stage 6, MANUAL): unreadable — docs/progress/demo-coverage.txt has no RESULT line; re-run tests/e2e/demo-coverage.js\n' ;;
+      esac
+    fi
+    ;;
+esac
+
+# ---------------------------------------------------------------------------
 # Source sufficiency — was the source actually characterised, or did Stage 0
 # pass on nobody having looked?
 #
@@ -3429,12 +3977,15 @@ else
   SUFF_OUT="$("$SUFF_SCRIPT" report "$PROJECT_DIR" --json --quiet 2>&1)"; SUFF_RC=$?
   case "$SUFF_RC" in
     0)
-      suff_band="$(printf '%s' "$SUFF_OUT" | jq -r '.band // "unknown"' 2>/dev/null || echo unknown)"
-      suff_pct="$(printf '%s' "$SUFF_OUT" | jq -r '.pct // "?"' 2>/dev/null || echo '?')"
+      suff_band="$(printf '%s' "$SUFF_OUT" | mxtk_jq -r '.band // "unknown"' 2>/dev/null || echo unknown)"
+      suff_pct="$(printf '%s' "$SUFF_OUT" | mxtk_jq -r '.pct // "?"' 2>/dev/null || echo '?')"
       SUFF_NOTE="assessed: band=$suff_band pct=$suff_pct — a thin verdict is information, not a refusal"
       ;;
     3)
       SUFF_STATUS="FAIL"
+      # No rubric at all is not started, not wrong (#635): PENDING. A rubric with pass 1/pass 2
+      # left incomplete stays FAIL. Stage 0 advises on either; nothing here blocks.
+      [ -f "$PROJECT_DIR/analysis/source-sufficiency.json" ] || SUFF_STATUS="PENDING"
       SUFF_NOTE="source was never characterised, or the assessment is incomplete — run: $SUFF_SCRIPT init $PROJECT_DIR (then fill in pass 1/pass 2), then $SUFF_SCRIPT report $PROJECT_DIR. $(printf '%s' "$SUFF_OUT" | grep -v '^source-sufficiency: this rubric predates' | tail -3 | tr '\n' ' ')"
       ;;
     4)
@@ -3488,17 +4039,20 @@ else
   LEDGER_OUT="$("$LEDGER_SCRIPT" check "$PROJECT_DIR" ${REGISTER:+--register "$REGISTER"} --json --quiet 2>&1)"; LEDGER_RC=$?
   case "$LEDGER_RC" in
     0)
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "accounted for"' 2>/dev/null || echo 'accounted for')"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "accounted for"' 2>/dev/null || echo 'accounted for')"
       LEDGER_OWED=0
       ;;
     1)
       LEDGER_STATUS="FAIL"
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "source files owed"' 2>/dev/null || echo 'source files owed')"
-      LEDGER_OWED="$(printf '%s' "$LEDGER_OUT" | jq -r '(.counts.pending // 0) + (.counts.fault // 0) + (.counts.missing // 0) + (.counts.drift // 0)' 2>/dev/null || echo '?')"
+      # Files on disk and no inventory yet = Stage 0 not started (#635): PENDING, not FAIL. It
+      # still BLOCKS Stages 1 and 2 below — PENDING there is just as unfinished.
+      [ -f "$PROJECT_DIR/analysis/source-sufficiency.json" ] || LEDGER_STATUS="PENDING"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "source files owed"' 2>/dev/null || echo 'source files owed')"
+      LEDGER_OWED="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '(.counts.pending // 0) + (.counts.fault // 0) + (.counts.missing // 0) + (.counts.drift // 0)' 2>/dev/null || echo '?')"
       ;;
     3)
       LEDGER_STATUS="MANUAL"
-      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | jq -r '.note // "nothing to check"' 2>/dev/null || echo 'nothing to check')"
+      LEDGER_NOTE="$(printf '%s' "$LEDGER_OUT" | mxtk_jq -r '.note // "nothing to check"' 2>/dev/null || echo 'nothing to check')"
       ;;
     *)
       LEDGER_STATUS="MANUAL"
@@ -3577,7 +4131,7 @@ if [ ! -x "$DISP_SCRIPT" ]; then
 else
   DISP_OUT="$("$DISP_SCRIPT" "$PROJECT_DIR" 2>&1)"; DISP_RC=$?
   case "$DISP_RC" in
-    0) DISP_NOTE="$(printf '%s' "$DISP_OUT" | grep -E '^  (CLEAN|newest report)' | tr '\n' ' ' | sed 's/  */ /g')" ;;
+    0) DISP_NOTE="$(printf '%s' "$DISP_OUT" | grep -E '^  (WARN|CLEAN|newest report)' | tr '\n' ' ' | sed 's/  */ /g')" ;;
     1) DISP_STATUS="FAIL"
        DISP_NOTE="a report shows findings/gaps with no matching $PROJECT_DIR/docs/improvement-register.md row — $(printf '%s' "$DISP_OUT" | grep -E '^  FINDING' | tr '\n' ' ' | sed 's/  */ /g')" ;;
     2) DISP_STATUS="MANUAL"
@@ -3654,6 +4208,7 @@ if ! reg_unavailable; then
   [ -n "$AUTO_HAND" ] && AUTO_HAND_N=$(printf '%s\n' "$AUTO_HAND" | wc -l | tr -d ' ')
 fi
 AUTO_HAND_IDS="$(printf '%s' "$AUTO_HAND" | tr '\n' ',' | sed 's/,/, /g')"
+FH_QUEUE=""   # format-hint ids owed by this run's FAILs, printed once after the stage list
 for stage in "${STAGE_NAMES[@]}"; do
   case "$stage" in
     0) result="$(check_stage_0)" ;;
@@ -3703,7 +4258,23 @@ for stage in "${STAGE_NAMES[@]}"; do
   tbl_add NOTES_TBL "$stage" "$note"
   tbl_get "$stage" "$STAGE_TITLES_TBL" || TBL_VALUE="(untitled stage)"
   printf "Stage %s (%s): %s%s — %s\n" "$stage" "$TBL_VALUE" "$status" "$(stage_surface_suffix "$stage")" "$note"
+  # A FAIL on a format this script parses owes the reader its whole accepted shape (#821 point 1).
+  if [ "$status" = FAIL ]; then
+    case "$stage:$note" in
+      5:*"look: "*) FH_QUEUE="$FH_QUEUE look-report" ;;
+    esac
+    case "$stage:$note" in
+      4:*"closing rows"*|4:*"depend on rows"*|4:*"no module brief"*) FH_QUEUE="$FH_QUEUE build-plan" ;;
+    esac
+    case "$stage:$note" in 4:*"coverage ledger"*) FH_QUEUE="$FH_QUEUE coverage-ledger" ;; esac
+  fi
 done
+# Stage P is evaluated before the loop (P_STATUS); its FAIL is about the intake markers.
+[ "${P_STATUS:-}" = FAIL ] && FH_QUEUE="intake$FH_QUEUE"
+if [ -n "$FH_QUEUE" ]; then
+  echo "Accepted shapes for the FAIL(s) above — a minimal example that passes, so no gate source needs reading:"
+  for _fh in $FH_QUEUE; do mxtk_format_hint_once "$_fh"; done
+fi
 # Said once, after the list, because it calibrates every line above it. A reader who
 # does not know that a missing Surface left the exit code alone will read the first one
 # they see as a failure the gate somehow let through.
@@ -3720,6 +4291,18 @@ echo "not a gate failure and does not affect the exit code — it is a stage nob
 echo ""
 printf "Summary: %d passed · %d not started · %d waived · %d need attention · %d manual\n" \
   "$N_PASS" "$N_PENDING" "$N_WAIVED" "$N_FAIL" "$N_MANUAL"
+# Declared position (project-bin/_position.sh; conversion-runbook.md → Entry Modes). The field runs
+# that built with no plan (2026-11) had neither line, and this summary read like any other.
+# Warn-only, and never the script's last status: an `if`, not an `&&` chain, and the text read with
+# a default — a scratch copy of this script without bin/lib/ (tests/wave2/test-bug06-freshness.sh)
+# has no banner text, and an unbound variable under `set -u` aborted the run with exit 1.
+if [ -z "$ENTRY_MODE" ] && [ -z "$ADOPTED_AT" ] && [ -n "${MXTK_POS_BANNER:-}" ]; then
+  printf '⚠ %s\n' "$MXTK_POS_BANNER"
+fi
+[ -n "$POC_CONFLICT" ] && echo "⚠ $POC_CONFLICT"
+if [ "$ENTRY_MODE" = greenfield-retired ] && [ -n "${MXTK_POS_RETIRED:-}" ]; then
+  printf '⚠ %s\n' "${MXTK_POS_RETIRED/<project>/$PROJECT_DIR}"
+fi
 
 # The stage counts above are about STAGES. They say nothing about the per-module passes and the
 # per-stage artifacts checked further up, and for a long time nothing down here did either — so
@@ -3737,7 +4320,10 @@ printf "Summary: %d passed · %d not started · %d waived · %d need attention �
 _roll=""; _owed=0
 if [ -n "${MXTK_OB_N_PENDING:-}" ]; then
   _roll="Obligations: ${MXTK_OB_N_PENDING} pending · ${MXTK_OB_N_FAULT:-0} fault"
-  _owed=$(( _owed + MXTK_OB_N_PENDING + ${MXTK_OB_N_FAULT:-0} ))
+  # A mark that says no itself (#835/#836) is counted, but only named when there is one: the
+  # existing roll-up text, and what parses it, stays byte-identical for every other project.
+  [ "${MXTK_OB_N_FAIL:-0}" -gt 0 ] && _roll="$_roll · ${MXTK_OB_N_FAIL} fail"
+  _owed=$(( _owed + MXTK_OB_N_PENDING + ${MXTK_OB_N_FAULT:-0} + ${MXTK_OB_N_FAIL:-0} ))
 else
   _roll="Obligations: NOT CHECKED"
 fi
@@ -4017,7 +4603,13 @@ if { [ "$WRITE_HTML" = "1" ] || [ "$_single_query" = "1" ]; } && [ -n "$REGISTER
   fi
   _line="$_line — gates passed: ${_passed:-none yet}"
   [ -n "$_manual" ] && _line="$_line · manual: $_manual"
-  _stamp=" (derived by gate-check on $(date -u +%Y-%m-%d); re-run it rather than editing this line)."
+  # "· last exec <date>" (#767): the newest docs/BUILD-LOG.md row this readout saw. Read back by
+  # mxtk_stage_stale_note below and in status.sh, so a build that keeps exec-ing after its last
+  # gate-check run is told its readout is stale. Inside the parenthesis on purpose: status.sh,
+  # token-burn.sh and obligation-check.sh parse only the "**Stage N" prefix.
+  _last_exec=""
+  command -v mxtk_build_log_last_date >/dev/null 2>&1 && _last_exec="$(mxtk_build_log_last_date "$BUILD_LOG")"
+  _stamp=" (derived by gate-check on $(date -u +%Y-%m-%d)${_last_exec:+ · last exec $_last_exec}; re-run it rather than editing this line)."
   # Rewrite only when the position moved — a new date alone is not a change worth a diff — and
   # ONLY over a line nobody wrote by hand: the untouched scaffold line, or this readout's own
   # earlier line. A human's line is never replaced (field run 2026-09-14, twelve real projects:
@@ -4045,7 +4637,8 @@ if { [ "$WRITE_HTML" = "1" ] || [ "$_single_query" = "1" ]; } && [ -n "$REGISTER
     echo ""
     echo "Current stage in $(basename "$REGISTER") is hand-written and left alone: $(printf '%s' "$_have" | cut -c1-70)"
     echo "  gates derive: $(printf '%s' "$_line" | sed 's/\*\*//g')"
-  elif [ "${_have%% (derived by gate-check*}" != "$_line" ]; then
+  elif [ "${_have%% (derived by gate-check*}" != "$_line" ] \
+       || [ "$(printf '%s' "$_have" | sed -nE 's/.*· last exec ([0-9-]+).*/\1/p')" != "$_last_exec" ]; then
     _tmp="$(mktemp "${TMPDIR:-/tmp}/curstage.XXXXXX")"
     if MXTK_CUR_LINE="$_line$_stamp" awk '
          /^## Current stage/ { print; insec = 1; next }
@@ -4061,6 +4654,13 @@ if { [ "$WRITE_HTML" = "1" ] || [ "$_single_query" = "1" ]; } && [ -n "$REGISTER
     rm -f "$_tmp"
   fi
   fi
+fi
+# Stale readout (#767) — on EVERY run, after any rewrite above (so a full run that just refreshed
+# the line says nothing). Warn-only: a stage query, a blocked run or a --no-html run keeps the old
+# line and is told so; nothing refuses on it.
+if [ -n "$REGISTER" ] && [ -f "$REGISTER" ] && command -v mxtk_stage_stale_note >/dev/null 2>&1; then
+  _stale_note="$(mxtk_stage_stale_note "$REGISTER" "$BUILD_LOG")"
+  [ -n "$_stale_note" ] && { echo ""; echo "WARN: $_stale_note"; }
 fi
 
 # ---------------------------------------------------------------------------
@@ -4084,6 +4684,7 @@ if [ "$CLOSEOUT" = "1" ]; then
     . "$TOOLKIT_DIR/bin/lib/closeout.sh"
     MXTK_CLOSEOUT_VERDICT="$_co_verdict" mxtk_closeout_report "$PROJECT_DIR" "$REQUESTED_STAGE" "$REGISTER"
     _bl="$(bugs_unfiled_line)"; [ -n "$_bl" ] && printf '\n%s\n' "${_bl#note: }"
+    _bl="$(security_check_line)"; [ -n "$_bl" ] && printf '\n%s\n' "${_bl#note: }"
   else
     echo "closeout: FAULT — bin/lib/closeout.sh missing from $TOOLKIT_DIR; nothing was emitted (this is the checker failing, not the project)" >&2
   fi
@@ -4120,20 +4721,21 @@ if [ -n "$REQUESTED_STAGE" ]; then
   # unsigned, so blocking here added no safety — it just meant a Stage 0 query printed a refusal
   # instead of an answer, on exactly the projects least able to interpret one: brand-new ones.
   # Same shape as the drift gate two blocks up, loosened the same day and for the same reason.
-  if [ "$REQUESTED_STAGE" = "0" ] && [ "$SUFF_STATUS" = "FAIL" ]; then
+  if [ "$REQUESTED_STAGE" = "0" ] && { [ "$SUFF_STATUS" = "FAIL" ] || [ "$SUFF_STATUS" = "PENDING" ]; }; then
     advise "source-sufficiency" "Source sufficiency not established: $SUFF_NOTE"
   fi
   # Source ledger: advisory at Stage 0 (the inventory is that stage's own output), BLOCKING at
   # Stages 1 and 2 — no extraction is complete, and no BRD is written, while a source file has
   # no disposition that holds up or sits on disk un-inventoried. See the LEDGER block above.
-  if [ "$REQUESTED_STAGE" = "0" ] && [ "$LEDGER_STATUS" = "FAIL" ]; then
+  if [ "$REQUESTED_STAGE" = "0" ] && { [ "$LEDGER_STATUS" = "FAIL" ] || [ "$LEDGER_STATUS" = "PENDING" ]; }; then
     advise "source-ledger" "Source files not yet accounted for (blocks Stage 1): $LEDGER_NOTE"
   fi
   # …unless the stage itself is declared not required here — `--adopt` at a later stage,
   # `Waived stage N`, or an entry mode that skips it: the obligation and artifact checks respect
   # that declaration and this block must too (merge review, 2026-09-08: it fired on adopted
   # projects because it ran before the verdict table was consulted).
-  if { [ "$REQUESTED_STAGE" = "1" ] || [ "$REQUESTED_STAGE" = "2" ]; } && [ "$LEDGER_STATUS" = "FAIL" ] \
+  if { [ "$REQUESTED_STAGE" = "1" ] || [ "$REQUESTED_STAGE" = "2" ]; } \
+     && { [ "$LEDGER_STATUS" = "FAIL" ] || [ "$LEDGER_STATUS" = "PENDING" ]; } \
      && ! { _lw="$(stage_waiver "$REQUESTED_STAGE")" && [ "${_lw%%|*}" != "noreason" ]; }; then
     echo "" >&2
     echo "Gate BLOCKED by the source ledger: $LEDGER_NOTE" >&2
@@ -4160,6 +4762,7 @@ if [ -n "$REQUESTED_STAGE" ]; then
     echo "Gate BLOCKED by report-disposition-check: $DISP_NOTE" >&2
     echo "Route the findings via skills/close-the-loop.md into docs/improvement-register.md" >&2
     echo "(skills/finding-disposition.md), then re-run this gate." >&2
+    mxtk_format_hint_once report-disposition >&2
     exit 1
   fi
   # No gate passes while questions this stage owns were never put to the user.
@@ -4186,9 +4789,9 @@ if [ -n "$REQUESTED_STAGE" ]; then
       esac
     fi
     j="$("$OQ_SCRIPT" "$PROJECT_DIR" $arg --json 2>/dev/null || true)"
-    blk="$(printf '%s' "$j" | jq -r '.blocking // 0' 2>/dev/null || echo 0)"
+    blk="$(printf '%s' "$j" | mxtk_jq -r '.blocking // 0' 2>/dev/null || echo 0)"
     [ "${blk:-0}" -gt 0 ] || return 0
-    counts="$(printf '%s' "$j" | jq -r '.counts | "UNRAISED=\(.UNRAISED) UNRECOGNISED=\(.UNRECOGNISED) (of \(.total) examined)"')"
+    counts="$(printf '%s' "$j" | mxtk_jq -r '.counts | "UNRAISED=\(.UNRAISED) UNRECOGNISED=\(.UNRECOGNISED) (of \(.total) examined)"')"
     echo "" >&2
     echo "Gate BLOCKED: $blk question(s) at stage $st have never been raised with the user." >&2
     echo "  $counts" >&2
@@ -4226,7 +4829,23 @@ if [ -n "$REQUESTED_STAGE" ]; then
   if [ "$REQUESTED_STAGE" = "build-ready" ]; then
     echo ""
     if check_build_ready; then
+      # POC: N/A, exit 0, no open-questions escalation (a POC has no BRDs to collect them from; a
+      # field run fabricated an sme-questions.md to clear it) and no stamp (it would clear the
+      # auto-mode plan rule if the build type later became full).
+      [ "$BUILD_TYPE" = poc ] && exit 0
       enforce_open_questions build-ready
+      # The record exec.sh's plan rule reads under Interview mode: auto (project-bin/exec.sh,
+      # "Declared position + plan rule"): exec cannot afford a gate-check per write. Sticky on
+      # purpose — a later FAIL does not remove it, so a wiring repair is never blocked by the
+      # rule it is repairing (guard rule 7). Local, gitignored, like the exec lock beside it.
+      # Ignored BEFORE the stamp lands, as exec.sh does for its own stamp (a committed stamp would
+      # clear the auto-mode plan rule in every clone of the repository).
+      if [ -r "$TOOLKIT_DIR/bin/lib/gitignore-ensure.sh" ]; then
+        . "$TOOLKIT_DIR/bin/lib/gitignore-ensure.sh"
+        mxtk_gitignore_ensure "$PROJECT_DIR/.gitignore" ".mpr-snapshots" "/.mpr-snapshots/" || true
+      fi
+      mkdir -p "$PROJECT_DIR/.mpr-snapshots" 2>/dev/null \
+        && printf '%s build-ready PASS (bin/gate-check.sh)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PROJECT_DIR/.mpr-snapshots/.build-ready-pass" 2>/dev/null || true
       exit 0
     else
       exit 1

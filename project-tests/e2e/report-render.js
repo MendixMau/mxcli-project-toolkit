@@ -1136,6 +1136,12 @@ function renderExpects(step) {
   rows.push(['Page says', arr(e.pageSays).length ? declared(list(e.pageSays)) : nothing]);
   rows.push(['Page does not say',
     arr(e.pageDoesNotSay).length ? declared(list(e.pageDoesNotSay)) : nothing]);
+  // Scoped text (#864): a row only when the step declares some, so older walks render as before.
+  const inList = (m) => Object.entries(m && typeof m === 'object' ? m : {})
+    .filter(([, ts]) => arr(ts).length)
+    .map(([w, ts]) => 'in <code>' + esc(w) + '</code>: ' + list(ts)).join('; ');
+  if (inList(e.pageSaysIn)) rows.push(['Widget says', declared(inList(e.pageSaysIn))]);
+  if (inList(e.pageDoesNotSayIn)) rows.push(['Widget does not say', declared(inList(e.pageDoesNotSayIn))]);
   rows.push(['Microflows, in order',
     arr(e.microflows).length
       ? declared(arr(e.microflows).map((m, i) => '<code>' + (i + 1) + '. ' + esc(m) + '</code>')
@@ -1846,8 +1852,8 @@ function renderNextSteps(d) {
  *
  *  DERIVED FROM THAT PAGE'S OWN CHECKS, not from the project-wide group. First cut
  *  reused the group row, and a project-wide group carries whichever member's action
- *  happened to be first: the panel under FieldScan.Receive_Scan told the reader to go
- *  fix Equipment.Item_Detail. A per-page panel must quote the per-page remediation.
+ *  happened to be first: the panel under one scan page told the reader to go
+ *  fix an unrelated detail page. A per-page panel must quote the per-page remediation.
  *  The group is still used, but only for its RANK, so the ordering here and the
  *  ordering at the top of the report cannot disagree. */
 function nextStepsFor(d, page) {
@@ -2591,7 +2597,45 @@ const JS = `
 
 /* ───────────────────────── assemble ───────────────────────── */
 
+// #668: the runner stores step and check names RAW (`Open {{order}}`) because report-normalize.js
+// joins rows to the journey contract by that exact string, and it records the seeds it resolved on
+// the walk. So the page resolves them for DISPLAY only, here, on a copy: report.json, every id,
+// `journey`, `stepIndex`, `sourceName`, `blockedBy` and the anchors are untouched. Same rule as the
+// runner's `subst`: a placeholder with no seed stays visible as written, never blank.
+function withDisplayNames(d) {
+  const seedsBy = new Map();
+  for (const w of arr(d.walks)) {
+    if (w && w.seeds && typeof w.seeds === 'object' && Object.keys(w.seeds).length) seedsBy.set(w.journey, w.seeds);
+  }
+  if (!seedsBy.size) return d;
+  const sub = (s, v) => (typeof s !== 'string' || !v) ? s
+    : s.replace(/\{\{(\w+)\}\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(v, k) && v[k] != null ? String(v[k]) : m));
+  // { widget: [text] } (#864); absent on walks written before it, and kept absent.
+  const subIn = (m, v) => (m && typeof m === 'object')
+    ? Object.fromEntries(Object.entries(m).map(([w, ts]) => [w, arr(ts).map((t) => sub(t, v))])) : m;
+  return Object.assign({}, d, {
+    checks: arr(d.checks).map((c) => {
+      const v = seedsBy.get(c.journey);
+      return v ? Object.assign({}, c, { title: sub(c.title, v), stepName: sub(c.stepName, v) }) : c;
+    }),
+    walks: arr(d.walks).map((w) => {
+      const v = seedsBy.get(w.journey);
+      if (!v) return w;
+      return Object.assign({}, w, { title: sub(w.title, v), steps: arr(w.steps).map((s) =>
+        Object.assign({}, s, { name: sub(s.name, v),
+          expects: s.expects ? Object.assign({}, s.expects, {
+            pageSays: arr(s.expects.pageSays).map((t) => sub(t, v)),
+            pageDoesNotSay: arr(s.expects.pageDoesNotSay).map((t) => sub(t, v)),
+            pageSaysIn: subIn(s.expects.pageSaysIn, v),
+            pageDoesNotSayIn: subIn(s.expects.pageDoesNotSayIn, v) }) : s.expects,
+          checks: arr(s.checks).map((c) =>
+          Object.assign({}, c, { name: sub(c.name, v) })) })) });
+    }),
+  });
+}
+
 function render(d, ver, rebase, shotCtx) {
+  d = withDisplayNames(d);
   const ctx = shotCtx ||
     { roots: shotRoots('docs/report.json'), bytes: 0, embedded: 0, missing: 0, overBudget: 0 };
   const checks = arr(d.checks);

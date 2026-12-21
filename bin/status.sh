@@ -55,6 +55,10 @@ esac
 # --- register facts -------------------------------------------------------------------------
 STAGE_LINE="$(awk '/^## Current stage/{f=1;next} f && /^\*\*Stage/{print;exit}' "$REG" | sed -E 's/\*\*//g; s/,? *(in progress)?\.?$//')"
 [ -n "$STAGE_LINE" ] || STAGE_LINE="(no Current stage line in PROJECT.md)"
+# The readout is only as fresh as the last gate-check run that wrote it (#767): one awk over
+# docs/BUILD-LOG.md says when exec rows landed after it. Warn-only, shown under WATCH.
+. "$TOOLKIT_ROOT/bin/lib/build-log-read.sh"
+STAGE_STALE="$(mxtk_stage_stale_note "$REG" "$PROJECT_DIR/docs/BUILD-LOG.md")"
 ENTRY_RAW="$(awk '
   { line = $0
     gsub(/^[ \t>*_-]+/, "", line)
@@ -68,6 +72,14 @@ ENTRY_RAW="$(awk '
   }
 ' "$REG")"
 ENTRY="$(entry_mode_token "$ENTRY_RAW" 2>/dev/null)"
+# Declared position (project-bin/_position.sh, the reader exec.sh and gate-check.sh share): no
+# Entry mode (register or intake) and no adoption line → the one banner, first line of either view.
+# Field runs (2026-11) built ~78 pages with neither line, and nothing here said so.
+POS_ENTRY=""; POS_BANNER=""
+if declare -F mxtk_pos_read >/dev/null; then
+  mxtk_pos_read "$PROJECT_DIR"; mxtk_pos_undeclared && POS_BANNER="${MXTK_POS_BANNER:-}"
+  [ "$POS_ENTRY" = greenfield-retired ] && POS_BANNER="${MXTK_POS_RETIRED/<project>/$PROJECT_DIR}"
+fi
 ADOPTED="$(grep -m1 -oE '^Adopted at stage: *[0-9P]+' "$REG" | sed 's/^Adopted at stage: *//')"
 SKELETON="$(grep -m1 -oE '^Skeleton proven [0-9-]+' "$REG" | sed 's/^Skeleton proven //')"
 UNSYNCED="$(grep -c 'UNSYNCED' "$REG" 2>/dev/null)"; UNSYNCED="${UNSYNCED:-0}"
@@ -206,7 +218,7 @@ NEED_ATTN="$(printf '%s\n' "$GC" | awk '/^Needs attention/{f=1;next} /^Next up:|
 # the approval row is what everyone reads afterwards and the gate is read by nobody.
 APPROVED_OVER="$(printf '%s\n' "$GC" | grep -m1 '^Approved over a failing gate:' | sed -E 's/^Approved over a failing gate: *//; s/ — .*$//')"
 N_ATTN="$(printf '%s\n' "$GC" | grep -oE '[0-9]+ need attention' | grep -oE '^[0-9]+' || echo 0)"
-OB_PENDING="$(printf '%s\n' "$GC" | grep -E '^Obligation ' | grep -E ' (PENDING|FAULT) ' | awk '{print $2": "$3}' | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+OB_PENDING="$(printf '%s\n' "$GC" | grep -E '^Obligation ' | grep -E ' (PENDING|FAULT|FAIL) ' | awk '{print $2": "$3}' | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
 # NEXT never sends a project to final-look (the Stage 6 whole-app LOOK) before Stage 6: a Stage 1
 # project was told "discharge: final-look" and never saw gate-check's "Next up:" hint behind it
 # (review of #303). final-look ONLY, and only when the stage line is gate-check's own derived
@@ -215,6 +227,7 @@ OB_PENDING="$(printf '%s\n' "$GC" | grep -E '^Obligation ' | grep -E ' (PENDING|
 # place in NEXT whatever the stage line says: a hand-written or lagging line must not hide the
 # module passes a project with an opened module owes (review of #326). The FIRST "Stage N" on the
 # line is the stage; the screen's "obligations pending" line still lists final-look.
+# demo-data (from Stage 6, like final-look) is hidden from NEXT the same way.
 OB_NEXT="$OB_PENDING"
 case "$STAGE_LINE" in *"(derived by gate-check"*)
   CUR_STAGE="$(printf '%s\n' "$STAGE_LINE" | grep -oE 'Stage [0-9P]' | head -1 | sed 's/^Stage //')"
@@ -224,7 +237,7 @@ case "$STAGE_LINE" in *"(derived by gate-check"*)
     [0-9]:[0-9]*) [ "$CUR_STAGE" -lt "$FL_FROM" ] && _behind=1 || _behind=0 ;;
     *) _behind=0 ;;
   esac
-  [ "$_behind" = 1 ] && OB_NEXT="$(printf '%s\n' "$OB_PENDING" | tr ',' '\n' | sed -E 's/^ +//' | grep -v '^final-look:' | paste -s -d, - | sed 's/,/, /g')" ;;
+  [ "$_behind" = 1 ] && OB_NEXT="$(printf '%s\n' "$OB_PENDING" | tr ',' '\n' | sed -E 's/^ +//' | grep -vE '^(final-look|demo-data):' | paste -s -d, - | sed 's/,/, /g')" ;;
 esac
 MOD_OPENED="$(printf '%s\n' "$GC" | grep -m1 -E '^Obligation look ' | grep -q 'no module has been opened' && echo 0 || echo '≥1')"
 GC_NEXT="$(printf '%s\n' "$GC" | grep -m1 '^Next up:' | sed 's/^Next up: *//')"
@@ -246,6 +259,8 @@ fi
 next_action() {
   if [ -n "$APPROVED_OVER" ]; then echo "$APPROVED_OVER is approved in PROJECT.md but its gate FAILS — fix the gate, or re-open the approval with the user (bin/gate-check.sh)"; return; fi   # conversion-runbook.md §2
   if [ "$N_ATTN" -gt 0 ]; then echo "fix what gate-check flags: $(printf '%s\n' "$NEED_ATTN" | head -1)"; return; fi   # conversion-runbook.md §2
+  if [ "$POS_ENTRY" = greenfield-retired ]; then echo "bin/sync-project.sh $PROJECT_DIR — Entry mode greenfield is retired and maps to requirements-driven (conversion-runbook.md → Entry Modes)"; return; fi
+  if [ -n "$POS_BANNER" ]; then echo "declare the entry mode (intake Q1, kickoff) or adopt a stage: bin/gate-check.sh $PROJECT_DIR --adopt <stage> --reason \"...\""; return; fi   # conversion-runbook.md → Entry Modes
   case "$STAGE_LINE" in *"Stage 5"*|*"Stage 6"*|*"Stage 7"*)
     if [ -z "$SKELETON" ]; then echo "run the walking skeleton before the first module (skills/walking-skeleton.md)"; return; fi ;;  # walking-skeleton.md
   esac
@@ -303,16 +318,80 @@ if git -C "$PROJECT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
   [ -n "$LINT_UNVERSIONED" ] && LINT_UNVERSIONED="lint debt is not versioned: git-ignored $LINT_UNVERSIONED — use '/.claude/*' plus '!/.claude/<file>' lines"
 fi
 
+# --- platform home: the toolkit project IS the Team Server copy (#765) ----------------------
+# A greenfield app built with the toolkit went live through a SEPARATE Team Server working copy
+# with no .mxtk; every later change skipped the exec gate, snapshots and BUILD-LOG, and nothing
+# said so (field 2026-11-13). A copy without the toolkit cannot flag itself, so the watch runs
+# here. Local git only — remote URLs and the refs the last fetch left; no network, ever. Two
+# WATCH items, never a verdict: (1) Stage 6 or later with no remote whose URL names Team Server;
+# (2) a fetched Team Server ref that no local branch contains (HEAD first; any local branch also
+# counts, so the subtree route's ts-export branch is not a false alarm). Repos read: the project
+# root, plus app/ when that is its own repository (two-tree layout). skills/platform-link.md §3.
+TS_WATCH=""; _ts_remotes=0; _ts_ahead=""
+for _gd in "$PROJECT_DIR" "$PROJECT_DIR/app"; do
+  [ "$_gd" = "$PROJECT_DIR/app" ] && [ ! -e "$_gd/.git" ] && continue
+  git -C "$_gd" rev-parse --git-dir >/dev/null 2>&1 || continue
+  for _r in $(git -C "$_gd" config --get-regexp '^remote\..*\.url$' 2>/dev/null \
+              | awk '{ u = tolower($2); if (u ~ /git\.api\.mendix\.com|teamserver/) { k = $1; sub(/^remote\./, "", k); sub(/\.url$/, "", k); print k } }'); do
+    _ts_remotes=$((_ts_remotes + 1))
+    for _ref in $(git -C "$_gd" for-each-ref --format='%(refname)' "refs/remotes/$_r/" 2>/dev/null); do
+      case "$_ref" in */HEAD) continue ;; esac
+      git -C "$_gd" merge-base --is-ancestor "$_ref" HEAD 2>/dev/null && continue
+      [ -n "$(git -C "$_gd" for-each-ref --contains "$_ref" --count=1 refs/heads 2>/dev/null)" ] && continue
+      _ts_ahead="${_ts_ahead:+$_ts_ahead, }${_ref#refs/remotes/}"
+    done
+  done
+done
+_cur="$(printf '%s\n' "$STAGE_LINE" | grep -oE 'Stage [0-9P]' | head -1 | sed 's/^Stage //')"
+case "$_cur" in 6|7) [ "$_ts_remotes" -eq 0 ] && \
+  TS_WATCH="no Team Server remote at Stage $_cur: the toolkit project should BE the Team Server copy, never a second working copy (skills/platform-link.md §3)" ;;
+esac
+[ -n "$_ts_ahead" ] && TS_WATCH="${TS_WATCH:+$TS_WATCH · }Team Server has commits made outside the toolkit: $_ts_ahead (as of the last fetch) is in no local branch — recover per skills/platform-link.md §3"
+
+# --- extension modules travel with the model (#778) ------------------------------------------
+# Studio Pro reads extension document types (agenteditor.agent) from modules/*.mxmodule next to
+# the .mpr. A Marketplace install writes that file; a sync of only .mpr + mprcontents/ leaves it
+# behind, so the builder stays green and every colleague's clone shows "unknown type
+# 'agenteditor.agent'" (field 2026-11). Two WATCH items, never a verdict, local files only:
+# (1) a modules/*.mxmodule the model's git repo does not track; (2) the project uses Agent Editor
+# (AgentEditorCommons in analysis/app-facts/inventory.json, or a `create agent` statement in
+# mdlsource/) but no modules/AgentEditor*.mxmodule sits beside the .mpr. Both layouts: root, app/.
+# Agent references and runtime constants are NOT checked here (needs a captured agent document).
+AE_WATCH=""; _ae_used=0
+if grep -qE '"name": *"AgentEditorCommons"' "$PROJECT_DIR/analysis/app-facts/inventory.json" 2>/dev/null \
+   || { [ -d "$MDL_DIR" ] && grep -rqiE --include='*.mdl' '^[[:space:]]*create[[:space:]]+(or[[:space:]]+(replace|modify)[[:space:]]+)?agent([[:space:]]|$)' "$MDL_DIR" 2>/dev/null; }; then
+  _ae_used=1
+fi
+_ae_untracked=""; _ae_missing=""
+for _md in "$PROJECT_DIR" "$PROJECT_DIR/app"; do
+  ls "$_md"/*.mpr >/dev/null 2>&1 || continue
+  _rel="${_md#"$PROJECT_DIR"}"; _rel="${_rel#/}"; _rel="${_rel:+$_rel/}"
+  if git -C "$_md" rev-parse --git-dir >/dev/null 2>&1; then
+    for _mm in "$_md"/modules/*.mxmodule; do
+      [ -f "$_mm" ] || continue
+      git -C "$_md" ls-files --error-unmatch -- "modules/${_mm##*/}" >/dev/null 2>&1 && continue
+      _ae_untracked="${_ae_untracked:+$_ae_untracked, }${_rel}modules/${_mm##*/}"
+    done
+  fi
+  if [ "$_ae_used" = 1 ]; then
+    _hit=0; for _mm in "$_md"/modules/AgentEditor*.mxmodule; do [ -f "$_mm" ] && _hit=1; done
+    [ "$_hit" = 0 ] && _ae_missing="${_ae_missing:+$_ae_missing, }${_rel}modules/AgentEditor.mxmodule"
+  fi
+done
+[ -n "$_ae_untracked" ] && AE_WATCH="extension module not in git: $_ae_untracked — a clone loses its document types; commit it with the model (skills/mendix-agents.md)"
+[ -n "$_ae_missing" ] && AE_WATCH="${AE_WATCH:+$AE_WATCH · }project uses Agent Editor but $_ae_missing is missing — Studio Pro shows unknown type 'agenteditor.agent' (skills/mendix-agents.md)"
+
 # --- print ----------------------------------------------------------------------------------
 TK="toolkit $TK_COMMIT_NOW"; [ -n "$TK_COMMIT_REG" ] && [ "$TK_COMMIT_REG" != "$TK_COMMIT_NOW" ] && TK="$TK (register says $TK_COMMIT_REG)"
 [ -n "$TK_UPD" ] && TK="$TK · updates: $TK_UPD"
 WATCH=""
-for _w in "${APPROVED_OVER:+APPROVED OVER A FAILING GATE: $APPROVED_OVER}" "$DONE_STALL" "${BP_STALE%% (*}" \
-          "$( [ "${PH_TOTAL:-0}" -gt 0 ] && [ "$EAC" = 0 ] && echo "agent slots unfilled: $PH_TOTAL in $PH_FILES file(s)" )" "$PACK_GAP" "$LINT_UNVERSIONED"; do
+for _w in "$STAGE_STALE" "${APPROVED_OVER:+APPROVED OVER A FAILING GATE: $APPROVED_OVER}" "$DONE_STALL" "${BP_STALE%% (*}" \
+          "$( [ "${PH_TOTAL:-0}" -gt 0 ] && [ "$EAC" = 0 ] && echo "agent slots unfilled: $PH_TOTAL in $PH_FILES file(s)" )" "$PACK_GAP" "$LINT_UNVERSIONED" "$TS_WATCH" "$AE_WATCH"; do
   [ -n "$_w" ] && WATCH="${WATCH:+$WATCH · }$_w"
 done
 if [ "$BRIEF" = 1 ]; then
   [ -n "$CWD_NOTE" ] && echo "CWD     $CWD_NOTE"
+  [ -n "$POS_BANNER" ] && echo "⚠       $POS_BANNER"
   echo "WHERE   $NAME · $STAGE_LINE${ENTRY:+ · $ENTRY}${ADOPTED:+ · joined at $ADOPTED}"
   [ -n "$ROUND_LINE" ] && echo "ROUND   $ROUND_LINE"
   echo "STATE   scripts $N_SCRIPTS written / $N_PASS gate-pass / $N_DONE done- · modules opened $MOD_OPENED${SKELETON:+ · skeleton $SKELETON} · UNSYNCED $UNSYNCED · open questions $OPEN_Q${MANUAL:+ · $MANUAL}${APPMAP:+ · $APPMAP}"
@@ -324,6 +403,7 @@ fi
 printf '\n%s — %s%s%s\n' "$NAME" "$STAGE_LINE" "${ENTRY:+ · $ENTRY}" "${ADOPTED:+ · joined at stage $ADOPTED}"
 printf '%s\n\n' "$TK"
 [ -n "$CWD_NOTE" ] && printf 'CWD       %s\n' "$CWD_NOTE"
+[ -n "$POS_BANNER" ] && printf '⚠ %s\n\n' "$POS_BANNER"
 [ -n "$ROUND_LINE" ] && printf 'ROUND     %s\n' "$ROUND_LINE"
 printf 'DONE      scripts: %s written, %s gate-pass, %s done-  ·  modules opened: %s%s\n' "$N_SCRIPTS" "$N_PASS" "$N_DONE" "$MOD_OPENED" "${SKELETON:+  ·  skeleton proven $SKELETON}"
 printf 'OVERDUE   %s  ·  %s  ·  %s  ·  UNSYNCED markers: %s  ·  open questions: %s\n' "$DOCTOR" "$LINT" "${COH:-coherence: cadence script not installed}" "$UNSYNCED" "$OPEN_Q"

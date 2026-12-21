@@ -1,0 +1,1130 @@
+{
+  "id": "F001",
+  "title": "Purchase request approval",
+  "modules": [
+    "PurchaseRequests"
+  ],
+  "actors": [
+    "Requester",
+    "Approver",
+    "Director",
+    "Finance",
+    "Administrator",
+    "CFO"
+  ],
+  "provenance": "interview",
+  "useCases": [
+    {
+      "id": "UC-01",
+      "title": "Create draft request",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "User has an Employee record"
+      ],
+      "postconditions": [
+        "Request in Draft, number PR-nnnnn"
+      ],
+      "mainFlow": [
+        "1. Requester clicks New request on Dashboard or My requests",
+        "2. System creates a Draft with the requester, department and next number",
+        "3. Requester fills title, description, supplier, needed-by",
+        "4. Requester saves draft"
+      ],
+      "screens": [
+        "Request_Edit"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-02",
+        "R-03"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-02",
+      "title": "Add, edit, delete line items",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "Request is Draft and owned by user"
+      ],
+      "postconditions": [
+        "Lines saved, total recalculated"
+      ],
+      "mainFlow": [
+        "1. Requester clicks Add line",
+        "2. Popup asks description, quantity, unit price",
+        "3. System validates R-10 and recalculates total (R-11)",
+        "4. Requester edits or deletes a line; total recalculates"
+      ],
+      "screens": [
+        "Request_Edit",
+        "LineItem_Edit"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-10",
+        "R-11"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-03",
+      "title": "Submit request",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "Draft, owned by user"
+      ],
+      "postconditions": [
+        "Status Submitted, manager step Pending"
+      ],
+      "mainFlow": [
+        "1. Requester clicks Submit",
+        "2. System validates R-09, R-06 and R-24 (cost centre required when the total is over 5,000.00)",
+        "3. System sets Submitted, SubmittedOn, creates the manager ApprovalStep for the requester's line manager",
+        "4. Requester sees the detail page with status Submitted"
+      ],
+      "screens": [
+        "Request_Edit",
+        "Request_Detail"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-03",
+        "R-04",
+        "R-06",
+        "R-09",
+        "R-24"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-04",
+      "title": "Cancel own request",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "Draft or Submitted, owned by user"
+      ],
+      "postconditions": [
+        "Status Cancelled, open steps Cancelled"
+      ],
+      "mainFlow": [
+        "1. Requester clicks Cancel request and confirms",
+        "2. System sets Cancelled and cancels pending steps"
+      ],
+      "screens": [
+        "Request_Detail"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-03"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-05",
+      "title": "Approve manager step",
+      "actors": [
+        "Approver"
+      ],
+      "preconditions": [
+        "Pending manager step assigned to me, not my own request"
+      ],
+      "postconditions": [
+        "Step Approved; request Approved (\u22645,000) or director step created (>5,000)"
+      ],
+      "mainFlow": [
+        "1. Approver opens the inbox",
+        "2. Opens a request",
+        "3. Clicks Approve, optional comment",
+        "4. System records decision; if total > 5,000 creates the Director step, else sets Approved"
+      ],
+      "screens": [
+        "Approvals_Inbox",
+        "Request_Detail",
+        "Decision_Popup"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-04",
+        "R-05"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-06",
+      "title": "Approve director step",
+      "actors": [
+        "Director"
+      ],
+      "preconditions": [
+        "Pending director step; I did not raise the request or decide the manager step"
+      ],
+      "postconditions": [
+        "Request Approved"
+      ],
+      "mainFlow": [
+        "1. Director opens the inbox",
+        "2. Approves with optional comment",
+        "3. System sets Approved and DecidedOn"
+      ],
+      "screens": [
+        "Approvals_Inbox",
+        "Request_Detail",
+        "Decision_Popup"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-04",
+        "R-05"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-07",
+      "title": "Reject with reason",
+      "actors": [
+        "Approver",
+        "Director"
+      ],
+      "preconditions": [
+        "Pending step I may decide"
+      ],
+      "postconditions": [
+        "Request Rejected with reason"
+      ],
+      "mainFlow": [
+        "1. Approver clicks Reject",
+        "2. System requires a reason (R-07)",
+        "3. System sets Rejected, RejectionReason, DecidedOn"
+      ],
+      "screens": [
+        "Decision_Popup",
+        "Request_Detail"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-07"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-08",
+      "title": "View request with approval history",
+      "actors": [
+        "Requester",
+        "Approver",
+        "Director",
+        "Finance",
+        "Administrator"
+      ],
+      "preconditions": [
+        "User may read the request (security)"
+      ],
+      "postconditions": [
+        "Detail shown"
+      ],
+      "mainFlow": [
+        "1. User opens a request from any list",
+        "2. System shows header, lines, total, approval timeline and only the actions allowed for this user"
+      ],
+      "screens": [
+        "Request_Detail"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-01",
+        "R-03"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-09",
+      "title": "Approvals inbox",
+      "actors": [
+        "Approver",
+        "Director"
+      ],
+      "preconditions": [
+        "Logged in as approver or director"
+      ],
+      "postconditions": [
+        "Pending steps listed oldest first"
+      ],
+      "mainFlow": [
+        "1. User opens Approvals",
+        "2. System lists manager steps assigned to me and, for directors, all pending director steps"
+      ],
+      "screens": [
+        "Approvals_Inbox"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-04"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-10",
+      "title": "Overview with filters",
+      "actors": [
+        "Director",
+        "Finance",
+        "Administrator"
+      ],
+      "preconditions": [
+        "Role may see all non-draft requests"
+      ],
+      "postconditions": [
+        "Filtered list"
+      ],
+      "mainFlow": [
+        "1. User opens All requests",
+        "2. Filters by status, department, supplier, amount range and text",
+        "3. Opens a request"
+      ],
+      "screens": [
+        "Request_Overview"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-13"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-11",
+      "title": "Place order",
+      "actors": [
+        "Finance"
+      ],
+      "preconditions": [
+        "Request Approved"
+      ],
+      "postconditions": [
+        "Status Ordered, PO number, OrderedOn"
+      ],
+      "mainFlow": [
+        "1. Finance opens an approved request",
+        "2. Clicks Place order, enters PO number (R-12)",
+        "3. System sets Ordered"
+      ],
+      "screens": [
+        "Request_Detail",
+        "Order_Popup"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-03",
+        "R-12"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-12",
+      "title": "Record receipt",
+      "actors": [
+        "Finance"
+      ],
+      "preconditions": [
+        "Request Ordered"
+      ],
+      "postconditions": [
+        "Status Received, ReceivedOn"
+      ],
+      "mainFlow": [
+        "1. Finance clicks Record receipt",
+        "2. Enters receipt date (default today, \u2265 ordered date)",
+        "3. System sets Received"
+      ],
+      "screens": [
+        "Request_Detail",
+        "Receipt_Popup"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-03",
+        "R-12"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-13",
+      "title": "Dashboard per role",
+      "actors": [
+        "Requester",
+        "Approver",
+        "Director",
+        "Finance",
+        "Administrator"
+      ],
+      "preconditions": [
+        "Logged in"
+      ],
+      "postconditions": [
+        "Panels for each role the user holds"
+      ],
+      "mainFlow": [
+        "1. User lands on Dashboard",
+        "2. Requester panel: my requests by status",
+        "3. Approver/Director panel: waiting for me",
+        "4. Finance panel: to order, to receive"
+      ],
+      "screens": [
+        "Dashboard"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-13"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-14",
+      "title": "Copy rejected request to new draft",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "Own request Rejected or Cancelled"
+      ],
+      "postconditions": [
+        "New Draft with copied header and lines"
+      ],
+      "mainFlow": [
+        "1. Requester clicks Copy to new draft",
+        "2. System creates a new Draft with the same lines",
+        "3. Editor opens"
+      ],
+      "screens": [
+        "Request_Detail",
+        "Request_Edit"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-08"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-15",
+      "title": "Maintain suppliers",
+      "actors": [
+        "Administrator"
+      ],
+      "preconditions": [
+        "Admin"
+      ],
+      "postconditions": [
+        "Supplier saved"
+      ],
+      "mainFlow": [
+        "1. Admin opens Administration, Suppliers tab",
+        "2. Adds/edits a supplier (unique name)"
+      ],
+      "screens": [
+        "Admin_Home",
+        "Supplier_Edit"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-02"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-16",
+      "title": "Maintain departments",
+      "actors": [
+        "Administrator"
+      ],
+      "preconditions": [
+        "Admin"
+      ],
+      "postconditions": [
+        "Department saved"
+      ],
+      "mainFlow": [
+        "1. Admin opens Departments tab",
+        "2. Adds/edits a department"
+      ],
+      "screens": [
+        "Admin_Home",
+        "Department_Edit"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-02"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-17",
+      "title": "Maintain employees and reporting line",
+      "actors": [
+        "Administrator"
+      ],
+      "preconditions": [
+        "Admin"
+      ],
+      "postconditions": [
+        "Employee linked to user, department, manager"
+      ],
+      "mainFlow": [
+        "1. Admin opens Employees tab",
+        "2. Sets user, department, line manager (not self)"
+      ],
+      "screens": [
+        "Admin_Home",
+        "Employee_Edit"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-02",
+        "R-06"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-18",
+      "title": "My requests list",
+      "actors": [
+        "Requester"
+      ],
+      "preconditions": [
+        "Logged in"
+      ],
+      "postconditions": [
+        "Own requests listed with status badges"
+      ],
+      "mainFlow": [
+        "1. Requester opens My requests",
+        "2. System lists own requests newest first with status badge and total",
+        "3. Requester opens one"
+      ],
+      "screens": [
+        "MyRequests"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-13"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-19",
+      "title": "Approve CFO step",
+      "actors": [
+        "CFO"
+      ],
+      "preconditions": [
+        "Total > 25,000; manager and director steps approved; I am not the requester or an earlier decider"
+      ],
+      "postconditions": [
+        "Request Approved"
+      ],
+      "mainFlow": [
+        "1. CFO opens Approvals",
+        "2. Opens the request",
+        "3. Approves (or rejects with a reason)"
+      ],
+      "screens": [
+        "Approvals_Inbox",
+        "Request_Detail",
+        "Decision_Popup"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-04b"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    },
+    {
+      "id": "UC-20",
+      "title": "My team's requests",
+      "actors": [
+        "Approver"
+      ],
+      "preconditions": [
+        "I am the line manager (Employee.Manager) of one or more employees"
+      ],
+      "postconditions": [
+        "none (read-only)"
+      ],
+      "mainFlow": [
+        "1. Line manager opens My team's requests from the menu",
+        "2. Sees every non-draft request of their direct reports, newest first",
+        "3. Opens one to see lines and approval history"
+      ],
+      "screens": [
+        "Team_Requests",
+        "Request_Detail"
+      ],
+      "mdlRefs": [
+        "PurchaseRequests"
+      ],
+      "status": "proposed",
+      "requirementRefs": [
+        "R-25"
+      ],
+      "sourceRef": "docs/requirements/REQUIREMENTS.md"
+    }
+  ],
+  "domainEntities": [
+    {
+      "name": "PurchaseRequest",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "Number",
+          "type": "String",
+          "length": 20,
+          "mandatory": true
+        },
+        {
+          "name": "Title",
+          "type": "String",
+          "length": 100,
+          "mandatory": true
+        },
+        {
+          "name": "Description",
+          "type": "String",
+          "length": 2000,
+          "mandatory": false
+        },
+        {
+          "name": "NeededBy",
+          "type": "DateTime",
+          "mandatory": true
+        },
+        {
+          "name": "Status",
+          "type": "Enumeration",
+          "mandatory": true
+        },
+        {
+          "name": "TotalAmount",
+          "type": "Decimal",
+          "mandatory": true
+        },
+        {
+          "name": "SubmittedOn",
+          "type": "DateTime",
+          "mandatory": false
+        },
+        {
+          "name": "DecidedOn",
+          "type": "DateTime",
+          "mandatory": false
+        },
+        {
+          "name": "OrderedOn",
+          "type": "DateTime",
+          "mandatory": false
+        },
+        {
+          "name": "PONumber",
+          "type": "String",
+          "length": 30,
+          "mandatory": false
+        },
+        {
+          "name": "ReceivedOn",
+          "type": "DateTime",
+          "mandatory": false
+        },
+        {
+          "name": "RejectionReason",
+          "type": "String",
+          "length": 500,
+          "mandatory": false
+        },
+        {
+          "name": "CostCentre",
+          "type": "String",
+          "length": 20,
+          "mandatory": false,
+          "rule": "R-24 required at Submit when TotalAmount > 5,000.00 (CR-01)"
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ],
+      "associations": [
+        {
+          "name": "PurchaseRequest_Requester",
+          "target": "Employee",
+          "type": "ManyToOne",
+          "owner": "PurchaseRequest"
+        },
+        {
+          "name": "PurchaseRequest_Supplier",
+          "target": "Supplier",
+          "type": "ManyToOne",
+          "owner": "PurchaseRequest"
+        },
+        {
+          "name": "PurchaseRequest_Department",
+          "target": "Department",
+          "type": "ManyToOne",
+          "owner": "PurchaseRequest"
+        }
+      ]
+    },
+    {
+      "name": "LineItem",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "Description",
+          "type": "String",
+          "length": 200,
+          "mandatory": true
+        },
+        {
+          "name": "Quantity",
+          "type": "Integer",
+          "mandatory": true
+        },
+        {
+          "name": "UnitPrice",
+          "type": "Decimal",
+          "mandatory": true
+        },
+        {
+          "name": "LineTotal",
+          "type": "Decimal",
+          "mandatory": true
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ],
+      "associations": [
+        {
+          "name": "LineItem_PurchaseRequest",
+          "target": "PurchaseRequest",
+          "type": "ManyToOne",
+          "owner": "LineItem"
+        }
+      ]
+    },
+    {
+      "name": "Supplier",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "Name",
+          "type": "String",
+          "length": 100,
+          "mandatory": true
+        },
+        {
+          "name": "Category",
+          "type": "String",
+          "length": 50,
+          "mandatory": false
+        },
+        {
+          "name": "ContactEmail",
+          "type": "String",
+          "length": 200,
+          "mandatory": false
+        },
+        {
+          "name": "Active",
+          "type": "Boolean",
+          "mandatory": true
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ],
+      "associations": []
+    },
+    {
+      "name": "Department",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "Name",
+          "type": "String",
+          "length": 100,
+          "mandatory": true
+        },
+        {
+          "name": "Code",
+          "type": "String",
+          "length": 10,
+          "mandatory": true
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ],
+      "associations": []
+    },
+    {
+      "name": "Employee",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "FullName",
+          "type": "String",
+          "length": 100,
+          "mandatory": true
+        },
+        {
+          "name": "Email",
+          "type": "String",
+          "length": 200,
+          "mandatory": false
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ],
+      "associations": [
+        {
+          "name": "Employee_User",
+          "target": "System.User",
+          "type": "OneToOne",
+          "owner": "Employee"
+        },
+        {
+          "name": "Employee_Department",
+          "target": "Department",
+          "type": "ManyToOne",
+          "owner": "Employee"
+        },
+        {
+          "name": "Employee_Manager",
+          "target": "Employee",
+          "type": "ManyToOne",
+          "owner": "Employee"
+        }
+      ]
+    },
+    {
+      "name": "ApprovalStep",
+      "module": "PurchaseRequests",
+      "persistent": true,
+      "attributes": [
+        {
+          "name": "Sequence",
+          "type": "Integer",
+          "mandatory": true
+        },
+        {
+          "name": "Level",
+          "type": "Enumeration",
+          "mandatory": true
+        },
+        {
+          "name": "Status",
+          "type": "Enumeration",
+          "mandatory": true
+        },
+        {
+          "name": "DecidedOn",
+          "type": "DateTime",
+          "mandatory": false
+        },
+        {
+          "name": "Comment",
+          "type": "String",
+          "length": 500,
+          "mandatory": false
+        }
+      ],
+      "auditFields": [
+        "createdDate",
+        "changedDate",
+        "owner"
+      ],
+      "associations": [
+        {
+          "name": "ApprovalStep_PurchaseRequest",
+          "target": "PurchaseRequest",
+          "type": "ManyToOne",
+          "owner": "ApprovalStep"
+        },
+        {
+          "name": "ApprovalStep_Approver",
+          "target": "Employee",
+          "type": "ManyToOne",
+          "owner": "ApprovalStep"
+        },
+        {
+          "name": "ApprovalStep_DecidedBy",
+          "target": "Employee",
+          "type": "ManyToOne",
+          "owner": "ApprovalStep"
+        }
+      ]
+    }
+  ],
+  "microflows": [
+    {
+      "name": "ACT_Request_New",
+      "module": "PurchaseRequests",
+      "purpose": "Create Draft for current user's employee, next number (UC-01)",
+      "pattern": "create"
+    },
+    {
+      "name": "ACT_Request_SaveDraft",
+      "module": "PurchaseRequests",
+      "purpose": "Validate header lengths, commit (UC-01)",
+      "pattern": "validate-then-save"
+    },
+    {
+      "name": "ACT_LineItem_Save",
+      "module": "PurchaseRequests",
+      "purpose": "Validate R-10, compute line total, recalc request total (UC-02)",
+      "pattern": "validate-then-save"
+    },
+    {
+      "name": "ACT_LineItem_Delete",
+      "module": "PurchaseRequests",
+      "purpose": "Delete line, recalc total (UC-02)",
+      "pattern": "delete"
+    },
+    {
+      "name": "SUB_Request_RecalcTotal",
+      "module": "PurchaseRequests",
+      "purpose": "Sum lines into TotalAmount (R-11)",
+      "pattern": "sub"
+    },
+    {
+      "name": "ACT_Request_Submit",
+      "module": "PurchaseRequests",
+      "purpose": "Validate R-09/R-06, set Submitted, create manager step (UC-03)",
+      "pattern": "validate-then-save"
+    },
+    {
+      "name": "ACT_Request_Cancel",
+      "module": "PurchaseRequests",
+      "purpose": "Owner cancels Draft/Submitted (UC-04)",
+      "pattern": "state-change"
+    },
+    {
+      "name": "ACT_Step_Approve",
+      "module": "PurchaseRequests",
+      "purpose": "Decide pending step, enforce R-05, create director step or approve (UC-05/06)",
+      "pattern": "state-change"
+    },
+    {
+      "name": "ACT_Step_Reject",
+      "module": "PurchaseRequests",
+      "purpose": "Decide pending step with reason (UC-07)",
+      "pattern": "state-change"
+    },
+    {
+      "name": "ACT_Request_PlaceOrder",
+      "module": "PurchaseRequests",
+      "purpose": "Finance: PO number, Ordered (UC-11)",
+      "pattern": "state-change"
+    },
+    {
+      "name": "ACT_Request_RecordReceipt",
+      "module": "PurchaseRequests",
+      "purpose": "Finance: receipt date, Received (UC-12)",
+      "pattern": "state-change"
+    },
+    {
+      "name": "ACT_Request_CopyToDraft",
+      "module": "PurchaseRequests",
+      "purpose": "Copy rejected/cancelled into new Draft (UC-14)",
+      "pattern": "create"
+    },
+    {
+      "name": "DS_Dashboard_Counts",
+      "module": "PurchaseRequests",
+      "purpose": "Counts per role panel (UC-13)",
+      "pattern": "datasource"
+    },
+    {
+      "name": "ASU_SeedDemoData",
+      "module": "PurchaseRequests",
+      "purpose": "After-startup: seed departments, suppliers, employees, requests in every status (demo data)",
+      "pattern": "startup"
+    }
+  ],
+  "pages": [
+    {
+      "name": "Dashboard",
+      "module": "PurchaseRequests",
+      "purpose": "S1 per-role panels",
+      "layout": "Atlas_Core.Atlas_Default"
+    },
+    {
+      "name": "MyRequests",
+      "module": "PurchaseRequests",
+      "purpose": "S2 own requests",
+      "layout": "Atlas_Core.Atlas_Default"
+    },
+    {
+      "name": "Request_Edit",
+      "module": "PurchaseRequests",
+      "purpose": "S3 editor with lines",
+      "layout": "Atlas_Core.Atlas_Default"
+    },
+    {
+      "name": "LineItem_Edit",
+      "module": "PurchaseRequests",
+      "purpose": "S4 popup",
+      "layout": "Atlas_Core.Atlas_Default"
+    },
+    {
+      "name": "Request_Detail",
+      "module": "PurchaseRequests",
+      "purpose": "S5 read-only detail with history and actions",
+      "layout": "Atlas_Core.Atlas_Default"
+    },
+    {
+      "name": "Approvals_Inbox",
+      "module": "PurchaseRequests",
+      "purpose": "S6 pending steps",
+      "layout": "Atlas_Core.Atlas_Default"
+    },
+    {
+      "name": "Request_Overview",
+      "module": "PurchaseRequests",
+      "purpose": "S7 all requests with filters",
+      "layout": "Atlas_Core.Atlas_Default"
+    },
+    {
+      "name": "Admin_Home",
+      "module": "PurchaseRequests",
+      "purpose": "S8 tabs: suppliers, departments, employees",
+      "layout": "Atlas_Core.Atlas_Default"
+    },
+    {
+      "name": "Team_Requests",
+      "module": "PurchaseRequests",
+      "purpose": "S9 my team's requests (CR-03)",
+      "layout": "PurchaseRequests.App_Layout"
+    }
+  ],
+  "integrations": [],
+  "openQuestions": [
+    {
+      "id": "Q1",
+      "question": "What are the approval bands?",
+      "status": "Resolved",
+      "answer": "\u22645,000 manager; >5,000 manager + director (R-04)",
+      "resolvedBy": "auto-mode (ASSUMED, PROJECT.md)"
+    },
+    {
+      "id": "Q2",
+      "question": "Can a rejected request be resubmitted?",
+      "status": "Resolved",
+      "answer": "No; copy to a new draft (R-08)",
+      "resolvedBy": "auto-mode (ASSUMED, PROJECT.md)"
+    },
+    {
+      "id": "Q3",
+      "question": "Who places the order?",
+      "status": "Resolved",
+      "answer": "Finance, with a PO number (R-12)",
+      "resolvedBy": "auto-mode (ASSUMED, PROJECT.md)"
+    },
+    {
+      "id": "Q4",
+      "question": "Native workflow or microflows?",
+      "status": "Resolved",
+      "answer": "Native Mendix Workflow if <model engine> models it; else microflow state machine (decided Stage 3)",
+      "resolvedBy": "auto-mode (ASSUMED, PROJECT.md)"
+    },
+    {
+      "id": "Q5",
+      "question": "Notifications?",
+      "status": "Resolved",
+      "answer": "In-app inbox only, no email (R-23)",
+      "resolvedBy": "auto-mode (ASSUMED, PROJECT.md)"
+    }
+  ],
+  "sourceKB": [
+    "KB.md"
+  ]
+}

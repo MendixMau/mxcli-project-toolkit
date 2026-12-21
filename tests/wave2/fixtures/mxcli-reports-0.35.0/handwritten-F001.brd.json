@@ -1,0 +1,7 @@
+{"id":"F001","title":"Example home and feedback","modules":["MyFirstModule","FeedbackModule","ExampleMod"],
+ "useCases":[
+  {"id":"UC001","title":"User sees the home page after sign-in","implementedBy":["MyFirstModule.Home_Web"]},
+  {"id":"UC002","title":"Startup logic runs without error","implementedBy":["MyFirstModule.MyFirstLogic"]},
+  {"id":"UC003","title":"Manager approves an order","implementedBy":["ExampleMod.ACT_ApproveOrder"]},
+  {"id":"UC004","title":"Feedback text is validated before sending","implementedBy":["FeedbackModule.VAL_Feedback"]},
+  {"id":"UC005","title":"Nightly export to finance","implementedBy":[]}]}

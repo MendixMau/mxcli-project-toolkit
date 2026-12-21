@@ -4,7 +4,7 @@
 // ----------------------------------------------------------------------------
 //   node tests/e2e/design-audit.js                      # full run (needs the app up)
 //   node tests/e2e/design-audit.js --static-only        # model+CSS only, app may be down
-//   node tests/e2e/design-audit.js --page Equipment.Item_Detail
+//   node tests/e2e/design-audit.js --page Sales.Order_Detail
 //   node tests/e2e/design-audit.js --positive-control   # prove each rung can go red
 //
 // Output: tests/e2e/artifacts/design-audit.json  (checks[] merge into docs/report.json)
@@ -18,7 +18,7 @@
 //    with a reason, never silence.
 //
 // 2. It refuses to sweep a tree it knows is incomplete and call the result clean.
-//    MEASURED on this project (RoutingManagement.Route_List, 2026-08-18): the ELK
+//    MEASURED on a field project (a list page, 2026-08-18): the ELK
 //    describe tree contains 13 widget nodes; the page's own `mdlSource` in the SAME
 //    response declares 27. The entire `controlbar` subtree and both `customContent`
 //    column bodies are absent from the tree — with them, the classes `filter-stack`,
@@ -52,7 +52,7 @@ const { settle } = require(__dirname + '/settle.js');
 
 const ROOT = PROJ.root;
 const MPR = PROJ.mprName;
-// F-042 (MarkUseCase, 2026-08-28): in a two-tree layout ROOT is the model's app/
+// F-042 (field build, 2026-08-28): in a two-tree layout ROOT is the model's app/
 // directory while design/, .claude/ and the mxcli wrapper sit beside it at the
 // repo root. Every ROOT-joined path here silently pointed at nothing on that
 // layout, so probe ROOT first and fall back to ROOT's parent when the ROOT copy
@@ -73,11 +73,51 @@ const MXCLI = process.env.MXCLI ||
     .map((n) => nearRoot(n)).find((p) => fs.existsSync(p)) || nearRoot('mxcli');
 const ARTIFACTS = path.join(__dirname, 'artifacts');
 const SCOPE_FILE = nearRoot('.claude', 'loop', 'page-scope.json');
-const DS_CSS = PROJ.dsCss || nearRoot('design', 'ds.css');
+// Which file IS the design system stylesheet (#856): the CSS design/design-system.html links,
+// else the configured dsCss when it exists, else design/ds.css, else design/design-system.css.
+// Mirror of project-bin/_design-css.sh, the rule Stage 3/5 and check-design-reaches-app.sh use —
+// change both together. A fixed design/ds.css loaded an empty corpus on a project whose showcase
+// linked design/_ds.css, and the class rows then graded pass against nothing.
+function resolveDesignCss(designDir, configured) {
+  const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } };
+  const html = path.join(designDir, 'design-system.html');
+  let text = '';
+  try { text = fs.readFileSync(html, 'utf8'); } catch (e) { /* no showcase: fall back */ }
+  // A linked ds.css / design-system.css wins over other linked sheets (a showcase.css first is
+  // the page's own chrome, not the design system — #888 review); else the first linked file.
+  let first = null;
+  for (const tag of text.match(/<link\b[^>]*>/gi) || []) {
+    if (!/\brel\s*=\s*["']?stylesheet/i.test(tag)) continue;
+    const m = tag.match(/\bhref\s*=\s*["']([^"']*)["']/i);
+    if (!m) continue;
+    const href = m[1].split('?')[0].split('#')[0].replace(/^\.\//, '');
+    if (!href || /^(https?:|data:|\/)/i.test(href)) continue;
+    const p = path.join(designDir, href);
+    if (!isFile(p)) continue;
+    if (['ds.css', 'design-system.css'].includes(path.basename(p))) return { file: p, how: 'linked from design-system.html' };
+    if (!first) first = p;
+  }
+  if (first) return { file: first, how: 'linked from design-system.html' };
+  if (configured && isFile(configured)) return { file: configured, how: 'project.config dsCss' };
+  for (const n of ['ds.css', 'design-system.css']) {
+    const p = path.join(designDir, n);
+    if (isFile(p)) return { file: p, how: n };
+  }
+  return { file: configured || path.join(designDir, 'ds.css'), how: 'not found' };
+}
+const DS_CSS = resolveDesignCss(nearRoot('design'), PROJ.dsCss).file;
+const DS_CSS_REL = path.relative(path.dirname(nearRoot('design')), DS_CSS).split(path.sep).join('/');
 const WIREFRAME_DIR = nearRoot('design', 'wireframes');
+// The toolkit's full builds write .mxtk/build/model/deployment/ (project-bin/build-tree.py, #686);
+// `mxcli run` writes deployment/. The newer of the two is the latest build of the theme.
+const newestDeployed = (...parts) => {
+  const a = nearRoot('deployment', ...parts), b = nearRoot('.mxtk', 'build', 'model', 'deployment', ...parts);
+  const m = p => { try { return fs.statSync(p).mtimeMs; } catch (e) { return -1; } };
+  return m(b) > m(a) ? b : a;
+};
 const THEME_CSS = [
-  nearRoot('deployment', 'web', 'theme.compiled.css'),
-  nearRoot('deployment', 'web', 'dist', 'widgets.css'),
+  newestDeployed('web', 'theme.compiled.css'),
+  newestDeployed('web', 'dist', 'widgets.css'),
 ];
 const SCHEMA_VERSION = '1.1';
 
@@ -223,7 +263,7 @@ function splitClasses(s) {
 // so it is the primary source for classes and the yardstick for completeness.
 // Structural MDL keywords that are not widget instances and never appear as ELK nodes.
 // `placeholder` belongs here: it is a layout slot, its children DO come through, and
-// counting it as unread reported two phantom findings on FieldScan.Move_Scan.
+// counting it as unread reported two phantom findings on a field app's scan page.
 const MDL_NON_WIDGET_TYPES = new Set([
   'row', 'column', 'controlbar', 'create', 'grant', 'menu', 'page', 'snippet', 'layout',
   'placeholder',
@@ -275,7 +315,9 @@ function readCompleteness(doc) {
   // must span the whole `column X ( … )` head, not one line of it.
   const customContentCols = [...mdl.matchAll(/^\s*column\s+("?)([A-Za-z_][\w]*)\1\s*\(([^)]*)\)/gm)]
     .filter((m) => /ShowContentAs:\s*customContent/.test(m[3])).map((m) => m[2]);
-  const controlbars = [...mdl.matchAll(/^\s*controlbar\s+([A-Za-z_][\w]*)/gm)].map((m) => m[1]);
+  // mxcli writes a data grid's control bar unnamed (`controlbar {`); a name is optional.
+  const controlbars = [...mdl.matchAll(/^[ \t]*controlbar\b[ \t]*([A-Za-z_]\w*)?/gm)]
+    .map((m) => m[1] || `(unnamed, mdlSource line ${mdl.slice(0, m.index).split('\n').length})`);
 
   // An empty group in the tree where the MDL has a body is the accordion/object-list
   // shape from #891 verbatim.
@@ -562,7 +604,7 @@ const moduleOf = (qn) => (qn && qn.includes('.') ? qn.split('.')[0] : null);
 // ============================================================================
 // 8. The static sweep (rung 6 + rung 7 check 1 + #891 guard)
 // ============================================================================
-function staticSweep(pages, css, wf, controlNotes) {
+function staticSweep(pages, css, wf, controlNotes, corpusBlocked) {
   const checks = [];
   const stats = {
     pagesRead: 0, pagesFault: 0, partiallyRead: 0,
@@ -637,6 +679,16 @@ function staticSweep(pages, css, wf, controlNotes) {
 
     const mkClassRow = (idSuffix, title, list, flavour) => {
       let verdict, detail;
+      // #856 A2: every class verdict is measured against the ds.css + deployed-theme corpus. When
+      // that corpus did not load, "never-promoted" cannot fire and "invented" means nothing, so
+      // a pass here would be a pass against an empty set: the check did not run.
+      if (corpusBlocked) {
+        return row({
+          id: `design-audit/${idSuffix}/${qn}`, module: mod, page: qn, title, verdict: 'fault',
+          detail: `the defined-class corpus did not load (${corpusBlocked}); this check never ran against a real corpus`,
+          blockedBy: 'design-audit/corpus/defined-classes',
+        });
+      }
       if (emptyRefs) {
         verdict = 'fault';
         detail = 'no class references found on this page at all — an empty result set is not a pass; '
@@ -664,9 +716,11 @@ function staticSweep(pages, css, wf, controlNotes) {
     checks.push(mkClassRow('rung7/unmatched-class', 'rung 7 — unmatched class sweep (runs without a wireframe)',
       invented, 'unmatched-class'));
 
-    if (invented.length) { stats.inventedClassPages++; invented.forEach((c) => stats.inventedClasses.add(c)); }
-    if (neverPromoted.length) { stats.neverPromotedPages++; neverPromoted.forEach((c) => stats.neverPromotedClasses.add(c)); }
-    if (chrome.length) { stats.chromePages++; chrome.forEach((c) => stats.chromeClasses.add(c)); }
+    if (!corpusBlocked) {  // no counts measured against an empty corpus
+      if (invented.length) { stats.inventedClassPages++; invented.forEach((c) => stats.inventedClasses.add(c)); }
+      if (neverPromoted.length) { stats.neverPromotedPages++; neverPromoted.forEach((c) => stats.neverPromotedClasses.add(c)); }
+      if (chrome.length) { stats.chromePages++; chrome.forEach((c) => stats.chromeClasses.add(c)); }
+    }
     if (comp.partial) stats.partiallyRead++;
 
     // ── wireframe conformance ───────────────────────────────────────────────
@@ -692,16 +746,17 @@ function staticSweep(pages, css, wf, controlNotes) {
       checks.push(row({
         id: `design-audit/rung6/wireframe-conformance/${qn}`, module: mod, page: qn,
         title: 'wireframe conformance (class-promotion diff)',
-        verdict: bad.length ? 'fail' : (lowerBound ? 'fault' : 'pass'),
+        verdict: corpusBlocked ? 'fault' : bad.length ? 'fail' : (lowerBound ? 'fault' : 'pass'),
         detail: `wireframe ${m.file}: `
-          + (bad.length
+          + (corpusBlocked ? `the defined-class corpus did not load (${corpusBlocked}); the class-promotion diff never ran`
+            : bad.length
             ? `${invented.length} invented, ${neverPromoted.length} never-promoted, ${chrome.length} wireframe-chrome`
             : 'every class this page references resolves to the deployed theme or ds.css')
           + `; informational: ${wfOnly.length} styled classes in the wireframe the page never uses`
           + (wfOnly.length ? ` (${wfOnly.slice(0, 25).join(', ')}${wfOnly.length > 25 ? ', …' : ''})` : '')
           + `, ${pageOnly.length} classes the page adds beyond the wireframe${boundNote}`,
         nonVacuity: controlNotes.rung6,
-        ...(lowerBound ? { blockedBy: readId } : {}),
+        ...(corpusBlocked ? { blockedBy: 'design-audit/corpus/defined-classes' } : lowerBound ? { blockedBy: readId } : {}),
         evidence: [{ type: 'log', path: `../design/wireframes/${m.file}` }],
       }));
     }
@@ -760,6 +815,15 @@ async function appSweep(pages, navMap, controlNotes) {
     return { checks, ran: false, reason: '--static-only' };
   }
 
+  const faultAll = (why) => {
+    for (const qn of pages) for (const [k, title] of Object.entries(titles)) {
+      checks.push(row({
+        id: `design-audit/rung7/${k}/${qn}`, module: moduleOf(qn), page: qn, title,
+        verdict: 'fault', detail: why,
+      }));
+    }
+    return { checks, ran: false, reason: why };
+  };
   let helpers, cfg, chromium, axeSource;
   try {
     helpers = require('./helpers');
@@ -767,26 +831,38 @@ async function appSweep(pages, navMap, controlNotes) {
     ({ chromium } = require('playwright'));
     axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
   } catch (e) {
-    for (const qn of pages) for (const [k, title] of Object.entries(titles)) {
-      checks.push(row({
-        id: `design-audit/rung7/${k}/${qn}`, module: moduleOf(qn), page: qn, title,
-        verdict: 'fault', detail: `harness dependency missing: ${e.message}`,
-      }));
-    }
-    return { checks, ran: false, reason: e.message };
+    return faultAll(`harness dependency missing: ${e.message}`);
   }
+  // Before the browser (#944): a blank user/password (a project credentials() that fails closed
+  // to '' when the persona variables are not exported) or the template placeholder was submitted,
+  // rejected — one attempt toward the account lockout — and every rendered check faulted 'could not
+  // sign in'. Refuse up front with the real reason. Older config.js: no function, no check.
+  const credCheck = (require('./config') || {}).loginCredentialProblem;
+  const credProblem = typeof credCheck === 'function' ? credCheck(cfg) : null;
+  if (credProblem) return faultAll(`not run: ${credProblem}. No login was attempted`);
 
-  const browser = await chromium.launch({ headless: true });
+  // A Playwright whose browser was never downloaded (a project-local `npm i -D playwright`
+  // shadowing a global one) throws here. That is "rung 7 did not run", a FAULT row per page —
+  // not a crash that leaves the previous run's design-audit.json in place.
+  let browser;
+  try { browser = await chromium.launch({ headless: true }); }
+  catch (e) { return faultAll(`browser did not launch: ${String(e.message).split('\n')[0]}`); }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
-  let loggedIn = false;
-  try { loggedIn = !!(await helpers.login(page)); } catch (e) { loggedIn = false; }
+  // login() always returns an object, so `!!login()` was always true: a rejected credential or
+  // an app that opened already signed in as someone else (#859) was audited as if signed in.
+  let loggedIn = false, loginWhy = 'could not sign in to the running app';
+  try {
+    const li = await helpers.login(page);
+    loggedIn = !!(li && li.ok);
+    if (!loggedIn && li && li.reason) loginWhy = `could not sign in to the running app: ${li.reason}`;
+  } catch (e) { loggedIn = false; }
 
   for (const qn of pages) {
     const mod = moduleOf(qn);
     const nav = navMap.get(qn);
     if (!loggedIn || !nav) {
-      const why = !loggedIn ? 'could not sign in to the running app' : 'no navigation route to this page in the Responsive profile — it is opened from another page';
+      const why = !loggedIn ? loginWhy : 'no navigation route to this page in the Responsive profile — it is opened from another page';
       for (const [k, title] of Object.entries(titles)) {
         checks.push(row({
           id: `design-audit/rung7/${k}/${qn}`, module: mod, page: qn, title,
@@ -876,7 +952,7 @@ async function runControls(pages, css, wf) {
   // differ must then report exactly that class as invented — no more, no less.
   {
     // Scan the scope for a page that actually references a DEFINED class. Taking
-    // pages[0] blindly picked AIAssistant.AIAdmin_Home, whose one class is itself a
+    // pages[0] blindly picked a field app's admin page, whose one class is itself a
     // finding — there was nothing to rename and the rung reported UNPROVEN for a
     // reason that had nothing to do with the differ. Prefer a class that is in BOTH
     // ds.css and the theme, so the same victim can drive both mutants.
@@ -1031,7 +1107,14 @@ async function runControls(pages, css, wf) {
     fs.writeFileSync(p, wrap(v)); files[k] = p;
   }
 
-  const browser = await chromium.launch({ headless: true });
+  let browser;
+  try { browser = await chromium.launch({ headless: true }); }
+  catch (e) {
+    for (const n of ['rung7-a11y', 'rung7-overflow', 'rung7-structure']) {
+      out.push(ctlRow(n, `rung 7 ${n}`, false, `browser did not launch: ${String(e.message).split('\n')[0]}`));
+    }
+    return out;
+  }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const pg = await ctx.newPage();
   const measure = async (file) => {
@@ -1108,7 +1191,7 @@ async function main() {
   const wf = wireframeInlineClasses();
 
   const corpusFault = [];
-  if (!dsRead.read.length) corpusFault.push('design/ds.css is missing or empty');
+  if (!dsRead.read.length) corpusFault.push(`${DS_CSS_REL} is missing (the CSS design/design-system.html links, else design/ds.css)`);
   if (!themeRead.read.length) corpusFault.push('no deployed theme CSS found under deployment/web');
   if (!wf.files.length) corpusFault.push('no wireframes found under design/wireframes');
 
@@ -1122,11 +1205,11 @@ async function main() {
     title: 'the defined-class corpus was actually loaded',
     verdict: corpusFault.length ? 'fault' : (css.ds.size && css.theme.size ? 'pass' : 'fault'),
     detail: corpusFault.length ? corpusFault.join('; ')
-      : `ds.css ${css.ds.size} classes; deployed theme ${css.theme.size} classes from ${themeRead.read.map((f) => path.relative(ROOT, f)).join(', ')}; `
+      : `${DS_CSS_REL} ${css.ds.size} classes; deployed theme ${css.theme.size} classes from ${themeRead.read.map((f) => path.relative(ROOT, f)).join(', ')}; `
         + `wireframe-inline ${wf.all.size} classes across ${wf.files.length} files. `
         + `${[...css.ds].filter((c) => !css.theme.has(c)).length} ds.css classes are absent from the deployed theme overall — `
         + 'the never-promoted check is therefore capable of firing; whether it does depends on which of them a page references.',
-    evidence: [{ type: 'log', path: '../design/ds.css' }],
+    evidence: [{ type: 'log', path: `../${DS_CSS_REL}` }],
   }));
 
   if (scopeErr || !pages.length) {
@@ -1168,7 +1251,13 @@ async function main() {
     structure: note(['rung7-structure'], 'rung 7 structure'),
   };
 
-  const st = staticSweep(pages, css, wf, controlNotes);
+  // The class rows depend on the CSS corpus (ds.css + deployed theme), not on the wireframes:
+  // a project with no wireframes still gets rung 7. Either stylesheet unread or empty blocks them.
+  const cssBlocked = [
+    ...(!css.ds.size ? [dsRead.read.length ? `${DS_CSS_REL} defines no classes` : `${DS_CSS_REL} is missing`] : []),
+    ...(!css.theme.size ? [themeRead.read.length ? 'the deployed theme defines no classes' : 'no deployed theme CSS under deployment/web'] : []),
+  ].join('; ');
+  const st = staticSweep(pages, css, wf, controlNotes, cssBlocked || null);
   checks.push(...st.checks);
 
   const navInfo = OPT.staticOnly ? { map: new Map(), source: 'not consulted (--static-only)' } : buildNavMap();
@@ -1189,12 +1278,24 @@ async function main() {
       verdict: controlRows.length && controlRows.every((r) => r.verdict === 'pass') ? 'pass' : 'fail',
       reason: controlRows.length ? null : 'controls produced no rows',
     }
-    : { name: 'design-audit-positive-control', verdict: 'fault', reason: 'not requested (--positive-control absent)' });
+    // NOT REQUESTED is recorded (absent is not green: the row stays `fault` in the JSON) but it
+    // is a NOTE, not an instrument fault: it does not set exit 2 (#943). verify-module.sh never
+    // passes the flag, so counting it made the informational rung FAULT on every run and pushed
+    // every module to INCOMPLETE. A control that WAS requested and did not fire still faults:
+    // its ctlRow check rows are `fault`, and those count below.
+    : { name: 'design-audit-positive-control', verdict: 'fault', notRequested: true,
+      reason: 'not requested (--positive-control absent)' });
   instruments.push(app.ran
     ? { name: 'design-audit-rendered', verdict: 'pass', reason: null }
     : { name: 'design-audit-rendered', verdict: OPT.staticOnly ? 'skipped' : 'fault', reason: app.reason });
 
   write({ startedAt, checks, instruments, pages, perPage: st.perPage, stats: st.stats, controlRows });
+}
+
+function outFile() {
+  return OPT.out
+    ? path.resolve(ROOT, OPT.out)
+    : path.join(ARTIFACTS, OPT.positiveControl ? 'design-audit-control.json' : 'design-audit.json');
 }
 
 function write({ startedAt, checks, instruments, pages, perPage, stats, controlRows = [] }) {
@@ -1224,9 +1325,7 @@ function write({ startedAt, checks, instruments, pages, perPage, stats, controlR
     instruments,
     checks,
   };
-  const out = OPT.out
-    ? path.resolve(ROOT, OPT.out)
-    : path.join(ARTIFACTS, OPT.positiveControl ? 'design-audit-control.json' : 'design-audit.json');
+  const out = outFile();
   fs.writeFileSync(out, JSON.stringify(doc, null, 2));
 
   // console: short, honest, no green where there is none
@@ -1254,7 +1353,11 @@ function write({ startedAt, checks, instruments, pages, perPage, stats, controlR
   // "the instrument did not run" and "it ran and found problems" are different facts and must
   // not collapse into one code. See the note at the scope-fault return above.
   const faulted = checks.filter((c) => c.verdict === 'fault')
-    .concat(instruments.filter((i) => i.verdict === 'fault'));
+    .concat(instruments.filter((i) => i.verdict === 'fault' && !i.notRequested));
+  for (const i of instruments.filter((x) => x.verdict === 'fault' && x.notRequested)) {
+    console.log(`\nNOTE: ${i.name} ${i.reason} — the rungs are unproven for this run, which does not `
+      + 'gate it; run with --positive-control to prove each rung can go red.');
+  }
   if (faulted.length) {
     console.log(`\ndesign-audit: INSTRUMENT FAULT (${faulted.length}) — this run measured nothing reliable.`);
     process.exitCode = 2;
@@ -1263,4 +1366,17 @@ function write({ startedAt, checks, instruments, pages, perPage, stats, controlR
   }
 }
 
-main().catch((e) => { console.error('design-audit crashed:', e); process.exit(1); });
+// A crash writes no artifact, so the previous run's would be read as this run's: a stale green.
+// Remove it — report-normalize then reads design-audit as `fault` ("did not run"), which it is.
+main().catch((e) => {
+  console.error('design-audit crashed:', e);
+  try {
+    const out = outFile();
+    if (fs.existsSync(out)) {
+      fs.unlinkSync(out);
+      console.error(`design-audit: removed the previous run's ${path.relative(ROOT, out)} — this run wrote none, `
+        + 'and the old file would read as current.');
+    }
+  } catch (e2) { console.error(`design-audit: could not remove the stale artifact: ${e2.message}`); }
+  process.exit(1);
+});

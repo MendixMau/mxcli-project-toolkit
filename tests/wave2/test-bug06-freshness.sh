@@ -57,6 +57,8 @@ setup() {
   git init -q --bare "$ORIGIN"
   git init -q "$TK"; mkdir -p "$TK/bin" "$TK/skills" "$TK/agents"
   cp "$GATE" "$TK/bin/gate-check.sh"; chmod +x "$TK/bin/gate-check.sh"
+  # gate-check.sh finds the decision register through this lib (#955); a toolkit always has it
+  mkdir -p "$TK/bin/lib"; cp "$(dirname "$GATE")/lib/decision-register.sh" "$TK/bin/lib/"
   for s in $SKILLS; do printf '# %s\n\noriginal body.\n' "$s" > "$TK/skills/$s"; done
   printf '# test-agent\n' > "$TK/agents/test-agent.md"
   git -C "$TK" add -A >/dev/null; git -C "$TK" commit -qm init

@@ -18,7 +18,7 @@
 #
 # Read by bin/lib/obligation-check.sh, sourced from bin/gate-check.sh.
 #
-# Format: TAB-separated, nine columns. Blank lines and #-comments ignored.
+# Format: TAB-separated, ten columns. Blank lines and #-comments ignored.
 #   1 obligation   stable id, used in waiver lines
 #   2 performer    which agent owes it (agents/<performer>-agent.md)
 #   3 scope        module   — once per module that has been opened for work
@@ -31,24 +31,38 @@
 #   5 artifact     project-relative path or glob; may contain <Module>
 #   6 denominator  yes = the artifact's first line must state one ("N of N ... "). A pass that
 #                  cannot say what it covered has not covered it — e2e-evidence-report.md.
+#                  The stated N must equal M, or M-N `NOT DONE` lines must account for the gap (#898).
+#                  (not skeleton, design-reaches-app: a measurement; must-haves: N = M only.)
+#                  Only the stated numbers are compared; M is not checked against a real count.
 #   7 degradable   yes = a missing INPUT does not excuse the pass; degrade-to-judgement.md says
 #                  assess against the next yardstick and name the substitution in the artifact.
 #                  no  = the pass genuinely cannot run without its instrument; absence is FAULT.
 #   8 from-stage   conversion-runbook stage at which this first becomes owed. A project that
 #                  ran `gate-check.sh --adopt <stage>` owes nothing below its adoption point.
 #   9 skill        the skill that governs the pass and holds every verdict
+#  10 modes        comma list of entry modes that owe it — the SAME column, tokens and reader as
+#                  bin/lib/artifact-manifest.tsv column 6 (entry_mode_token in bin/lib/entry-mode.sh):
+#                  migration,requirements,existing-app-change (greenfield retired 2026-11-17: an
+#                  unsynced register reads no mode, so every row is owed). A register whose
+#                  `Entry mode:` is not listed reads `N/A — not owed (entry mode …)`, said out loud,
+#                  never PASS. No `Entry mode:` line, an unrecognised one, or an empty column = owed:
+#                  louder, never quieter. Every row owes all three today (each mode reaches Stage 5
+#                  and runs the design stage) — the
+#                  column exists so a row a mode genuinely skips is excused by data, not by absence.
+#                  À-la-carte projects are excused wholesale (no register and no briefs → N/A).
+#                  Build type (poc) is not an entry mode and is not read here.
 #
 # WHAT THIS TABLE MUST NOT DO: force a back-fill. A project that joined at Stage 5 does not owe
 # Stage-1 artifacts, and an app that predates the toolkit does not owe anything for modules
 # nobody is building. Scope resolves against modules OPENED FOR WORK, never modules in the MPR.
 # An obligation is owed by the pass you are performing now, never by the app's history.
 #
-obligation	performer	scope	match	artifact	denominator	degradable	from-stage	skill
-look	review	module	names	design/ui-reviews/ui-review-*.html	yes	yes	5	skills/module-review.md
-sweep	test	module	path	.claude/loop/sweep/<Module>/sweep.md	yes	yes	5	skills/wiring-sweep.md
-journeys	test	module	path	.claude/loop/verify/<Module>/summary.tsv	no	no	5	skills/journey-proof.md
-coherence	architect	cluster	path	.claude/loop/coherence/last-cluster-pass.tsv	no	yes	5	skills/process-coherence-pass.md
-skeleton	mdl	project	path	docs/skeleton-proof.md	yes	no	5	skills/walking-skeleton.md
+obligation	performer	scope	match	artifact	denominator	degradable	from-stage	skill	modes
+look	review	module	names	design/ui-reviews/ui-review-*.html	yes	yes	5	skills/module-review.md	migration,requirements,existing-app-change
+sweep	test	module	path	.claude/loop/sweep/<Module>/sweep.md	yes	yes	5	skills/wiring-sweep.md	migration,requirements,existing-app-change
+journeys	test	module	path	.claude/loop/verify/<Module>/summary.tsv	no	no	5	skills/journey-proof.md	migration,requirements,existing-app-change
+coherence	architect	cluster	path	.claude/loop/coherence/last-cluster-pass.tsv	no	yes	5	skills/process-coherence-pass.md	migration,requirements,existing-app-change
+skeleton	mdl	project	path	docs/skeleton-proof.md	yes	no	5	skills/walking-skeleton.md	migration,requirements,existing-app-change
 
 # workflow-count is the FIRST obligation below stage 5, and that gap is why it exists. Every row
 # above is from-stage 5: look, sweep, journeys, coherence, skeleton. So this table — the only
@@ -66,11 +80,13 @@ skeleton	mdl	project	path	docs/skeleton-proof.md	yes	no	5	skills/walking-skeleto
 # used, at Stage 4, with the plan already written. No gate in the pipeline compares a targeting
 # mechanism against the sentence it came from; §12 row 5 is that check.
 #
-# A project with no workflow discharges this in one line — "0 workflows, nothing to count" is a
-# legal mark and a real statement, and §12's own rows 2/3/4/9 are written the same way ("0 of 0").
+# A project with no workflow discharges this in one line — "0 of 0 workflows — nothing to count" is
+# a legal mark and a real statement, and §12's own rows 2/3/4/9 are written the same way ("0 of 0").
+# Write the "0 of 0": _ob_has_denominator (obligation-check.sh) needs N of M or N/M, so "0 workflows,
+# nothing to count" alone reports NO-DENOM (#684).
 # That is deliberately NOT an optin row: an artifact a project must think of in order to owe is
 # an artifact nobody owes, which is the disease this whole table was built for.
-workflow-count	architect	project	path	architecture/workflow-count.md	yes	yes	3	skills/workflow-structure-rules.md
+workflow-count	architect	project	path	architecture/workflow-count.md	yes	yes	3	skills/workflow-structure-rules.md	migration,requirements,existing-app-change
 
 # design-reaches-app owes a mark for something no other pass can see: whether the design system
 # arrived in the built app at all. It was owed from stage 3 until #627 (2026-11-05): its only
@@ -102,7 +118,7 @@ workflow-count	architect	project	path	architecture/workflow-count.md	yes	yes	3	s
 #
 # It is owed by mdl rather than review deliberately: the agent that performed the port is the
 # one that must show it landed. A producer for every consumer, in the same hands.
-design-reaches-app	mdl	project	path	docs/design-reaches-app.md	yes	yes	5	project-bin/check-design-reaches-app.sh
+design-reaches-app	mdl	project	path	docs/design-reaches-app.md	yes	yes	5	project-bin/check-design-reaches-app.sh	migration,requirements,existing-app-change
 
 # fidelity — the third row here, and the second time the same gap was found in the field (#109).
 # On a requirements-driven app replacement, project-bin/page-fidelity.js existed and was cited by
@@ -122,7 +138,7 @@ design-reaches-app	mdl	project	path	docs/design-reaches-app.md	yes	yes	5	project
 # wireframe is waived explicitly: `--waive fidelity/<Module> --reason "no wireframe"`. Owed by mdl
 # for the same reason as design-reaches-app: the hands that built the page are the hands that must
 # show it matches.
-fidelity	mdl	module	names	docs/PAGE-FIDELITY.tsv	no	yes	5	skills/ui-loop.md
+fidelity	mdl	module	names	docs/PAGE-FIDELITY.tsv	no	yes	5	skills/ui-loop.md	migration,requirements,existing-app-change
 # dispatch is the THIRD obligation below stage 5, and it is here because it is the only mark
 # that answers a different question from the others: not "was the pass any good" but "did the
 # work go through the agent that owns it at all".
@@ -146,7 +162,7 @@ fidelity	mdl	module	names	docs/PAGE-FIDELITY.tsv	no	yes	5	skills/ui-loop.md
 # ("owes no denominator, just the line") — that is the governing text this column exists to
 # point at. The agent stub is the performer named in column 2 (mdl); it is not itself a skill
 # and holds no verdict of its own to point to (review of PR #99, 2026-09).
-dispatch	mdl	module	path	.claude/loop/dispatch/<Module>/scripts.tsv	no	yes	5	skills/agent-roles.md
+dispatch	mdl	module	path	.claude/loop/dispatch/<Module>/scripts.tsv	no	yes	5	skills/agent-roles.md	migration,requirements,existing-app-change
 
 # final-look is the whole-app LOOK, run last. The per-module `look` row above judges each
 # module as it was when that module was reviewed. It cannot see a later task undoing an earlier
@@ -163,7 +179,17 @@ dispatch	mdl	module	path	.claude/loop/dispatch/<Module>/scripts.tsv	no	yes	5	ski
 # stamped before the last model commit is stale (_ob_stale), so the pass is owed again after
 # any later change. Denominator required ("N of N pages, M of M roles"). Governed by
 # module-review.md § "The final LOOK".
-final-look	review	project	names	design/ui-reviews/final-look-*.html	yes	yes	6	skills/module-review.md
+final-look	review	project	names	design/ui-reviews/final-look-*.html	yes	yes	6	skills/module-review.md	migration,requirements,existing-app-change
+
+# demo-data: every role in the app's user roles owes proof that a demo start gives it something to act on.
+# Green journeys prove the paths for the persona they log in as; a role no journey signs in as, or a journey
+# whose seed lacks the state that role acts on (nothing "Submitted" for the approver), opens to empty lists at
+# the demo. Field runs, 2026-12: all-green journeys, then a demo where a role had nothing to show. The mark is
+# docs/progress/demo-data.md: first line "N of M roles ...", a `role:` line per proven role, a
+# `NOT DONE: <Role> — <why>` line per unproven one (skills/fixture-seeding.md "Demo data per role"). An
+# unproven role with no register line `Waived obligation demo-data/<Role>: <reason>` is INCOMPLETE, so
+# PENDING: the waiver is per role. Not yet due before Stage 6, like final-look.
+demo-data	test	project	path	docs/progress/demo-data.md	yes	yes	6	skills/fixture-seeding.md	migration,requirements,existing-app-change
 
 # prototype-look is the Stage 3 LOOK: the assembled design/prototype.html, the page the user
 # actually clicks, opened in a real browser at device widths before the Stage 3 sign-off
@@ -186,4 +212,35 @@ final-look	review	project	names	design/ui-reviews/final-look-*.html	yes	yes	6	sk
 # LOOK is owed again — a v1 LOOK cannot discharge v2. With no design/prototype.html in either
 # layout the row reads N/A (a project with no UI owes no prototype LOOK); one that has screens but
 # never assembled them is caught by the Stage 3 wireframe gate, not here.
-prototype-look	review	project	names	design/ui-reviews/prototype-look-*.html	yes	yes	3	skills/design-artifacts.md
+prototype-look	review	project	names	design/ui-reviews/prototype-look-*.html	yes	yes	3	skills/design-artifacts.md	migration,requirements,existing-app-change
+
+# must-haves owes, per module, the ticked list in skills/must-haves.md: the build-type-independent
+# floor (empty states, friendly refusals, active nav on first landing, no silent list cap, 1280 and
+# 390, every region the design shows, ...). It started as poc-build.md's 12-row checklist, the one
+# part a blind grader credited (10 of 10 against 5 of 10 for a plain build); a full build owed
+# nothing like it, so a build that skipped planning skipped it too.
+#
+# Measured, two field runs, 2026-11 (unattended, requirements-driven, prototypes supplied): about
+# 78 pages built, 0 reviewed, and the screens missed whole sections the prototypes show —
+# dashboard tiles, status tiles, the side navigation. Row 13 ("every region the design shows is
+# on the page") is the check that would have named each one.
+#
+# Producer: module-review.md stage 5 (review-agent writes the file with the report). Under docs/,
+# tracked, not .claude/loop/ (git-ignored): a mark CI, reviewers and a fresh clone cannot see is
+# how the field run's look ledger stayed hidden. Denominator
+# on the first line: "N of N rows ticked or NOT DONE with a reason". Owed by built modules when no
+# brief exists (the floor in obligation-check.sh), like every module row.
+must-haves	review	module	path	docs/progress/must-haves/<Module>.md	yes	yes	5	skills/must-haves.md	migration,requirements,existing-app-change
+
+# brief owes, per module a build has REACHED, the module brief (#896): the access table, test plan,
+# coverage checklist and wireframe map the mdl-agent builds from. Stage 4 owes only the plan's FIRST
+# brief (gate-check.sh stage4_briefs_missing); briefs 2..N are written just in time, and nothing
+# owed them. Field, 3 of 4 unattended builds: 1 brief for 6, 1 for 6, 1 for 2 modules, and the worst
+# defects QA found (a missing four-eyes check, operators writing status fields, a race in a swap
+# flow) sat in the unbriefed ones. Scope is NOT _ob_modules (a missing brief has no directory to
+# find): it is _ob_brief_units — modules an applied script wrote to — so a planned module not yet
+# reached owes nothing and briefs are never stockpiled. match=brief accepts the three brief forms.
+# Presence only: whether the Ready-check is ticked is the module-brief skill's verdict, not a
+# script's. Not owed in existing-app-change (a slice carries a change brief, not a module brief).
+# Waive one: --waive brief/<Module> --reason "...".
+brief	ba	module	brief	architecture/modules/<Module>/module-brief.md	no	no	5	skills/module-brief.md	migration,requirements

@@ -394,7 +394,8 @@ above is wrong.
 **Other statements in a workflow body:**
 
 - `PARALLEL SPLIT PATH 1 { ... } PATH 2 { ... } PATH 3 { ... };` — concurrent branches,
-  one or more activities each. Unaffected by the `DECISION` defect in §8.
+  one or more activities each. Unaffected by the `DECISION` defect (BUG-76); but see BUG-121 /
+  §18: retest a scripted split live before trusting it.
 - `CALL MICROFLOW Mod."Name" WITH (Mod."Name"."Param" = '<value>');` — see below.
 - `OVERVIEW PAGE Mod."Page"` — optional clause after `PARAMETER`, naming the instance
   overview page.
@@ -405,6 +406,27 @@ above is wrong.
 - Capitalize `$Context` / `$WorkflowContext` consistently. Lowercase inside an activity
   expression has been observed to produce CE0117 (seen in a `DECISION` expression, on an
   older binary — unverified for other activity types).
+
+**Only when no live retest is possible: route in a microflow, keep the workflow body to user
+tasks.** Upstream status: BUG-121 (split paths without their terminator) was fixed in mxcli
+v0.22.0 and has **not** been retested here — confirm with a live run and read the runtime's
+`system$workflowactivity` rows; a Boolean keyword `DECISION` built clean on v0.24.0 (note above,
+§8 Warning 1). If you can retest, do that instead of this workaround. A multi-app build on
+mxcli v0.32 / Mendix 11.13, with no retest budget, ran with no workflow decision and no split:
+
+- **A decision** = ONE user task with N outcomes whose bodies are **all empty**, completed by the
+  page's `complete_task` button, or by a microflow (`set task outcome $Task 'Outcome'`, signed-in
+  user, only when no page is involved — see the rule below) that writes the choice onto the case
+  and then starts the next step with an ordinary `if` on that flag.
+- **A parallel split** = one microflow that starts each branch's step in turn inside ONE
+  transaction (one `call microflow <StartStep>(...)` per branch): a failure rolls every branch
+  back. There is **no join**: each branch is its own record, and "all branches done" is a check the
+  last-finishing branch's completion microflow makes before starting the next step.
+- Cost: the process picture in Studio Pro shows a chain of tasks, not the fork, and these
+  extra microflows cut against §17 (fewer separately-created microflows).
+
+Reproducing BUG-76 / BUG-121 needs an mxcli binary; the ledger entries carry the scripts. The
+field build avoided both rather than hitting them, so this is the workaround, not a new repro.
 
 **`CALL MICROFLOW` inside a workflow:**
 
@@ -535,6 +557,7 @@ mxcli **v0.18.0**, where `DECISION` writes correctly.
 | `v0.18.0`+ | writes correctly; verify what was stored anyway |
 | `v0.20.0` / `v0.21.0` | **resolved 2026-09-08 — a spelling pincer, not a shape.** The two 2026-08-31 probes disagreed because one used bare outcomes and one used qualified ones: bare `'Yes'` passes `mxcli check` and produces the byte-exact `StorageLoadException`; qualified `Module.Enum.Value` is rejected by `MDL-WF03` but loads natively via `exec --no-check` with one `CE0117` (the empty condition). Re-probed on v0.21.0: unchanged. Workaround: qualified spelling + `--no-check`, then pick the expression in Studio Pro (BUG-76, mendixlabs/mxcli#1031) |
 | `v0.24.0` | **split in two, 2026-09-26 (Mendix 11.13.0, a card-disbursement requirements-driven build).** Bare-enum outcome: refused before the write by `MDL-WF03`; forced with `--no-check`, the same `StorageLoadException` (rc 1) — guarded, not fixed. Boolean decision with `true`/`false` outcome keywords on a context-attribute expression: check, exec and native `mx check` 0 errors, `DESCRIBE` shows the expression intact — scriptable. The string-labelled `'1 = 1'` repro below was not re-run; run it before scripting that shape |
+| `v0.32.0-374` | **writes correctly in the qualified spelling, 2026-11-20 (Mendix 11.8.0, a ledger retest).** Enum outcomes `'Module.Enum.Value'` plus an empty `'' -> { }` outcome: check, exec and `mx check` 0 errors, `DESCRIBE` reads them back. The bare `'Draft'` is refused at `check` (MDL-WF03, with the reason) and a missing empty outcome too (MDL-WF06, CE6686). A Boolean decision: 0 errors. Restart safety (BUG-141) was not testable |
 
 Two half-right versions of this warning coexisted for four days from 2026-08-21. One said
 "absolute prohibition, confirmed on v0.17.0" and never learned about the v0.18.0 fix — follow
@@ -592,7 +615,8 @@ then `mxcli docker check` and count `EnumerationValueIdentifier` error lines aga
 pre-existing baseline. Two new ones means BUG-76 is live on that binary. Record the binary
 and the result in BUG-76 either way.
 
-Neither `PARALLEL SPLIT` (§18) nor a lowercase `$workflowContext` inside a decision
+`PARALLEL SPLIT` is not touched by this defect (BUG-76) but has its own, BUG-121 (§18): retest a
+scripted split live before trusting it. A lowercase `$workflowContext` inside a decision
 expression is affected — the latter was BUG-WF03, a separate casing defect, fixed in
 v0.17.0. BUG-WF03 being fixed did **not** make `DECISION` safe on v0.17.0; it fixed the
 expression compiler, not the storage serializer.
@@ -906,6 +930,19 @@ and `false -> { }` outcomes are *both* empty. The workflow computed a boolean an
 away — nothing is decided by the branch. This is easy to miss because it looks structurally
 identical to a real decision point; only reading the outcome *bodies*, not the outcome
 names, reveals it's dead.
+
+**Make Void the default, not the fix.** The smell is not rare. It is what an agent writes when
+nothing stops it: microflow habit says "return a success flag", so the callee is declared
+`returns Boolean` and ends in `return true`. A three-app field project (Mendix 11.13–11.15,
+mxcli v0.28, 2026-11-03) counted **91 both-empty splits in 5 workflows** (33, 5, 38, 4
+and 11), all on a model with mx check 0 errors and green journeys. The project owner had
+flagged it repeatedly in review. Each time, the next generation round brought it back. The
+cleanup changed every such callee to return nothing. After it, the same audit counted 0
+both-empty splits, and happy 30/30, unhappy 27/27 and a 21/21 card gate still passed
+(field report, 2026-11, PR #612). Splits whose
+other branch does real work were kept on purpose. A count of `true -> { }` alone is therefore
+not the metric: the same files still hold 13 one-sided splits, and all 13 are correct.
+The authoring-time rule is preflight STOP row 34.
 
 Two legitimate fixes — pick based on whether the boolean carries real business consequence:
 
@@ -1242,6 +1279,12 @@ exclusive split anywhere. The lesson generalises past the bug: an approval chain
 *human's answer*, and a user task's outcomes already express that. A `DECISION` is for
 branching on *data*. If the first draft of an approval workflow has a split after every task,
 the split is redundant before it is dangerous.
+
+**The opposite failure: one user task for every role.** A task whose every outcome is `jump to`
+itself, with "whose turn" in an attribute read by a targeting microflow, hides the whole chain in
+microflows and gives the inbox one caption for every step. One user task per role or decision point,
+named for it; a jump is for a loop the business names (a return to the owner) — STOP and redesign
+(2026-10-02, a four-role approval prototype, Mendix 11.15).
 
 ### `CE6681` on a dangling jump describes the wrong fault
 

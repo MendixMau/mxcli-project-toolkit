@@ -21,13 +21,13 @@
 # Agents installed into <project>/.claude/agents/. Explicit, NOT a glob over agents/*.md —
 # a glob installs any doc that happens to sit in agents/ as an extra agent, and one without
 # YAML frontmatter is silently broken in the target project.
-MXTK_AGENTS="ba-agent.md architect-agent.md mdl-agent.md gate-agent.md test-agent.md review-agent.md"
+MXTK_AGENTS="ba-agent.md architect-agent.md mdl-agent.md gate-agent.md test-agent.md review-agent.md check-agent.md"
 
 # Stage subsets for init-agents.sh. Their union MUST equal MXTK_AGENTS — asserted below,
 # so a new agent added to MXTK_AGENTS and forgotten here fails loudly at source time
 # instead of quietly never being scaffolded (the exact failure this file was written for).
 MXTK_AGENTS_STAGE_P="ba-agent.md architect-agent.md"
-MXTK_AGENTS_STAGE_BUILD="mdl-agent.md gate-agent.md test-agent.md review-agent.md"
+MXTK_AGENTS_STAGE_BUILD="mdl-agent.md gate-agent.md test-agent.md review-agent.md check-agent.md"
 
 # Scripts copied from toolkit project-bin/ into <project>/bin/, in three groups:
 #   1-7  the crash net            snapshot / restore / guarded exec / SP handling
@@ -129,7 +129,15 @@ MXTK_AGENTS_STAGE_BUILD="mdl-agent.md gate-agent.md test-agent.md review-agent.m
 # runs it per module (informational; see project-bin/mf-canvas-facts.py header).
 # model-scope.py joined on 2026-10-21: it imports mxpatch.py (and through it mxunit_bson.py) from
 # its own directory. It puts back units a write changed only in XPath whitespace (mxcli#1596).
-MXTK_PROJECT_BIN="reload.sh module-close.sh row-groups.sh process-map.js process-map.template.html app-restart.sh test-scratch.sh script-owners.sh describe-baseline.sh assemble-prototype.js prototype-route.js check-prototype-links.js wf-add-path-terminators.py wf-set-call-captions.py model-scope.py mf-canvas-facts.py mxunit_bson.py mxpatch.py _common.sh app-facts.sh _claims.sh snapshot-mpr.sh restore-mpr.sh exec.sh affected-tests.sh look-ledger.sh look-shots.js save-sp.sh restart-sp.sh check-sp-health.sh verify-module.sh harness-scan.sh test-stack-up.sh fixture-manifest.sh check-root-clean.sh lint-gate.sh lint-trend.sh metrics-ledger.sh metrics-trend.sh close-task.sh conformance-check.sh coverage-preflight.sh graph-sweep.sh review-module.sh coherence-cadence.sh build-plan-status.sh progress-report.py done-drift-check.sh page-scope.sh render-improvement-register.sh check-design-portability.sh check-design-reaches-app.sh check-page-shell.sh page-fidelity.js model-stamp.sh verify-model.sh install-project-hooks.sh mx-metadata-note.py session-check.sh constants-audit.sh context-pack.sh check-staged-secrets.sh licence-budget.py"
+# _position.sh joined on 2026-11-17: exec.sh sources it as its sibling (the register's position
+# lines + the one entry-mode tokeniser; bin/lib/entry-mode.sh is a shim onto the same file).
+# row-trailers.sh joined on 2026-12-16 (#969): prints the Row:/Claims: commit trailers; sources _rows.sh and _claims.sh.
+# short-brief.sh joined on 2026-12-16 (#971): prints a per-module just-in-time brief; read-only.
+# _rows.sh joined on 2026-12-15: exec.sh sources it as its sibling (row identity of a write: -- rows: header,
+# --cr, --urgent; warn-only).
+# _design-css.sh joined on 2026-12-10 (#856): check-design-reaches-app.sh sources it as its
+# sibling (which file is the design system stylesheet); gate-check.sh sources the toolkit copy.
+MXTK_PROJECT_BIN="reload.sh review-branch.sh module-close.sh build-tree.py row-groups.sh row-trailers.sh process-map.js process-map.template.html app-restart.sh test-scratch.sh script-owners.sh describe-baseline.sh assemble-prototype.js prototype-route.js check-prototype-links.js wf-add-path-terminators.py wf-set-call-captions.py model-scope.py mf-canvas-facts.py mxunit_bson.py mxpatch.py _common.sh _design-css.sh _position.sh _rows.sh app-facts.sh _claims.sh snapshot-mpr.sh restore-mpr.sh exec.sh idempotence-check.sh persona-preflight.sh affected-tests.sh rollback-scan.sh rollback-scan.py rollback-effects.tsv look-ledger.sh look-shots.js save-sp.sh restart-sp.sh check-sp-health.sh verify-module.sh harness-scan.sh test-stack-up.sh fixture-manifest.sh check-root-clean.sh lint-gate.sh lint-trend.sh metrics-ledger.sh metrics-trend.sh close-task.sh conformance-check.sh coverage-preflight.sh graph-sweep.sh review-module.sh coherence-cadence.sh build-plan-status.sh progress-report.py done-drift-check.sh page-scope.sh render-improvement-register.sh check-design-portability.sh check-design-reaches-app.sh check-page-shell.sh page-fidelity.js model-stamp.sh verify-model.sh install-project-hooks.sh mx-metadata-note.py session-check.sh constants-audit.sh context-pack.sh short-brief.sh check-staged-secrets.sh project-facts.sh security-check.sh demo-login-tiles.sh theme-check.sh mxcli-reports.sh licence-budget.py"
 
 # Files in project-bin/ that are deliberately NOT installed into projects. The reverse check
 # below flags anything named by NEITHER list, so a new file in project-bin/ has to be either
@@ -171,7 +179,7 @@ MXTK_PROJECT_BIN_NOINSTALL="report-disposition-check.sh coverage-check-all.sh ts
 # project that re-runs init loses these fixes and its lint gate goes quietly blind. Re-running
 # sync-project.sh restores them; lint-rules/STOCK-HASHES.txt is what lets it tell a
 # reverted-to-stock file (safe to restore) from one a project deliberately tuned (hands off).
-MXTK_LINT_RULES="conv010_act_microflow_content.star data_change_microflows.star entity_business_key.star conv009_max_microflow_objects.star ux001_confirm_before_destructive.star ux002_decisions_captioned.star err001_error_swallowed.star loop001_expensive_action_in_loop.star perf001_generalization_depth.star perf002_nested_data_widgets.star perf004_npe_system_user_assoc.star txt001_build_words_in_user_text.star txt002_non_iso_date_in_user_text.star ui001_widget_layout_traps.star sec014_external_role_write.star"
+MXTK_LINT_RULES="conv010_act_microflow_content.star data_change_microflows.star entity_business_key.star conv009_max_microflow_objects.star ux001_confirm_before_destructive.star ux002_decisions_captioned.star err001_error_swallowed.star loop001_expensive_action_in_loop.star perf001_generalization_depth.star perf002_nested_data_widgets.star perf004_npe_system_user_assoc.star txt001_build_words_in_user_text.star txt002_non_iso_date_in_user_text.star ui001_widget_layout_traps.star sec014_external_role_write.star mxtk_ai001_genai_without_commons.star"
 # MXTK_LINT_RULES_STOCK — the subset of MXTK_LINT_RULES that `mxcli init` ALSO seeds, i.e. the
 # only files lint-rules/STOCK-HASHES.txt can ever hold a hash for. The ux001/ux002 rules are
 # toolkit-authored: init never writes them, so no stock hash can exist and a coverage check
@@ -217,7 +225,7 @@ MXTK_LINT_RULES_NOINSTALL="README.md STOCK-HASHES.txt STOCK-HASHES-BUNDLED.txt"
 #
 # project.config.template.js is listed separately because it is the one file a project is
 # EXPECTED to edit — installing it over an edited copy would silently revert the port.
-MXTK_PROJECT_TESTS="config.js helpers.js settle.js scope-ensure.js otel.js journey-runner.js named-controls.js journey-runner.selftest.js journey-rung4-scope.test.js monkey.js monkey.selftest.js page-audit.js page-audit-rules.js design-audit.js full-app-walkthrough.js report-normalize.js report-render.js review-report.js demo-polish.js demo-polish.selftest.js example.journey.json"
+MXTK_PROJECT_TESTS="config.js helpers.js settle.js scope-ensure.js otel.js journey-runner.js named-controls.js journey-runner.selftest.js journey-rung4-scope.test.js monkey.js monkey.selftest.js page-audit.js page-audit-rules.js design-audit.js full-app-walkthrough.js report-normalize.js report-render.js review-report.js demo-polish.js demo-polish.selftest.js example.journey.json link-proxy.js exactly-once.js link-proxy.selftest.js demo-coverage.js"
 MXTK_PROJECT_TESTS_TEMPLATE="project.config.template.js"
 
 # Deliberately not installed. Same contract as the lists above.
@@ -480,3 +488,21 @@ _mxtk_manifest_check_walkthroughs() {
   return 1
 }
 _mxtk_manifest_check_walkthroughs
+
+# --- toolkit-owned stubs (check-agent.md) ----------------------------------------------------
+# A template carrying MXTK_OWN_MARKER has no slots a person fills, so is_pure_stub (which keys on
+# an unfilled {{SLOT}}) can never match it and every template edit would stop at "Kept … completed".
+# "Unchanged since install" is recorded, not guessed: the installer writes `<name> <cksum>` into
+# <project>/.claude/agents/.toolkit-owned (a dotfile — Claude Code loads only *.md). sync-project.sh
+# refreshes a marked file only while its cksum still equals the recorded one; any hand edit —
+# including a changed `model:` line — makes it differ, and the file is kept and reported.
+MXTK_OWN_MARKER="TOOLKIT-OWNED"
+mxtk_sum() { cksum < "$1" | awk '{print $1 "-" $2}'; }
+mxtk_own_record() {   # <agents-dir> <file-name>
+  local f="$1/.toolkit-owned"
+  { grep -v "^$2 " "$f" 2>/dev/null || true; echo "$2 $(mxtk_sum "$1/$2")"; } > "$f.tmp" && mv "$f.tmp" "$f"
+}
+mxtk_own_unchanged() {   # <agents-dir> <file-name> — true when the file still matches its record
+  local rec; rec="$(grep "^$2 " "$1/.toolkit-owned" 2>/dev/null | cut -d' ' -f2)"
+  [ -n "$rec" ] && [ "$rec" = "$(mxtk_sum "$1/$2")" ]
+}

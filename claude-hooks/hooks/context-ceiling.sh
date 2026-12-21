@@ -47,7 +47,7 @@ PY="$(resolve_py 2>/dev/null)" || {
 }
 
 input=$(cat)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null)
+tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null | tr -d '\r')
 
 # --- 1. Is this tool one that adds context? -----------------------------
 case "$tool" in
@@ -60,7 +60,7 @@ esac
 # Bash is mixed: the escape route runs through it. Allow the commands that file,
 # inspect, and commit; block the ones that pull new material into context.
 if [ "$tool" = "Bash" ]; then
-  cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
+  cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null | tr -d '\r')
   case "$cmd" in
     *checkpoint.sh*|*close-task.sh*|*gate-check.sh*|*check-root-clean.sh*) exit 0 ;;
     git\ commit*|git\ add*|git\ status*|git\ diff\ --stat*|git\ push*)     exit 0 ;;
@@ -69,8 +69,8 @@ if [ "$tool" = "Bash" ]; then
 fi
 
 # --- 2. Measure context (cached; PreToolUse fires constantly) -----------
-transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null)
-session=$(printf   '%s' "$input" | jq -r '.session_id      // empty' 2>/dev/null)
+transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null | tr -d '\r')
+session=$(printf   '%s' "$input" | jq -r '.session_id      // empty' 2>/dev/null | tr -d '\r')
 [ -n "$transcript" ] && [ -f "$transcript" ] || exit 0
 [ -n "$session" ] || session="unknown"
 
@@ -128,7 +128,7 @@ fi
 [ "$ctx" -ge "$CEILING" ] || exit 0
 
 # --- 3. Fresh checkpoint buys a grace window ----------------------------
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null | tr -d '\r')
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
 root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(pwd)
 

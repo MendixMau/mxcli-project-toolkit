@@ -30,7 +30,7 @@
 #   exec        the BUILD-LOG row's own `steps:` seconds, ending at its time: applied rows -> "exec",
 #               rolled-back rows -> "rework"; the rest of the gap -> "authoring"
 #   boot/test   the verify summary's instrument seconds, ending at its mtime (no timed instrument: skipped)
-#   look        a seen-screenshot read, a LOOK stamp or a module-close report
+#   look        a seen-screenshot read only (a LOOK stamp or module-close report has no start time: its gap is authoring)
 #   authoring   any other commit or blocked exec: agent work between the measured steps
 #   (a measured event occupies [time - its seconds, time]; where that would overlap the previous
 #   event it is clipped, so no second is charged twice.)
@@ -212,7 +212,7 @@ def classify(path):
     kinds, quals = set(), {}
     for ln in txt.splitlines():
         s = re.sub(r"--.*$", "", ln).strip().lower()
-        m = re.match(r"^(create|alter|drop|modify)\s+(?:or\s+(?:modify|replace)\s+)?(?:(?:persistent|non-persistent|view|external)\s+)?(entity|association|enumeration|module|page|microflow|nanoflow|snippet|layout|rule|fragment)\b\s*([a-z_]\w*)?", s)
+        m = re.match(r"^(create|alter|drop|modify)\s+(?:or\s+(?:modify|replace)\s+)?(?:(?:persistent|non-persistent|view|external)\s+)?(entity|association|enumeration|module(?!\s+role)|page|microflow|nanoflow|snippet|layout|rule|fragment)\b\s*([a-z_]\w*)?", s)
         if m:
             kinds.add(m.group(2))
             if m.group(2) != "module" and m.group(3) and m.group(3) not in ("if",):
@@ -221,7 +221,7 @@ def classify(path):
             if q and q.group(1).lower() not in ("system", "administration"):
                 quals[q.group(1)] = quals.get(q.group(1), 0) + 1
         elif s and not s.startswith(("mdl ", "begin", "end", "return", "declare", "$", "retrieve", "if ", "commit", "change", "log", "else", "loop", "set ")):
-            if re.match(r"^(grant|revoke|alter app|alter user|drop user|drop demo|create user|create or modify demo|create scheduled|create demo|alter settings|alter project)", s):
+            if re.match(r"^(grant|revoke|(create|alter|drop) module role|alter app|alter user|drop user|drop demo|create user|create or modify demo|create scheduled|create demo|alter settings|alter project)", s):
                 kinds.add("other")
     if kinds & DOMAIN:
         cls = "domain"
@@ -255,16 +255,20 @@ for e in execs:
 
 loop = os.path.join(root, ".claude", "loop")
 verify_runs = 0
+summaries = 0
 for sub in ("verify", "review"):
     for sm in sorted(glob.glob(os.path.join(loop, sub, "*", "summary.tsv"))):
         txt = rd(sm) or ""
         secs = sum(int(x) for x in re.findall(r"\t(\d+)s\t", txt))
+        summaries += 1
         if secs <= 0:
             continue   # a summary with no timed instrument carries no boot/test time
-        events.append({"t": int(os.path.getmtime(sm)), "kind": "verify", "module": os.path.basename(os.path.dirname(sm)), "own": secs})
+        events.append({"t": int(os.path.getmtime(sm)), "kind": "verify", "module": os.path.basename(os.path.dirname(sm)), "own": secs, "mtime": True})
         verify_runs += 1
 if not verify_runs:
-    notes.append("no .claude/loop/verify|review summary.tsv: boot/test time is not recorded (NOT MEASURED, not zero)")
+    notes.append("boot/test time: NOT MEASURED (%s; scratch-copy test runs by test-scratch.sh record no timing either)" % ("no .claude/loop/verify|review summary.tsv" if not summaries else "%d summary.tsv file(s) hold no timed instrument" % summaries))
+else:
+    notes.append("boot/test time is a LOWER BOUND: each summary.tsv holds only a module's latest verify run (a re-run overwrites it) and scratch-copy test runs record no timing")
 
 # LOOK: seen clusters, stamps, module-close reports
 owed_pages = []
@@ -278,7 +282,7 @@ def norm(s):
 seen_t = []
 sn = rd(os.path.join(loop, "look", "seen.tsv"))
 if sn is None:
-    notes.append("no .claude/loop/look/seen.tsv: screenshot-read LOOK time is not recorded (the stamps still count)")
+    notes.append("LOOK time: NOT MEASURED (no .claude/loop/look/seen.tsv); only LOOK/review stamps are counted, and the gap before a stamp is charged to authoring")
 else:
     for ln in sn.splitlines():
         f = ln.split("\t")
@@ -292,22 +296,23 @@ else:
             seen_t.append(int(f[0]))
 
 def file_time(p):
+    """(time, tracked): a tracked file is dated by its last commit, an untracked one by mtime."""
     rel = os.path.relpath(p, root)
     t = git("log", "-1", "--format=%ct", "--", rel).strip()
-    return int(t) if t.isdigit() else int(os.path.getmtime(p))
+    return (int(t), True) if t.isdigit() else (int(os.path.getmtime(p)), False)
 
 stamps = []
 for p in sorted(glob.glob(os.path.join(root, "design", "ui-reviews", "final-look-*.html")) +
                 glob.glob(os.path.join(root, "docs", "**", "final-look*.html"), recursive=True)):
-    t = file_time(p)
+    t, tracked = file_time(p)
     txt = rd(p) or ""
     va = re.search(r"VALID AT:\s*([0-9a-f]{7,40})", txt)
     stamps.append({"kind": "final-look", "file": os.path.relpath(p, root), "t": t, "valid_at": va.group(1) if va else ""})
-    events.append({"t": t, "kind": "look", "module": "(all)", "own": 0})
+    events.append({"t": t, "kind": "stamp", "module": "(all)", "own": 0, "mtime": not tracked})
 for p in sorted(glob.glob(os.path.join(root, "docs", "progress", "module-close", "*.md"))):
-    t = file_time(p)
+    t, tracked = file_time(p)
     stamps.append({"kind": "module-close", "file": os.path.relpath(p, root), "t": t, "valid_at": ""})
-    events.append({"t": t, "kind": "look", "module": os.path.basename(p)[:-3], "own": 0})
+    events.append({"t": t, "kind": "stamp", "module": os.path.basename(p)[:-3], "own": 0, "mtime": not tracked})
 
 # LOOK cycles: a cluster of screenshot reads (gaps <= GAP) is one cycle; every stamp is one
 seen_t.sort()
@@ -321,6 +326,17 @@ look_cycles = len(clusters) + len(stamps)
 
 # order by START: a measured event began `own` seconds before its time, so a zero-length stamp
 # written at the end of the same run cannot clip it
+# mtime-dated events (untracked verify summaries / module-close reports) are only as good as the file
+# clock: a copy, clone or rsync resets it. Dated later than the last commit plus the gap they are dropped.
+if commits:
+    limit = max(c["t"] for c in commits) + GAP
+    late = [e for e in events if e.get("mtime") and e["t"] > limit]
+    if late:
+        events = [e for e in events if e not in late]
+        notes.append("%d mtime-dated event(s) dropped: dated after the last commit plus the gap (a copy or touch, not build time)" % len(late))
+mt = sum(1 for e in events if e.get("mtime"))
+if mt:
+    notes.append("%d event(s) are dated by file mtime (untracked verify summaries / reports): their position in the timeline is approximate" % mt)
 events.sort(key=lambda e: (e["t"] - (e["own"] if e["kind"] in ("exec-applied", "exec-failed", "verify") else 0), e["t"], 0 if e["kind"] == "look" else 1))
 if not events:
     print("phase-timing: NOT AVAILABLE — no git commits, BUILD-LOG rows or ledgers under %s" % root)

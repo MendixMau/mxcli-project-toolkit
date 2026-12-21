@@ -32,6 +32,9 @@ hasnt() { case "$2" in *"$3"*) bad "$1" "unexpected '$3'" ;; *) ok "$1" ;; esac;
 [ -f "$FIX/git-log.tsv" ] || { echo "fixture missing"; exit 2; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 
+# settime <file> <epoch> — portable mtime (BSD touch has no `-d @epoch`)
+settime() { "$PYB" -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]), int(sys.argv[2])))' "$1" "$2"; }
+
 # build <dir> — replay the captured commits (time, subject, Row trailer) and lay the captured files in
 build() {
   local d="$1" tab sha t subj rows
@@ -41,7 +44,7 @@ build() {
   cp "$FIX/build-plan.md" "$d/architecture/build-plan.md"
   cp "$FIX/final-look.html" "$d/design/ui-reviews/final-look-2026-12-21.html"
   mkdir -p "$d/docs/progress/module-close"; cp "$FIX/module-close-Catalogue.md" "$d/docs/progress/module-close/Catalogue.md"
-  touch -d "@1797822981" "$d/docs/progress/module-close/Catalogue.md"
+  settime "$d/docs/progress/module-close/Catalogue.md" 1797822981
   cp "$FIX/verify-summary.tsv" "$d/.claude/loop/verify/Catalogue/summary.tsv"
   tab="$(printf '\t')"
   while IFS="$tab" read -r sha t subj rows; do
@@ -53,7 +56,7 @@ build() {
     GIT_AUTHOR_DATE="@$t +0000" GIT_COMMITTER_DATE="@$t +0000" git -C "$d" commit -q -m "$msg"
   done < "$FIX/git-log.tsv"
   # the verify summary is untracked and dated by mtime: 03:16:22Z on the captured day
-  touch -d "@1797822982" "$d/.claude/loop/verify/Catalogue/summary.tsv"
+  settime "$d/.claude/loop/verify/Catalogue/summary.tsv" 1797822982
 }
 js() { printf '%s' "$1" | "$PYB" -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$2"; }
 RELEASE_T=1797823357   # the captured 'model: commit pending ... 07-security-nav-seed' commit
@@ -99,6 +102,37 @@ J5="$(bash "$SUT" "$G" --json 2>&1)"; J5b="$(bash "$SUT" "$G" --gap 300 --json 2
 [ "$(js "$J5" "d['totals_s']['waiting']")" = 10198 ] && ok "T5 the 2 h 50 min gap is waiting on a person (10198 s)" || bad "T5 waiting" "$(js "$J5" "d['totals_s']")"
 [ "$(js "$J5b" "d['totals_s']['waiting']")" = 0 ] && ok "T5 --gap 300 absorbs it" || bad "T5 --gap 300" "$(js "$J5b" "d['totals_s']")"
 
+# --- T12 (review 1002 #1) LOOK time: no seen.tsv -> look is 0 and the output says NOT MEASURED; the gap before a stamp is authoring
+[ "$(js "$JO" "d['totals_s']['look']")" = 0 ] && ok "T12 stamps charge no LOOK time" || bad "T12 look" "$(js "$JO" "d['totals_s']")"
+has "T12 LOOK NOT MEASURED note" "$OUT" "LOOK time: NOT MEASURED"
+S="$WORK/seen"; build "$S"; mkdir -p "$S/.claude/loop/look"
+printf '1797823700\t2026-12-21T03:28:20Z\tshots/Loans.Loan_My.png\t1\tx\n1797823760\t2026-12-21T03:29:20Z\tshots/Loans.Loan_My.png\t1\tx\n' > "$S/.claude/loop/look/seen.tsv"
+printf '1797823700\t2026-12-21T03:28:20Z\tLoans.Loan_My\tmdlsource/03-loans.mdl\n' > "$S/.claude/loop/look/owed.tsv"
+JS="$(bash "$SUT" "$S" --json 2>&1)"
+[ "$(js "$JS" "d['look']['screenshot_read_clusters']")" = 1 ] && [ "$(js "$JS" "d['totals_s']['look']")" -gt 0 ] && ok "T12 seen.tsv reads charge LOOK, one cluster" || bad "T12 seen" "$(js "$JS" "(d['look'], d['totals_s'])")"
+
+# --- T13 (#2) boot/test NOT MEASURED when no summary, or a summary with no timed instrument; lower-bound note otherwise
+has "T13 timed summary: lower-bound note" "$OUT" "LOWER BOUND"
+Z="$WORK/notimed"; build "$Z"; printf 'instrument\tverdict\trc\telapsed\tlog\njourneys\tFAULT\t2\t-\t(not run)\n' > "$Z/.claude/loop/verify/Catalogue/summary.tsv"
+OZ="$(bash "$SUT" "$Z" 2>&1)"
+has "T13 untimed summary: NOT MEASURED" "$OZ" "boot/test time: NOT MEASURED (1 summary.tsv file(s) hold no timed instrument"
+Y="$WORK/nosum"; build "$Y"; rm -rf "$Y/.claude/loop/verify"
+has "T13 no summary: NOT MEASURED" "$(bash "$SUT" "$Y" 2>&1)" "boot/test time: NOT MEASURED (no .claude/loop/verify|review summary.tsv"
+
+# --- T14 (#3) `create module role` + a page only is not DOMAIN
+R="$WORK/role"; build "$R"
+printf -- '-- rows: 9\nmdl 1;\ncreate module role Loans.Auditor;\ncreate or modify page Loans.Audit_List ( title: \x27x\x27 ) { };\n' > "$R/mdlsource/10-role-page.mdl"
+printf '| 2026-12-21T03:31:00+0000 | `10-role-page.mdl` | pass | ✅ applied | mxbuild clean · change: ui-only · row: 9 · steps: exec 1s gate 5s |\n' >> "$R/docs/BUILD-LOG.md"
+JR="$(bash "$SUT" "$R" --release-at "$RELEASE_T" --json 2>&1)"
+[ "$(js "$JR" "d['hot_apply']['whole_build']['domain']")" = 3 ] && [ "$(js "$JR" "d['hot_apply']['whole_build_applied_writes']")" = 7 ] && [ "$(js "$JR" "d['hot_apply']['post_release']['other']")" = 3 ] && ok "T14 module role + page is other, not domain (domain stays 3 of 7)" || bad "T14 role" "$(js "$JR" "d['hot_apply']")"
+
+# --- T15 (#4) a summary touched to a later date is dropped with a note, and does not inflate waiting
+W="$WORK/touched"; build "$W"; settime "$W/.claude/loop/verify/Catalogue/summary.tsv" 1798000000
+JW="$(bash "$SUT" "$W" --json 2>&1)"; OW="$(bash "$SUT" "$W" 2>&1)"
+[ "$(js "$JW" "d['totals_s']['waiting']")" = 0 ] && [ "$(js "$JW" "d['totals_s']['boot_test']")" = 0 ] && ok "T15 late-dated summary dropped (waiting 0)" || bad "T15 touched" "$(js "$JW" "d['totals_s']")"
+has "T15 note names the drop" "$OW" "mtime-dated event(s) dropped"
+has "T15 mtime events flagged approximate" "$OUT" "dated by file mtime"
+
 # --- T3b a release exactly at an exec's time: only STRICTLY later writes are post-release (08, 09)
 J3b="$(bash "$SUT" "$P" --release-at 1797823404 --json 2>&1)"
 [ "$(js "$J3b" "d['hot_apply']['post_release_applied_writes']")" = 2 ] && ok "T3b boundary write is not post-release" || bad "T3b boundary" "$(js "$J3b" "d['hot_apply']")"
@@ -107,7 +141,7 @@ J3b="$(bash "$SUT" "$P" --release-at 1797823404 --json 2>&1)"
 # verify run's (62 s ending 03:16:22Z) is clipped to its 8 uncovered seconds: boot/test 62+8 = 70, never 112
 V="$WORK/overlap"; build "$V"; mkdir -p "$V/.claude/loop/verify/Loans"
 printf 'instrument\tverdict\trc\telapsed\tlog\nreview\tPASS\t0\t50s\tx.log\n' > "$V/.claude/loop/verify/Loans/summary.tsv"
-touch -d "@1797822990" "$V/.claude/loop/verify/Loans/summary.tsv"
+settime "$V/.claude/loop/verify/Loans/summary.tsv" 1797822990
 J11="$(bash "$SUT" "$V" --json 2>&1)"
 [ "$(js "$J11" "d['totals_s']['boot_test']")" = 70 ] && ok "T11 overlap clipped: boot/test 70 s, not 112" || bad "T11 overlap" "$(js "$J11" "d['totals_s']")"
 [ "$(js "$J11" "sum(d['totals_s'].values()) - d['span_s']")" = 0 ] && ok "T11 every second charged exactly once (kinds sum to the span)" || bad "T11 sum" "$(js "$J11" "(sum(d['totals_s'].values()), d['span_s'])")"
@@ -150,6 +184,9 @@ mut() {   # $1 name, $2 sed expr, $3 json path, $4 expected-good value, $5 args,
   [ "$v" != "$4" ] && ok "T10 mutant $1 is caught (got '$v', good is '$4')" || bad "T10 mutant $1 SURVIVED" "value still $v"
 }
 mut no-clip 's/if start < cursor:/if False:/' "d['totals_s']['boot_test']" 70 "" "$V"
+mut stamp-is-look 's/"kind": "stamp", "module": "(all)"/"kind": "look", "module": "(all)"/' "d['totals_s']['look']" 0 ""
+mut role-is-domain 's/module(?!\\s+role)/module/' "d['hot_apply']['whole_build']['domain']" 3 "" "$R"
+mut late-kept 's/e\["t"\] > limit\]/False]/' "d['totals_s']['waiting']" 0 "" "$W"
 mut gap-ignored 's/if gap > GAP:/if gap > 10**9:/' "d['totals_s']['waiting']" 10198 "" "$G"
 mut hot-is-everything 's/elif kinds \& HOT and not (kinds - HOT):/elif kinds \& HOT:/' "d['hot_apply']['post_release']['hot']" 1 "--release-at $RELEASE_T"
 mut release-off-by-one 's/e\["t"\] > release\["t"\]\]/e["t"] >= release["t"]]/' "d['hot_apply']['post_release_applied_writes']" 2 "--release-at 1797823404"

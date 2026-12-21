@@ -19,8 +19,9 @@ SUT="${1:-$TK/project-bin/licence-budget.py}"
 FX="$TK/tests/wave2/fixtures/licence-budget"
 PASS=0; FAIL=0
 ok() { echo "  ok   $1"; PASS=$((PASS+1)); }; bad() { echo "  FAIL $1"; FAIL=$((FAIL+1)); }
+. "$TK/bin/lib/portable.sh"; require_py
 T="$(mktemp -d)"; SRV=""; trap '[ -n "$SRV" ] && kill $SRV 2>/dev/null; rm -rf "$T"' EXIT
-python3 - "$T" >/dev/null 2>&1 <<'PY' &
+"$PY" - "$T" >/dev/null 2>&1 <<'PY' &
 import sys, http.server
 T = sys.argv[1]
 class H(http.server.BaseHTTPRequestHandler):
@@ -48,7 +49,7 @@ mk() { # $1 = minutes up; $2 = "trial"|"licensed"
   [ "$2" = licensed ] && sed -i.bak 's/has concurrent user restrictions: true/has concurrent user restrictions: false/' "$T/p/.mxcli/runtime.log"
   return 0
 }
-run() { out="$(python3 "$SUT" "$T/p" "$@" 2>&1)"; rc=$?; }
+run() { out="$("$PY" "$SUT" "$T/p" "$@" 2>&1)"; rc=$?; }
 has() { case "$out" in *"$1"*) return 0;; esac; return 1; }
 
 reply "$FX/runtime_statistics-idle.json"

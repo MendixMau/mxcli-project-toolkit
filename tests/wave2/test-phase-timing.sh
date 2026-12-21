@@ -14,7 +14,7 @@
 #   T11 a commit landing inside an exec's measured window clips it (boot/test 70 s, not 112): nothing charged twice
 #   T10 mutants of the instrument itself must FAIL T1/T3/T5 (the assertions bite)
 #
-#   tests/wave2/test-phase-timing.sh /path/to/project-bin/phase-timing.sh
+# Usage: bash tests/wave2/test-phase-timing.sh /path/to/phase-timing.sh
 
 set -uo pipefail
 SUT="${1:?usage: test-phase-timing.sh /path/to/project-bin/phase-timing.sh}"

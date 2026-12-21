@@ -48,9 +48,9 @@ b=open(sys.argv[1]).read() if sys.argv[1] != "-" else ""
 print(json.dumps([{"number":7,"title":sys.argv[3],"state":"open","body":"pr","pull_request":{"url":"x"}},
                   {"number":5,"title":sys.argv[3],"state":sys.argv[2],"body":b}]))' "$1" "$2" "$TITLE" > "$T/tracker.json"
 }
-run() {  # run <releases-file> <numbers read as open>; sets OUT, RC; clears the write log
+run() {  # run <releases-file> <numbers read as open> [numbers unreadable]; sets OUT, RC; clears the write log
   : > "$GH_LOG"; rm -f "$GH_LOG.body"
-  OUT="$(FX_RELEASES="$1" FX_TRACKER="$T/tracker.json" FX_OPEN="$2" "$SUT" --repo MendixMau/example --watch "$FX/watch.tsv" 2>&1)"; RC=$?
+  OUT="$(FX_RELEASES="$1" FX_TRACKER="$T/tracker.json" FX_OPEN="$2" FX_UNREADABLE="${3:-}" FX_FAIL_TRACKER="${FAIL_TRACKER:-0}" "$SUT" --repo MendixMau/example --watch "$FX/watch.tsv" 2>&1)"; RC=$?
 }
 wrote() { grep -q "^WRITE" "$GH_LOG"; }
 ACT="1061,1224,1227,1229,probe:--reuse-build,probe:mx%20check"
@@ -92,10 +92,16 @@ mk_tracker "$BODY1" open
 run "$T/releases-mixed.json" "1061"
 if [ "$RC" = 0 ] && wrote; then ok "update when a row drops out"; else bad "shrink (rc=$RC)"; fi
 
-echo "case 6: closed tracking issue is reopened, not duplicated"
+echo "case 6: a tracking issue a maintainer closed stays closed for a release alone; reopens only for a NEW actionable row"
 mk_tracker "$B3" closed
 run "$T/releases-mixed.json" ""
-if grep -q "WRITE.*PATCH.*issues/5.*state=open" "$GH_LOG"; then ok "reopened via PATCH"; else bad "reopen $(cat "$GH_LOG")"; fi
+if [ "$RC" = 0 ] && ! wrote; then ok "closed tracker + new release only: no write"; else bad "closed+release wrote (rc=$RC) $(cat "$GH_LOG")"; fi
+mk_tracker "$B4" closed
+run "$T/releases-mixed.json" ""
+if grep -q "WRITE.*PATCH.*issues/5.*state=open" "$GH_LOG" && has "$(cat "$GH_LOG.body")" "Reopened by the weekly check: newly actionable: 1061"; then ok "closed tracker + newly actionable row: reopened by PATCH, text says why"; else bad "reopen $(cat "$GH_LOG")"; fi
+mk_tracker "$BODY1" closed
+run "$T/releases-mixed.json" "1061"
+if [ "$RC" = 0 ] && ! wrote; then ok "closed tracker + a row dropping out: no write"; else bad "closed+shrink wrote"; fi
 
 echo "case 7: release list unreadable -> exit 2, no write"
 mk_tracker "$BODY1" open
@@ -119,6 +125,40 @@ if [ "$RC" = 0 ] && has "$B10" "release=none actionable=1061,1224,1227,1229 " &&
 mk_tracker "$GH_LOG.body" open
 run "$T/releases-nightly-plus.json" ""
 if [ "$RC" = 0 ] && ! wrote; then ok "a new nightly alone does not write"; else bad "nightly churn wrote (rc=$RC)"; fi
+
+echo "case 11: tracking-issue listing fails -> exit 2, nothing written (never a duplicate)"
+mk_tracker "$BODY1" open
+FAIL_TRACKER=1 run "$T/releases-mixed.json" ""
+if [ "$RC" = 2 ] && ! wrote; then ok "listing failure: exit 2, no write"; else bad "listing failure (rc=$RC) $(cat "$GH_LOG")"; fi
+echo 'not json' > "$T/tracker.json"
+run "$T/releases-mixed.json" ""
+if [ "$RC" = 2 ] && ! wrote; then ok "unparseable listing: exit 2, no PATCH of issues/"; else bad "bad listing (rc=$RC) $(cat "$GH_LOG")"; fi
+
+echo "case 12: one upstream issue unreadable -> its previous state is carried, no change, no write"
+mk_tracker "$BODY1" open
+run "$T/releases-mixed.json" "" "1061"
+if [ "$RC" = 0 ] && ! wrote; then ok "transient read failure is not a change"; else bad "transient failure wrote (rc=$RC) $(cat "$GH_LOG")"; fi
+mk_tracker "$B4" open
+run "$T/releases-mixed.json" "" "1061"
+if [ "$RC" = 0 ] && ! wrote; then ok "unreadable row that was not actionable before is not counted"; else bad "unreadable new row counted (rc=$RC)"; fi
+mk_tracker "$BODY1" open
+run "$T/releases-mixed.json" "" "1061 1224"
+if [ "$RC" = 0 ] && ! wrote; then ok "two of five unreadable (not more than half): still carried"; else bad "2/5 unreadable (rc=$RC)"; fi
+
+echo "case 13: more than half of the upstream items unreadable -> exit 2, nothing written"
+mk_tracker "$BODY1" open
+run "$T/releases-mixed.json" "" "1061 1224 1227"
+if [ "$RC" = 2 ] && ! wrote; then ok "3 of 5 unreadable: exit 2, no write"; else bad "3/5 unreadable (rc=$RC) $(cat "$GH_LOG")"; fi
+
+echo "case 14: latest is by semver, not listing order"
+"$PY" -I -c '
+import json,sys
+a=json.load(open(sys.argv[1])); s=[x for x in a if not x["prerelease"]]
+s.reverse()
+json.dump(s,open(sys.argv[2],"w"))' "$T/releases-mixed.json" "$T/releases-rev.json"
+echo '[]' > "$T/tracker.json"
+run "$T/releases-rev.json" ""
+if has "$(tail -1 "$GH_LOG.body")" "release=v0.38.0 "; then ok "v0.38.0 is latest although listed last"; else bad "semver order: $(tail -1 "$GH_LOG.body")"; fi
 
 echo "SCORE: $PASS/$((PASS+FAIL))"
 [ "$FAIL" = 0 ]

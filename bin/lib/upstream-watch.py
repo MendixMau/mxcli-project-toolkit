@@ -48,6 +48,12 @@ def row_id(r):
     return r["upstream"] if r["upstream"] else "probe:" + r["probe"]
 
 
+def semver_key(r):
+    """Descending semver; a tag that is not vX.Y.Z sorts after those, in listed order (sort is stable)."""
+    m = re.match(r"v?(\d+)\.(\d+)\.(\d+)", r.get("tag_name") or "")
+    return (0, -int(m.group(1)), -int(m.group(2)), -int(m.group(3))) if m else (1, 0, 0, 0)
+
+
 def cmd_numbers(a):
     seen = []
     for r in read_watch(a.watch):
@@ -92,6 +98,7 @@ def cmd_decide(a):
     # count for the "new release" signal and for probe search.
     rel = [r for r in raw if not r.get("draft") and not r.get("prerelease")
            and not (r.get("tag_name") or "").startswith("nightly")]
+    rel.sort(key=semver_key)  # newest first by semver; the API lists by creation time
     latest = rel[0].get("tag_name", "") if rel else "none"
     tags = [r.get("tag_name", "") for r in rel]
     prev_rel, prev_act = None, set()
@@ -111,6 +118,7 @@ def cmd_decide(a):
 
     actionable = []  # (id, row, evidence)
     unverified = []
+    carried = []
     for r in read_watch(a.watch):
         ev = None
         if r["upstream"]:
@@ -119,6 +127,11 @@ def cmd_decide(a):
                 ev = issue_evidence(load(p))
             else:
                 unverified.append(r)
+                # a failed read keeps the row's previous state: never a change by itself
+                if row_id(r) in prev_act and not r["probe"]:
+                    carried.append(r)
+                    actionable.append((row_id(r), r, "state carried from the previous run (this week's read of it failed)"))
+                    continue
         if ev is None and r["probe"]:
             # oldest listed release that mentions it = the one that shipped it
             for x in reversed(rel):
@@ -130,10 +143,18 @@ def cmd_decide(a):
 
     cur_act = set(i for i, _, _ in actionable)
     changed = (prev_rel != latest) or (cur_act != prev_act)
+    new_act = cur_act - prev_act
+    # a tracking issue a maintainer closed stays closed unless something NEW became actionable
+    reopen = a.tracker_state == "closed" and changed and bool(new_act)
+    if a.tracker_state == "closed" and not reopen:
+        changed = False
 
     out = []
     out.append("Weekly check of upstream `%s`. This issue is edited in place by `.github/workflows/mxcli-upstream-watch.yml`; never open a second one." % a.upstream)
     out.append("")
+    if reopen:
+        out.append("**Reopened by the weekly check: newly actionable: %s.** (This issue had been closed; it reopens only for a newly actionable item, never for a release alone.)" % ", ".join(sorted(new_act)))
+        out.append("")
     out.append("Latest stable release: **%s** (nightly and other prereleases are ignored; %d of the last %d fetched are stable)" % (latest, len(rel), len(raw)))
     out.append("")
     out.append("## New releases since the last run")
@@ -155,7 +176,7 @@ def cmd_decide(a):
         out.append("- %s**%s**%s: %s. Pick up: %s. Unlocks: %s" % (flag, rid, "", up + ev, ours, r["unlocks"] or "-"))
     if unverified:
         out.append("")
-        out.append("## Could not read upstream state (not counted)")
+        out.append("## Could not read upstream state this run")
         for r in unverified:
             out.append("- upstream #%s (toolkit: %s)" % (r["upstream"], r["waiting"] or "-"))
     out.append("")
@@ -177,6 +198,7 @@ def main():
     p = sub.add_parser("decide")
     for k in ("releases", "watch", "issues-dir", "prev-body", "out-body", "upstream"):
         p.add_argument("--" + k, required=True)
+    p.add_argument("--tracker-state", default="none")
     p.set_defaults(f=cmd_decide)
     a = ap.parse_args()
     a.f(a)

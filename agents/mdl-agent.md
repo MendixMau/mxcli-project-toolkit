@@ -65,8 +65,10 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 | `skills/design-spacing.md` | Writing or reviewing any page or snippet |
 | `skills/learned-stylegallery.md` | Building or using the in-app design gallery |
 | `skills/ui-loop.md` | After every page-building script, and any time the UI looks wrong |
+| `skills/watch-restart.md` | bin/exec.sh printed a `→ Watch:` restart verdict (restart needed, or unknown: restart if behaviour looks stale), or the running app shows a defect right after an exec |
 | `project-bin/check-design-portability.sh` | Before porting ds.css into SCSS, and at the Stage-3 gate |
 | `skills/module-review.md` | Is the module done? Reviewing any module before calling it done |
+| `skills/module-review-look.md` | Performing module-review stage 4, the LOOK |
 | `skills/change-review.md` | Reviewing an M/L change (CR, round, worktree, MR) on an app with a baseline: a read-only agent review of the MDL diff in the background (bin/review-branch.sh --run, verdict in REVIEW.md), no new test runs, only blockers pull work back; optional human pass per push to test/UAT; not for the greenfield build, module-review is the pass there |
 | `project-bin/context-pack.sh` | Dispatching a build step to a helper |
 | `project-bin/security-check.sh` | Before hand-over, before calling a module security-ready, or after any change to roles, access rules or project security |
@@ -118,6 +120,7 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 | `skills/field-run.md` | Driving the whole toolkit pipeline on a real source to find what the written skills don't say |
 | `skills/learned-mdl-cannot-express.md` | Before a wireframe or a design commits to a WIDGET, when a requirement shows a widget to one role and not another, and when a page script hits a parse error that looks like a syntax mistake: the short list of things MDL cannot write at all, and the four-minute probe that answers it at Stage 3 instead of at build time |
 | `skills/learned-css-that-never-applied.md` | A CSS/SCSS or style change that appears to have done nothing (a colour or class that won't show), a focus ring or outline that paints on every page landing or load, or an app still grey after a design port every instrument called green |
+| `skills/css-focus-ring-and-atlas-carriers.md` | Writing a :focus-visible / outline style, or a CSS rule for an Atlas list view, page-body button or timeline that a plain descendant selector does not reach |
 | `skills/learned-detection-gaps.md` | Before trusting a green check/exec/DESCRIBE result as proof, or when a runtime symptom appears over a fully green model |
 | `skills/learned-dg2-patterns.md` | Building or altering any data grid |
 | `skills/learned-file-upload-widget.md` | Putting any file upload / attachment / document field on a page, an uploader page failing mx check with CE0463, or an uploader DESCRIBE that will not re-execute |

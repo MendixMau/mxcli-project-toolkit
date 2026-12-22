@@ -269,25 +269,17 @@ page is still on screen, fails every assertion for the wrong reason, and saves t
 the *intended* page's name. The report then looks like a genuine app defect. That is worse than a
 silent bug — it **manufactures plausible failures** that send you diagnosing the wrong subsystem.
 
-Found 2026-07-30 in a warehouse-management project: twelve "Route List" failures, an entire theory
-about a missing module and a dead mock service — all one nav click that never happened. Caught by a
-human looking at the screenshot, not by the suite.
+Failure: twelve "Route List" failures and a whole theory about a missing module — all one nav click
+that never happened (2026-07-30); the incident and the worked landing guard are in `e2e-harness-base.md`
+§ "UI honesty — moved from testing-shape.md §4a".
 
 ### The seven rules
 
 1. **Every navigation needs a landing guard.** Prove the page changed before asserting anything on
    it. Downstream sections that depend on it check the same flag and **skip**, they do not cascade.
 
-   ```js
-   const onPage = await page.locator(READY_WIDGET).first()
-     .isVisible({ timeout: 8000 }).catch(() => false);
-   step(meta, onPage, 'page loaded',
-        onPage ? 'rendered'
-               : 'nav item not reachable — did NOT navigate; skipping assertions '
-                 + 'rather than testing the previous page');
-   if (!onPage) { await shot(page, meta, `${name}-NOT-REACHED`); }
-   else { /* assertions live here, and only here */ }
-   ```
+   Worked guard (`READY_WIDGET`, `step`, a `-NOT-REACHED` shot): `e2e-harness-base.md` § "UI honesty —
+   moved from testing-shape.md §4a".
 
 2. **Never `.catch(() => {})` a navigation click without checking the outcome.** Swallowing the
    error is fine. Not checking whether it worked is not.
@@ -331,17 +323,14 @@ human looking at the screenshot, not by the suite.
   license caps concurrent sessions.** Once the pool is exhausted the *next* run's login fails as a
   bland **"Sign in failed."** on the login page — indistinguishable from a wrong password, and
   `system$user.failedlogins` stays at **0** because authentication was never reached. Every
-  downstream step then reports as a feature failure. Measured 2026-08-31 on a Mendix 11.13 app: a
-  narrated tour of 16 steps scored 0, with each step labelled `(as (not signed in))`, and the only honest
-  evidence was one line in the runtime log —
-  `ERROR - Connector: ... Maximum number of sessions exceeded! (You are currently using a trial
-  license)`. Sixteen "defects" that were one leaked session pool.
+  downstream step then reports as a feature failure (16 of 16 steps once, from one leaked pool).
   **Guard, two halves, both required:** every probe logs out in a `finally` block
   (`page.goto('<base>/logout')` before closing the context — closing the browser alone does *not*
   release the server-side session); and **before any login failure is reported as a defect, grep the
   runtime log for `Maximum number of sessions exceeded`**. When it is there the verdict is
   `INVALID`/`fault` — the instrument did not run — never `FAIL`. `failedlogins = 0` alongside a
   "Sign in failed." on screen is itself the tell: the credentials were never checked.
+  The measured session-pool run: `e2e-harness-base.md` § "UI honesty — moved from testing-shape.md §4a".
 - **Phone viewports:** a target can be attached and rendered but **below the fold**, where
   `isVisible()` is false and the click is skipped. `scrollIntoViewIfNeeded()` before the visibility
   check.

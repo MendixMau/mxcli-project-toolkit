@@ -153,101 +153,34 @@ things and they find those two and stop, and whatever else is wrong with *this* 
 
 ## What the loop costs — measured
 
-Greenfield pilot, cloud container, mxcli v0.20.0 `run --local --watch` kept warm, 2026-09-04,
-one page script (`create or replace page`, one class changed):
+**Edit → screenshot in hand: about 47 s per page script**, with `run --local --watch` kept warm.
+The measured tables (greenfield pilot 2026-09-04, existing app 2026-10-07) and the CE6083 /
+`form-vertical` finding they surfaced: `process/baseline-incident-history.md` § UI9.
 
-| Step | Time |
-|---|---|
-| `bin/exec.sh` (doctor-quick + check + snapshot + exec + mxbuild gate) | 44 s |
-| watch rebuild + hot-apply (runs *inside* the 44 s — it reacts to the write, not the gate) | 18 s, overlapped |
-| journey to the page + screenshot, warm browser | 3 s |
-| **edit → screenshot in hand** | **~47 s** |
-
-So the look costs under a minute per page script, and the watch surfaced a real error
-(CE6083, a design property the theme does not support) in its own log **before** exec.sh's
-gate reported it — two independent readings of the same build. What the look then showed:
-the "fix" (`Class: 'form-vertical'`) landed in the model, passed the gate, and changed
-nothing on screen, because the theme, not the page, decides the form orientation — the
-first row of the table below, met on the first attempt.
-
-**Keep the app current without rebuilding it.** Same measure on an existing app (field run
-2026-10-07, cloud container, one page change), from exec to the change on screen:
-
-| How the app picks up the change | Time |
-|---|---|
-| `mxcli run --local --watch` kept running (page change) | ~18 s |
-| same, security or navigation change (it restarts itself) | ~60 s |
-| `bin/test-stack-up.sh` → `docker reload --skip-check` | 93 s |
-| restart (`docker run --wait`) | 179 s |
-
+**Keep the app current without rebuilding it.**
 So keep `run --local --watch` running beside the session; `test-stack-up.sh` notices a stale
 Docker app and reloads it, but that path is five times slower. `docker reload --css` does not
 compile SCSS: a `main.scss` edit needs the build.
 
-`test-stack-up.sh` recognises the watch loop as this project's app: `mxcli run --local` (v0.24+)
-writes `.mxcli/run-local.json` beside the `.mpr` while it serves, and a live pid there plus a
-Mendix answer on its port publishes `APP_OWNERSHIP=verified`, `APP_SOURCE=run-local`, so the e2e
-config tests it without `ALLOW_UNVERIFIED_APP=1`. It never reloads or restarts that loop. Started
-without `--watch`, a model edited since boot is reported stale with the restart to run.
+How `test-stack-up.sh` recognises the watch loop (`.mxcli/run-local.json`): `skills/watch-restart.md`.
 
 ## What watch picks up — and what it does not
 
 **Trigger:** `bin/exec.sh` printed `→ Watch: restart needed`, or the running app shows something
-that looks like a defect right after an exec. The timings above make watch look like a complete
-live loop. It is not. In a 20-task UX-fix run over three apps (mxcli v0.26.0, Mendix 11.15,
-2026-10-12) watch silently missed the right-hand column below: about 26 restarts, and several
-diagnosis rounds spent on "defects" that were a stale runtime (#284, #275, #285).
-
-| Watch applies it (~4 s reload) | Watch does NOT apply it — restart the app |
-|---|---|
-| `ALTER PAGE` / `ALTER SNIPPET` edits to an existing page: widgets, captions, classes, visibility | a microflow created, dropped, or dropped and recreated — the old body keeps serving (**v0.26 era; mxcli v0.33.1 hot-applies it, see "Hot fix loop"**) |
-| a new or changed snippet | a new attribute (stored or calculated), a new entity |
-| `create or replace page` of a page that already exists | a GRANT / REVOKE, a new module role or user role |
-| | a new page (`create page`), or a page that gets a `Url` — the route table predates it and the deep link lands on Home |
-| | theme SCSS or theme JS (`themesource/`, `theme/`) — one edit dropped the page bundles (404), another left a 24 px column the model says is 120 |
-
-`bin/exec.sh` runs this table after every applied script (`--watch-compat <script>` alone
-writes nothing): it reads statement heads, checks theme SCSS/JS against the app's boot time, and
-prints `restart needed: <reasons>`, `watch can apply this`, or, for a statement in neither
-column, `unknown — restart if behaviour looks stale`. Advisory only — it never blocks. A `create or replace page` is reported reloadable
-with a note: restart if that page is new, because a script cannot tell new from replaced.
+that looks like a defect right after an exec. Then read `skills/watch-restart.md`: the table of
+what watch applies and what needs a restart (the one `exec.sh` checks against), the stale-runtime
+symptoms, and how `./bin/app-restart.sh` behaves. Watch is not a complete live loop.
 
 **A stale runtime looks like a defect.** Before diagnosing any of these right after an exec,
-restart the app and re-run once:
-- a security error opening a page you just granted;
-- `NoClassDefFoundError` for a widget or Java class;
-- a picker or data-source error on a widget that was just rebound;
-- a deep link that lands on Home (the route table predates the new `Url`);
-- 404s on `dist/...` or `deployment/web/pages/...` after an SCSS or page edit;
-- a microflow that still behaves as before your change;
-- the watch log shows `build failed: ... IO_PathNotFound ... deployment/web/pages/<Module>.<Page>.js`
-  (#285): an SCSS or page edit landed while the previous incremental web build was still running,
-  and the bundler read page bundles that build had just removed. 74 of these in one night, in two
-  of three apps; one took the runtime down mid-suite, the rest left stale or 404ing pages. The
-  failed build does not recover by itself: **restart** (about 40 s). If it happened during a
-  journey sweep, rerun only the journeys that failed after it — they are infrastructure faults,
-  not product failures. Pacing edits so one watch build finishes before the next write lands
-  makes it rarer.
+restart the app and re-run once (the symptom list is in `skills/watch-restart.md`).
 
-**Restart only your own app: `./bin/app-restart.sh`.** It stops only the process that
-`mxcli run --local` recorded for this project (`.mxcli/run-local.json` beside the `.mpr`), with
-that process's own children, never anything found by name or pattern. It starts the app again
-with the same command line, and returns once the port serves `index.html` and the JS bundle
-it loads answers 2xx (exit 0); on failure it names the part that is down. `--probe` checks
-without restarting. It refuses, and stops nothing (exit 3), when there
-is no record, when the record belongs to another project (a copied project carries the
-original's), or when it cannot recover the start command. On Windows, pass `--cmd '<how you
-started it>'` once; it is remembered after that. `--dry-run` says what it would do. A Docker-hosted
-app uses `bin/test-stack-up.sh --restart` instead. This is the one restart an implementer may run
-without the lead (`dispatching.md`).
-
-**Under `mxcli run --local`, restarts matched every "it signs me out" report** in one field app,
-and the trial licence's own 2–4 h stop is a restart too. Before a long suite run `bin/licence-budget.py` and restart first when the batch will not fit. If a human may be using the app, say so
+**Restart only your own app: `./bin/app-restart.sh`** — never anything found by name or pattern.
+A Docker-hosted app uses `bin/test-stack-up.sh --restart` instead. This is the one restart an
+implementer may run without the lead (`dispatching.md`). Before a long suite run `bin/licence-budget.py`
+and restart first when the batch will not fit. If a human may be using the app, say so
 in chat **before** restarting. When a human reports "it keeps signing me out", compare the runtime
-log's `successfully started` lines with the times first: 7 starts in ~90 min of theme work lined up
-with the reports (#337). That is a **timing match**; no session table was inspected, and sessions
-do persist in `System.Session` across a container restart (`measured-claims.md`), so the
-mechanism is open.
+log's `successfully started` lines with the times first. Failure it prevents: about 26 restarts watch silently needed and
+several diagnosis rounds spent on "defects" that were a stale runtime (2026-10-12, #284).
 
 ## Hot fix loop — LOOK rounds and post-release fixes
 

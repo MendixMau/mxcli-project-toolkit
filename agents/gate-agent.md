@@ -84,6 +84,7 @@ This table is your whole list. The baseline table in the project's CLAUDE.local.
 | `skills/sandbox-ab-tool-defect-probe.md` | Suspecting an mxcli/mxbuild tool defect and deciding whether to swap a binary |
 | `skills/restart-sp-reopen-and-hang-detection.md` | Restarting Studio Pro on macOS |
 | `skills/field-run.md` | Driving the whole toolkit pipeline on a real source to find what the written skills don't say |
+| `skills/css-focus-ring-and-atlas-carriers.md` | Writing a :focus-visible / outline style, or a CSS rule for an Atlas list view, page-body button or timeline that a plain descendant selector does not reach |
 | `skills/scriptable-sp-verification.md` | Needing Studio Pro load evidence without a human at the GUI |
 | `skills/learned-local-db-confusion.md` | A runtime test or seed reads/writes data that then is not there (the test wrote a row, the DB query shows nothing), or vice versa |
 | `skills/gate-check-file-locations.md` | gate-check.sh reports a Stage 0 file not found that plainly exists |

@@ -240,9 +240,8 @@ it survives in the transcript.
 points here rather than restating it.**
 
 `AskUserQuestion` is a Claude Code **built-in harness tool**. It is not a package, not an MCP
-server, not a skill, and there is nothing to install. Of the other harnesses `bin/wire-agents.sh`
-wires — all first-class consumers of this toolkit — Codex CLI and Cursor have a picker only in a
-planning mode; Copilot, Windsurf, Continue, Aider and Kiro have none and no way to add one.
+server, not a skill, and there is nothing to install. Which other harness has a picker, and how
+each renders a batch: `skills/asking-mechanics.md`.
 
 So separate the *invariant* from its *rendering*. Three things hold on every agent:
 
@@ -252,15 +251,11 @@ So separate the *invariant* from its *rendering*. Three things hold on every age
    ask and keep working in the same message.
 3. **`ASSUMED` is earned only by asking** and being told "you decide" — never by skipping.
 
-Only (1)'s rendering is tool-specific:
-
-| Harness | How the batch is rendered |
-|---|---|
-| Claude Code, main session | `AskUserQuestion` — clickable options, structured answers; up to 4 questions per call, the tool adds "Other" itself. Also paste the batch as chat text so it survives compaction. |
-| Claude Code subagent (any harness's subagent) | Cannot ask. Ends its report with question blocks (below); the main session renders them. |
-| Codex CLI | `request_user_input` in Plan/Pair mode (1–3 questions, 2–3 options, plus "Other"); in any other mode, numbered markdown. (Checked 2026-11-05, [Codex protocol](https://codex-sdk.hexdocs.pm/Codex.Protocol.RequestUserInput.md).) |
-| Cursor | The clarifying-question picker in Plan Mode; in Agent mode not reliably offered — numbered markdown. (Checked 2026-11-05, [plan mode](https://cursor.com/blog/plan-mode), [forum](https://forum.cursor.com/t/interactive-multiple-choice-prompts-for-agent-decisions/152809).) |
-| Copilot, Windsurf, Continue, Aider, Kiro, anything else | Plain numbered markdown in the chat — `1.` / `2.` / `3. Something else — tell me`. Then stop. |
+Only (1)'s rendering is tool-specific — the per-harness table (`AskUserQuestion` on the Claude Code
+main session, `request_user_input` on Codex, numbered markdown everywhere else) is in `skills/asking-mechanics.md`.
+On the Claude Code main session: `AskUserQuestion`, up to 4 per call (more go numbered in the same
+message; headless `claude -p` has none, so numbered markdown), and also paste the batch as chat text
+so it survives compaction.
 
 Both satisfy the protocol. **Neither is optional**, and the *end-the-turn* half is not
 tool-specific at all — it is the half that actually enforces the gate, and the half a harness
@@ -305,10 +300,9 @@ them clickable (field, 2026-11).
 
 **The main session, on any report carrying `question` blocks:** render them before doing anything
 else. A question a helper returns in prose (an older filled-in stub) is rendered the same way — build
-the options from the prose — never relayed as prose. On Claude Code, where the tool is offered (headless `claude -p` has none — numbered markdown there): one `AskUserQuestion` call with up to 4 blocks (label = text before the
-colon, description = after it; leave out the `Something else` line, the tool adds "Other"; cut a header over 12 characters); more
-than 4, the rest go numbered in the same message. Codex in Plan/Pair mode: `request_user_input`
-(3 per call). Cursor in Plan Mode: its picker. Everywhere else: numbered markdown. Paste the
+the options from the prose — never relayed as prose. Render them with the harness's picker — `AskUserQuestion` on Claude Code, `request_user_input` on
+Codex Plan/Pair — or numbered markdown; the block-to-picker mapping (label, description, per-call
+limits, header cut) is in `skills/asking-mechanics.md`. Paste the
 blocks as text too, then **end the turn**. Never answer a block yourself and never re-dispatch
 with your guess; the answers go back to the subagent on its next dispatch and into the record
 (rule 4).

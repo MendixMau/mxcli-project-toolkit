@@ -193,6 +193,15 @@ Before the retest:
 |---|---|---|---|---|
 | `calculated by` on an attribute | rungs 1–4 **and** BSON looks like a normal attribute unless decoded | live retrieve: value always empty; `SHOW CALLERS` of the microflow: none | Don't use it this mxcli version: stored attribute + explicit compute-change-commit. Verify with a live retrieve (`mxcli oql --direct`, `learned-db-assertions.md` — `mx.data.get` is disabled in the React client) before anything depends on it | BUG-98 |
 
+**Then FIXED on v0.34.0 and v0.35.0** (runtime included) — retested 2026-12-04 on Mendix 11.12.0: `describe`
+shows `calculated by`, `mx check` 0 errors, and an after-startup microflow under `mxcli run --local` read the
+calculated value (`bug-logs/archive-resolved-2026-12-04.md` § BUG-98). The live register row was archived
+here on 2026-12-22 (baseline trim #879). On an mxcli from v0.32.0-374 up to (not including) v0.34.0, this row applies:
+
+| Construct that looks fine | Green through | First oracle that catches it | Rule / fix | Ref |
+|---|---|---|---|---|
+| `calculated by` on an attribute | mxcli older than v0.32.0-374: rungs 1–4, dropped silently; v0.32.0-374 stores it, runtime not retested | live retrieve: value always empty | One live retrieve (`mxcli oql --direct`, `learned-db-assertions.md`) before anything depends on it; older mxcli: stored attribute + explicit compute-change-commit | BUG-98 |
+
 ### `PARALLEL SPLIT` terminator
 
 **FIXED (static) on v0.32.0-374.** The unit holds 4 `EndOfParallelSplitPath` markers. A live run was not possible.

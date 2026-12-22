@@ -6,6 +6,7 @@
 //   node tests/e2e/page-audit.js --static-only      # model-side only, app may be down
 //   node tests/e2e/page-audit.js --page Sales.Order_Detail
 //   node tests/e2e/page-audit.js --positive-control # prove every category can go red
+//   MXTK_MAX_PARALLEL=1 node tests/e2e/page-audit.js  # force the serial sweep (default: N from parallel-budget.js)
 //
 // Output: tests/e2e/artifacts/page-audit.json          (one artifact, per-page sections)
 //         tests/e2e/artifacts/page-audit-control.json  (--positive-control; own file —
@@ -480,6 +481,123 @@ function appStatus() {
   return { port, ownership, source, baseUrl: `http://localhost:${port}` };
 }
 
+// One page visit. `page` is any signed-in page of this app; rows go to a per-page array so that
+// parallel workers cannot interleave them (the caller re-assembles in page order). Top level and
+// exported so a fixture can drive it with a stub page.
+function makeVisitPage(nav, perPage) {
+  return async (page, qn) => {
+    const out = [];
+    const mod = moduleOf(qn);
+    const target = nav.map.get(qn);
+    const shot = path.join(ARTIFACTS, `page-audit-${qn}.png`);
+    const pp = perPage.find((p) => p.page === qn);
+    let navigated = false; let why = null;
+
+    if (!target) {
+      why = `no navigation route to this page in ${nav.source} — it cannot be reached by clicking, so it was not measured`;
+    } else {
+      try {
+        // Click, never page.goto: an overlay or off-canvas toggle that swallows
+        // clicks is invisible to a direct URL, and that bug has shipped here.
+        if (target.group) {
+          const g = page.locator(`.mx-navigationtree >> text="${target.group}"`).first();
+          if (await g.count()) { await g.click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(400); }
+        }
+        // Try every element carrying the label, not just the first. A layout can render
+        // the same item twice (sidebar tree + top menu bar); with the sidebar collapsed
+        // to its 32 px rail the content placeholder covers it, so .first() timed out on
+        // every page while the menu-bar copy was one click away (field run 2026-10-07,
+        // existing app). A trial click finds the one a user could actually click.
+        const items = page.locator(`text="${target.item}"`);
+        await items.first().waitFor({ state: 'attached', timeout: 10000 });
+        let clicked = false; let lastErr = null;
+        for (let i = 0, n = await items.count(); i < n && !clicked; i++) {
+          try {
+            await items.nth(i).click({ trial: true, timeout: 2000 });
+            await items.nth(i).click({ timeout: 5000 });
+            clicked = true;
+          } catch (err) { lastErr = err; }
+        }
+        if (!clicked) throw lastErr;
+        // Page state, not 'networkidle' (a polling client only ends that by timing out,
+        // up to 20 s per page) plus a fixed 600 ms. settle.js; SETTLE_MODE=fixed = old waits.
+        await settle(page, { timeout: 20000, fallbackMs: 600 });
+        navigated = true;
+      } catch (e) {
+        why = `clicking nav item "${target.item}" failed: ${String(e.message).slice(0, 160)}`;
+      }
+    }
+
+    if (!navigated) {
+      out.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
+        category: 'live', severity: 'P2', title: 'page screenshot captured',
+        verdict: 'fault', detail: why,
+        remediation: `Give ${qn} a navigation entry point, or record it as a runtime-only entry in .claude/loop/page-scope.json with the microflow that opens it. A page nobody can click to is unreviewable and probably unreachable for users too.` }));
+      for (const rule of R.LIVE_RULES) {
+        out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+          category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
+          detail: `not measured: ${why}`, cite: rule.cite,
+          remediation: 'Restore a clickable route to this page, then re-run.' }));
+      }
+      return out;
+    }
+
+    await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
+    // Plus the first screen (1440x900) — the shot an agent should LOOK at. A tall
+    // full-page shot is downscaled to ~1024 px high before a model sees it, which
+    // leaves text unreadable; the viewport shot stays legible at ~1.7k tokens.
+    const top = shot.replace(/\.png$/, '.top.png');
+    await page.screenshot({ path: top, fullPage: false }).catch(() => {});
+    const captured = fs.existsSync(shot);
+    if (pp && captured) pp.screenshot = path.relative(ROOT, shot);
+    if (pp && fs.existsSync(top)) pp.screenshotTop = path.relative(ROOT, top);
+    out.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
+      category: 'live', severity: 'P2', title: 'page screenshot captured',
+      verdict: captured ? 'pass' : 'fault',
+      detail: captured ? path.relative(ROOT, shot) : 'screenshot call produced no file',
+      evidence: captured ? [{ type: 'screenshot', path: path.relative(ROOT, shot) }] : [],
+      remediation: captured ? undefined : 'Re-run with the app up; a page with no screenshot has not satisfied R1.' }));
+
+    let probe = null;
+    try { probe = await page.evaluate(DOM_PROBE); }
+    catch (e) { probe = null; why = `DOM probe threw: ${String(e.message).slice(0, 160)}`; }
+    // Mendix 11.18+: an unexpected error's dialog carries an Error ID that also starts its runtime
+    // log line. Additive only — no ID (pre-11.18, modelled message) leaves the probe as it was.
+    if (probe && probe.errorDialog) {
+      probe.errorId = R.extractErrorId(probe.errorDialogText);
+      if (probe.errorId) {
+        let mprAbs = null; try { mprAbs = PROJ.mpr; } catch (e) { /* no .mpr: logs beside ROOT only */ }
+        probe.errorLog = R.findErrorLogLines(probe.errorId, R.runtimeLogCandidates(ROOT, mprAbs));
+        console.log(`    ! ${qn}: runtime error dialog, Error ID ${probe.errorId}`
+          + (probe.errorLog.length ? '' : ' (no readable runtime log carries it — look it up in the runtime log)'));
+        for (const h of probe.errorLog) console.log(`      ${path.relative(ROOT, h.file) || h.file}: ${h.line}`);
+      }
+    }
+
+    for (const rule of R.LIVE_RULES) {
+      if (!probe) {
+        out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+          category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
+          detail: `not measured: ${why}`, cite: rule.cite,
+          remediation: 'Re-run with the app up.' }));
+        continue;
+      }
+      const res = runRule(rule, { qn, module: mod, probe });
+      out.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
+        category: 'live', severity: rule.severity, title: rule.title,
+        verdict: res.verdict, detail: res.notApplicable ? `n/a — ${res.detail}` : res.detail,
+        cite: rule.cite, findings: res.findings.length ? res.findings : undefined,
+        remediation: res.remediation || undefined }));
+      if (res.verdict === 'fail' && pp) {
+        pp.findings.push({ ruleId: rule.id, category: 'live', severity: rule.severity,
+          title: rule.title, detail: res.detail, cite: rule.cite,
+          where: res.findings, remediation: res.remediation });
+      }
+    }
+    return out;
+  };
+}
+
 async function liveSweep(pages, perPage) {
   const app = appStatus();
   const rows = [];
@@ -537,8 +655,13 @@ async function liveSweep(pages, perPage) {
   catch (e) { return faultAll(`playwright is not installed: ${e.message}`); }
 
   const nav = navMapFromModel();
+  let PBprobe = null; try { PBprobe = require('./parallel-budget'); } catch (e) { /* serial */ }
+  const availBefore = PBprobe ? PBprobe.readProbes().availMB : NaN;
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const ctx0 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx0.newPage();
+  const extraContexts = [];
+  let storageState = null;
   fs.mkdirSync(ARTIFACTS, { recursive: true });
 
   try {
@@ -558,116 +681,60 @@ async function liveSweep(pages, perPage) {
     await page.fill('#passwordInput, input[name="password"], #password', signInPass).catch(() => {});
     await page.click('#loginButton, button[type="submit"], .login-button').catch(() => {});
     await page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+    storageState = await ctx0.storageState().catch(() => null);
 
-    for (const qn of pages) {
-      const mod = moduleOf(qn);
-      const target = nav.map.get(qn);
-      const shot = path.join(ARTIFACTS, `page-audit-${qn}.png`);
-      const pp = perPage.find((p) => p.page === qn);
-      let navigated = false; let why = null;
+    const visitPage = makeVisitPage(nav, perPage);
 
-      if (!target) {
-        why = `no navigation route to this page in ${nav.source} — it cannot be reached by clicking, so it was not measured`;
-      } else {
-        try {
-          // Click, never page.goto: an overlay or off-canvas toggle that swallows
-          // clicks is invisible to a direct URL, and that bug has shipped here.
-          if (target.group) {
-            const g = page.locator(`.mx-navigationtree >> text="${target.group}"`).first();
-            if (await g.count()) { await g.click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(400); }
-          }
-          // Try every element carrying the label, not just the first. A layout can render
-          // the same item twice (sidebar tree + top menu bar); with the sidebar collapsed
-          // to its 32 px rail the content placeholder covers it, so .first() timed out on
-          // every page while the menu-bar copy was one click away (field run 2026-10-07,
-          // existing app). A trial click finds the one a user could actually click.
-          const items = page.locator(`text="${target.item}"`);
-          await items.first().waitFor({ state: 'attached', timeout: 10000 });
-          let clicked = false; let lastErr = null;
-          for (let i = 0, n = await items.count(); i < n && !clicked; i++) {
-            try {
-              await items.nth(i).click({ trial: true, timeout: 2000 });
-              await items.nth(i).click({ timeout: 5000 });
-              clicked = true;
-            } catch (err) { lastErr = err; }
-          }
-          if (!clicked) throw lastErr;
-          // Page state, not 'networkidle' (a polling client only ends that by timing out,
-          // up to 20 s per page) plus a fixed 600 ms. settle.js; SETTLE_MODE=fixed = old waits.
-          await settle(page, { timeout: 20000, fallbackMs: 600 });
-          navigated = true;
-        } catch (e) {
-          why = `clicking nav item "${target.item}" failed: ${String(e.message).slice(0, 160)}`;
-        }
+    // Work queue over N workers. Worker 0 is the signed-in `page`; extra workers are contexts that
+    // reuse its storageState, so extra contexts cost no extra Mendix session. N=1 is the serial
+    // loop this file always ran. Results land by index, so the report order never depends on timing.
+    // Every visit is read-only (navigate by click, screenshot, DOM probe), so sharding is safe.
+    const results = new Array(pages.length);
+    let next = 0;
+    const runWorker = async (pg) => {
+      for (;;) {
+        const i = next++;
+        if (i >= pages.length) return;
+        results[i] = await visitPage(pg, pages[i]);
       }
-
-      if (!navigated) {
-        rows.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
-          category: 'live', severity: 'P2', title: 'page screenshot captured',
-          verdict: 'fault', detail: why,
-          remediation: `Give ${qn} a navigation entry point, or record it as a runtime-only entry in .claude/loop/page-scope.json with the microflow that opens it. A page nobody can click to is unreviewable and probably unreachable for users too.` }));
-        for (const rule of R.LIVE_RULES) {
-          rows.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
-            category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
-            detail: `not measured: ${why}`, cite: rule.cite,
-            remediation: 'Restore a clickable route to this page, then re-run.' }));
-        }
-        continue;
-      }
-
-      await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
-      // Plus the first screen (1440x900) — the shot an agent should LOOK at. A tall
-      // full-page shot is downscaled to ~1024 px high before a model sees it, which
-      // leaves text unreadable; the viewport shot stays legible at ~1.7k tokens.
-      const top = shot.replace(/\.png$/, '.top.png');
-      await page.screenshot({ path: top, fullPage: false }).catch(() => {});
-      const captured = fs.existsSync(shot);
-      if (pp && captured) pp.screenshot = path.relative(ROOT, shot);
-      if (pp && fs.existsSync(top)) pp.screenshotTop = path.relative(ROOT, top);
-      rows.push(row({ id: `${INSTRUMENT}/live/screenshot/${qn}`, module: mod, page: qn,
-        category: 'live', severity: 'P2', title: 'page screenshot captured',
-        verdict: captured ? 'pass' : 'fault',
-        detail: captured ? path.relative(ROOT, shot) : 'screenshot call produced no file',
-        evidence: captured ? [{ type: 'screenshot', path: path.relative(ROOT, shot) }] : [],
-        remediation: captured ? undefined : 'Re-run with the app up; a page with no screenshot has not satisfied R1.' }));
-
-      let probe = null;
-      try { probe = await page.evaluate(DOM_PROBE); }
-      catch (e) { probe = null; why = `DOM probe threw: ${String(e.message).slice(0, 160)}`; }
-      // Mendix 11.18+: an unexpected error's dialog carries an Error ID that also starts its runtime
-      // log line. Additive only — no ID (pre-11.18, modelled message) leaves the probe as it was.
-      if (probe && probe.errorDialog) {
-        probe.errorId = R.extractErrorId(probe.errorDialogText);
-        if (probe.errorId) {
-          let mprAbs = null; try { mprAbs = PROJ.mpr; } catch (e) { /* no .mpr: logs beside ROOT only */ }
-          probe.errorLog = R.findErrorLogLines(probe.errorId, R.runtimeLogCandidates(ROOT, mprAbs));
-          console.log(`    ! ${qn}: runtime error dialog, Error ID ${probe.errorId}`
-            + (probe.errorLog.length ? '' : ' (no readable runtime log carries it — look it up in the runtime log)'));
-          for (const h of probe.errorLog) console.log(`      ${path.relative(ROOT, h.file) || h.file}: ${h.line}`);
-        }
-      }
-
-      for (const rule of R.LIVE_RULES) {
-        if (!probe) {
-          rows.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
-            category: 'live', severity: rule.severity, title: rule.title, verdict: 'fault',
-            detail: `not measured: ${why}`, cite: rule.cite,
-            remediation: 'Re-run with the app up.' }));
-          continue;
-        }
-        const res = runRule(rule, { qn, module: mod, probe });
-        rows.push(row({ id: `${INSTRUMENT}/${rule.id}/${qn}`, module: mod, page: qn,
-          category: 'live', severity: rule.severity, title: rule.title,
-          verdict: res.verdict, detail: res.notApplicable ? `n/a — ${res.detail}` : res.detail,
-          cite: rule.cite, findings: res.findings.length ? res.findings : undefined,
-          remediation: res.remediation || undefined }));
-        if (res.verdict === 'fail' && pp) {
-          pp.findings.push({ ruleId: rule.id, category: 'live', severity: rule.severity,
-            title: rule.title, detail: res.detail, cite: rule.cite,
-            where: res.findings, remediation: res.remediation });
-        }
-      }
+    };
+    let PB = null; try { PB = require('./parallel-budget'); } catch (e) { PB = null; }
+    let d = { n: 1, reason: PB ? 'serial: single page' : 'serial: parallel-budget.js not installed' };
+    let perContextMB;
+    if (PB && pages.length > 1 && !storageState) d = { n: 1, reason: 'serial: no storageState to share' };
+    else if (PB && pages.length > 1) {
+      try {
+        const nowMB = PB.readProbes().availMB;
+        const delta = Number.isFinite(availBefore) && Number.isFinite(nowMB) ? availBefore - nowMB : NaN;
+        perContextMB = delta > 50 ? delta : undefined;       // measured: browser + first context + sign-in
+        let mprAbs = null; try { mprAbs = PROJ.mpr; } catch (e) { /* no .mpr */ }
+        const logs = R.runtimeLogCandidates(ROOT, mprAbs).filter((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } });
+        const licence = PB.parseLicence(logs.length ? fs.readFileSync(logs[0], 'utf8') : '');
+        const inUse = licence.kind === 'trial' ? PB.probeSessionsInUse(MXCLI, mprAbs || MPR, ROOT) : 0;
+        d = PB.decide({ probes: PB.readProbes(), perContextMB, items: pages.length, licence, sessionsInUse: inUse, roles: 1, sessionsPerContext: 0 });
+      } catch (e) { d = { n: 1, reason: `serial: budget error ${String(e.message).slice(0, 80)}` }; }
     }
+    let line = `parallel: N=${d.n} (${d.reason})`;
+    const tLive = Date.now();
+    const workers = [runWorker(page)];
+    for (let started = 1; started < d.n; started++) {
+      try {
+        const ok = PB.canStartMore(PB.readProbes(), perContextMB);
+        if (!ok.ok) { line += `; stopped at ${started} contexts: ${ok.why}`; break; }
+        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState });
+        extraContexts.push(ctx);
+        const pg = await ctx.newPage();
+        workers.push((async () => {
+          await pg.goto(`${app.baseUrl}/index.html`, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+          await settle(pg, { timeout: 20000, fallbackMs: 600 });
+          await runWorker(pg);
+        })());
+      } catch (e) { line += `; stopped at ${started} contexts: ${String(e.message).slice(0, 60)}`; break; }
+    }
+    console.log(line);
+    await Promise.all(workers);
+    console.log(`live sweep: ${pages.length} pages in ${((Date.now() - tLive) / 1000).toFixed(1)} s`);
+    for (const r of results) rows.push(...(r || []));
   } finally {
     // Release the Mendix session before closing: a closed browser does NOT free a seat, and a trial
     // licence caps live sessions (speed experiment E2). Same xas `logout` + CSRF token as
@@ -680,6 +747,7 @@ async function liveSweep(pages, perPage) {
         body: JSON.stringify({ action: 'logout', params: {} }) });
       return r.status === 200;
     }).catch(() => false), new Promise((r) => setTimeout(() => r(false), 5000))]);
+    for (const c of extraContexts) await c.close().catch(() => {});
     await browser.close().catch(() => {});
   }
   return { rows, app, reason: null };
@@ -1071,4 +1139,4 @@ if (require.main === module) {
   } catch (e) { console.error(e.stack); process.exitCode = 2; }
 }
 
-module.exports = { auditPageStatic, readCompleteness, worst, lookOrder, DOM_PROBE, PAGE_WIREFRAME };
+module.exports = { makeVisitPage, auditPageStatic, readCompleteness, worst, lookOrder, DOM_PROBE, PAGE_WIREFRAME };

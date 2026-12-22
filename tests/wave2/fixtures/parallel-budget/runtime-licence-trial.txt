@@ -1,0 +1,12 @@
+2026-12-21 03:15:02.306 INFO - LicenseService: PredefinedLicenseService, clear license: This license:
+- is a developer license: true
+- has concurrent user restrictions: true
+- license type: Unspecified
+- runtime mode: Unspecified
+- company: 
+- separate anonymous users: false
+- expiration date: Unspecified
+- components: 
+- products: Map()
+- user limitations: 6 Specified Named
+2026-12-21 03:15:02.306 WARNING - LicenseService: The runtime has been started using a trial license, the framework will be terminated when the maximum time is exceeded!

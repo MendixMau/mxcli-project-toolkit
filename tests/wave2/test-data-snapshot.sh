@@ -43,10 +43,17 @@ case "$*" in
 esac
 echo "psql $*" >> "$CALLS"
 while [ $# -gt 0 ]; do [ "$1" = -f ] && cat "$2" >> "$CALLS"; shift; done
-[ -z "${FAIL_PSQL:-}" ] || exit 3
+[ -z "${FAIL_PSQL:-}" ] || { echo "${PSQL_ERR:-ERROR: stand-in}" >&2; exit 3; }
 SH
 chmod +x "$FAKE"/*
 
+# Stand-ins for a live `mxcli run --local` (its argv is what the script checks) and for
+# app-restart.sh (--between only; the real one is covered by test-app-restart.sh).
+printf '#!/usr/bin/env bash\nwhile :; do sleep 1; done\n' > "$WORK/mxcli"
+bash "$WORK/mxcli" run --local & APP_PID=$!
+trap 'kill "$APP_PID" 2>/dev/null; rm -rf "$WORK"' EXIT
+record() { printf '{\n  "pid": %s,\n  "appPort": %s\n}\n' "${2:-$APP_PID}" "${3:-8080}" > "$1/.mxcli/run-local.json"; }
+unset APP_PORT MXTK_APP_PORT_UNDER_TEST
 mk() {  # $1 = project dir, $2 = kind (golden log), $3 = model dir relative to the project ('' = root)
   local P="$1" M="$1${3:+/$3}"
   mkdir -p "$P/bin" "$M/.mxcli" "$M/deployment/data/files"
@@ -54,6 +61,14 @@ mk() {  # $1 = project dir, $2 = kind (golden log), $3 = model dir relative to t
   cp "$TOOLKIT/project-bin/_common.sh" "$P/bin/"; cp "$SUT" "$P/bin/data-snapshot.sh"
   cp "$GOLD/runtime-log-$2.txt" "$M/.mxcli/runtime.log"
   echo seeded > "$M/deployment/data/files/a.bin"
+  cat > "$P/bin/app-restart.sh" <<'SH'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --between) echo "app-restart between" >> "$CALLS"; rc=0; bash -c "$2" || rc=7; exit "$rc" ;;
+esac
+exit 2
+SH
+  record "$M"
 }
 ds() { local P="$1"; shift; : > "$CALLS"; (cd "$P" && CALLS="$CALLS" PATH="$FAKE:$PATH" bash bin/data-snapshot.sh "$@" 2>&1); }
 calls() { cat "$CALLS"; }
@@ -75,7 +90,7 @@ has "status says kind, database and time" "$(ds "$P" status)" "postgresql '127.0
 OUT="$(cd "$P" && CALLS="$CALLS" FAIL_DUMP=1 DUMP_TAG=two PATH="$FAKE:$PATH" bash bin/data-snapshot.sh snapshot 2>&1)"; RC=$?
 [ "$RC" = 2 ] && grep -q 'DUMP one' "$S/db.dump" && ok "a failed dump exits 2 and keeps the previous snapshot" || bad "failed dump" "$RC $(cat "$S/db.dump" 2>&1)"
 
-echo "-- PostgreSQL: restore (app not running)"
+echo "-- PostgreSQL: restore"
 D="$P/deployment/data/files"
 echo changed > "$D/a.bin"; echo leftover > "$D/b.bin"
 OUT="$(ds "$P" restore)"; RC=$?
@@ -109,6 +124,54 @@ rm "$P/.mxcli/runtime.log"
 refused "no runtime log" "Studio Pro"
 cp "$GOLD/runtime-log-postgresql.txt" "$P/.mxcli/runtime.log"
 
+echo "-- names libpq would read as another server or database"
+odd() {  # $1 = label, $2 = name in the log line, $3 = expected text
+  sed "s#name: '[^']*'#name: '$2'#" "$GOLD/runtime-log-postgresql.txt" > "$P/.mxcli/runtime.log"
+  local out rc; out="$(ds "$P" snapshot)"; rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$CALLS" ] && ok "$1: exit 2, no database tool" || bad "$1" "rc=$rc $(calls)"
+  has "$1: says why" "$out" "$3"
+}
+odd "empty host" ':5432/jreset_probe' "no host"
+odd "empty database name" '127.0.0.1:5432/' "no database name"
+odd "database name with =" '127.0.0.1:5432/host=db.example.invalid' "connection string"
+odd "database name with ://" '127.0.0.1:5432/postgresql://db.example.invalid/x' "connection string"
+cp "$GOLD/runtime-log-postgresql.txt" "$P/.mxcli/runtime.log"
+printf '#!/usr/bin/env bash\necho "env=[${PGHOST:-}${PGHOSTADDR:-}${PGPORT:-}${PGDATABASE:-}${PGSERVICE:-}]" >> "$CALLS"\n' > "$WORK/envdump"
+cp "$FAKE/pg_dump" "$WORK/pg_dump.keep"; sed -i.bak "2i bash '$WORK/envdump'" "$FAKE/pg_dump"; rm -f "$FAKE/pg_dump.bak"
+echo seeded > "$D/a.bin"; : > "$CALLS"; (cd "$P" && CALLS="$CALLS" PGHOST=x PGHOSTADDR=x PGPORT=1 PGDATABASE=x PGSERVICE=x PATH="$FAKE:$PATH" bash bin/data-snapshot.sh snapshot >/dev/null 2>&1)
+has "libpq's PG* location variables never reach the tools" "$(calls)" "env=[]"
+cp "$WORK/pg_dump.keep" "$FAKE/pg_dump"
+
+echo "-- the log alone is not enough: a live run --local app on the port under test"
+untested() {  # $1 = label, $2 = expected text, rest = env assignments
+  local label="$1" want="$2" out rc c; shift 2
+  for c in snapshot restore; do
+    echo changed > "$D/a.bin"; : > "$CALLS"
+    out="$(cd "$P" && env CALLS="$CALLS" PATH="$FAKE:$PATH" "$@" bash bin/data-snapshot.sh $c 2>&1)"; rc=$?
+    [ "$rc" = 2 ] && [ ! -s "$CALLS" ] && [ "$(cat "$D/a.bin")" = changed ] && ok "$label: $c exits 2, touches nothing" || bad "$label $c" "rc=$rc $out"
+  done
+  has "$label: says why" "$out" "$want"
+}
+rm "$P/.mxcli/run-local.json"
+untested "no record (stale log)" "no run --local record"
+record "$P" $$
+untested "record whose pid is not a run" "stale"
+record "$P" "" 8081
+untested "record on another port (runner)" "under test is on port 8080" MXTK_APP_PORT_UNDER_TEST=8080
+untested "record on another port (APP_PORT)" "under test is on port 8080" APP_PORT=8080
+mkdir -p "$P/.claude/loop"; echo 'APP_PORT=8080' > "$P/.claude/loop/stack.env"
+untested "record on another port (stack.env)" "under test is on port 8080"
+record "$P"
+OUT="$(ds "$P" restore)"; [ "$?" = 0 ] && ok "record on the port under test: restores" || bad "matching port" "$OUT"
+rm "$P/.claude/loop/stack.env"
+
+echo "-- out of shared memory names the setting"
+refused "too many tables for one transaction" "max_locks_per_transaction" FAIL_PSQL=1 PSQL_ERR="psql: ERROR:  out of shared memory"
+has "the server's own error is still shown" "$(cd "$P" && CALLS="$CALLS" FAIL_PSQL=1 PSQL_ERR="ERROR:  out of shared memory" PATH="$FAKE:$PATH" bash bin/data-snapshot.sh restore 2>&1)" "ERROR:  out of shared memory"
+: > "$CALLS"
+case "$(cd "$P" && CALLS="$CALLS" FAIL_PSQL=1 PSQL_ERR="ERROR:  other" PATH="$FAKE:$PATH" bash bin/data-snapshot.sh restore 2>&1)" in
+  *max_locks*) bad "another failure names max_locks_per_transaction" ;; *) ok "another failure does not mention it" ;; esac
+
 # A PATH holding only the basic tools: the PostgreSQL client tools are absent.
 BARE="$WORK/bare"; mkdir -p "$BARE"
 for t in bash sh env dirname basename sed grep tail head tr cat mkdir rm mv cp date readlink ls awk find uname sort cut wc pwd; do
@@ -117,15 +180,7 @@ done
 OUT="$(cd "$P" && PATH="$BARE" bash bin/data-snapshot.sh restore 2>&1)"; RC=$?
 if [ "$RC" = 2 ]; then has "missing client tools: exit 2, names the tool" "$OUT" "pg_dump not found"; else bad "missing tools" "rc=$RC $OUT"; fi
 
-echo "-- a running app goes through app-restart.sh --between"
-printf '{}\n' > "$P/.mxcli/run-local.json"
-cat > "$P/bin/app-restart.sh" <<'SH'
-#!/usr/bin/env bash
-case "${1:-}" in
-  --between) echo "app-restart between" >> "$CALLS"; rc=0; bash -c "$2" || rc=7; exit "$rc" ;;
-esac
-exit 2
-SH
+echo "-- restore goes through app-restart.sh --between"
 echo changed > "$D/a.bin"
 OUT="$(ds "$P" restore)"; RC=$?
 [ "$RC" = 0 ] && [ "$(cat "$D/a.bin")" = seeded ] && [ "$(head -1 "$CALLS")" = "app-restart between" ] && ok "restore runs inside the restart" || bad "through restart" "rc=$RC $OUT $(calls)"
@@ -136,7 +191,6 @@ OUT="$(cd "$P" && CALLS="$CALLS" FAIL_PSQL=1 PATH="$FAKE:$PATH" bash bin/data-sn
 grep -q 'app-restart' "$CALLS" && bad "a PostgreSQL snapshot restarted the app" || ok "a PostgreSQL snapshot leaves the app running"
 echo '#!/usr/bin/env bash' > "$P/bin/app-restart.sh"
 has "an app-restart.sh without --between is refused" "$(ds "$P" restore)" "too old"
-rm "$P/.mxcli/run-local.json"
 
 echo "-- HSQLDB"
 H="$WORK/hs"; mk "$H" hsqldb
@@ -147,13 +201,11 @@ echo changed > "$DB/themeprobe.script"; echo x > "$DB/themeprobe.log"
 OUT="$(ds "$H" restore)"; RC=$?
 [ "$RC" = 0 ] && [ "$(cat "$DB/themeprobe.script")" = seeded ] && [ ! -e "$DB/themeprobe.log" ] && [ ! -e "$DB.mxtk-old" ] \
   && ok "restore brings the files back, later log gone" || bad "hsqldb restore" "$OUT"
-[ -s "$CALLS" ] && bad "hsqldb ran a PostgreSQL tool" "$(calls)" || ok "no PostgreSQL tool involved"
+grep -qE '^(pg_|psql)' "$CALLS" && bad "hsqldb ran a PostgreSQL tool" "$(calls)" || ok "no PostgreSQL tool involved"
 echo changed > "$DB/themeprobe.script"; : > "$DB/themeprobe.lck"
 OUT="$(ds "$H" restore)"; RC=$?
 [ "$RC" = 2 ] && [ "$(cat "$DB/themeprobe.script")" = changed ] && ok "an open database (lock file) is refused" || bad "lock" "rc=$RC $OUT"
 rm "$DB/themeprobe.lck"
-printf '{}\n' > "$H/.mxcli/run-local.json"
-printf '#!/usr/bin/env bash\n# --between) stand-in\necho "app-restart between" >> "$CALLS"; bash -c "$2"\n' > "$H/bin/app-restart.sh"
 : > "$CALLS"; OUT="$(ds "$H" snapshot)"; RC=$?
 [ "$RC" = 0 ] && grep -q 'app-restart' "$CALLS" && ok "a running HSQLDB app is stopped for the snapshot too" || bad "hsqldb snapshot restart" "$OUT"
 
@@ -180,6 +232,11 @@ if command -v node >/dev/null 2>&1; then
   has "names the command that creates a snapshot" "$OUT" "./bin/data-snapshot.sh snapshot"
   node -e 'const f=require(process.argv[1]);process.exit(f.aborted==="data restore"&&f.dataRestore.restored===false&&f.results.some(r=>r.name==="preflight: restore-data"&&r.verdict==="INVALID")&&!f.walks.length?0:1)' "$F" \
     && ok "findings: aborted, INVALID, restored false, nothing walked" || bad "aborted findings" "$(cat "$F" 2>&1 | head -c 300)"
+  printf '#!/usr/bin/env bash\necho "$MXTK_APP_PORT_UNDER_TEST" > port; exit 2\n' > "$R/bin/data-snapshot.sh"
+  jr --restore-data >/dev/null
+  [ "$(cat "$R/port" 2>/dev/null)" = 1 ] && ok "the runner passes the port under test to the script" || bad "port passed" "$(cat "$R/port" 2>&1)"
+  rm "$R/port"; OUT="$(cd "$R" && APP_URL=http://app.example.test APP_PORT=1 TEST_USER=demo TEST_PASS=demo APP_PROBE=0 timeout 60 node tests/e2e/journey-runner.js J1.journey.json --restore-data 2>&1)"; RC=$?
+  [ "$RC" = 2 ] && [ ! -e "$R/port" ] && ok "an app under test on another host: nothing restored" || bad "remote app" "rc=$RC $(tail -3 <<<"$OUT")"
   rm "$R/bin/data-snapshot.sh"
   has "no instrument installed is refused, not skipped" "$(jr --restore-data)" "not installed"
 else

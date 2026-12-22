@@ -1999,10 +1999,16 @@ async function tabProblem(tab, L) {
 function restoreData() {
   const dir = [cfg.root, path.dirname(cfg.root)].find((d) => fs.existsSync(path.join(d, 'bin', 'data-snapshot.sh')));
   if (!dir) return { restored: false, detail: 'bin/data-snapshot.sh is not installed — run <toolkit>/bin/sync-project.sh' };
+  // The data restored must be the tested app's: a local address, and its port for the script to
+  // compare with the run --local record.
+  const u = new URL(cfg.baseUrl);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(u.hostname))
+    return { restored: false, detail: `--restore-data: the app under test is ${u.host}, not this machine` };
   console.log('\n=== RESTORE DATA ===');
   const t0 = Date.now();
   const r = require('child_process').spawnSync('bash', ['bin/data-snapshot.sh', 'restore'],
-    { cwd: dir, stdio: 'inherit', env: Object.assign({}, process.env, { PROJECT_ROOT: dir }) });
+    { cwd: dir, stdio: 'inherit', env: Object.assign({}, process.env,
+      { PROJECT_ROOT: dir, MXTK_APP_PORT_UNDER_TEST: u.port || (u.protocol === 'https:' ? '443' : '80') }) });
   const seconds = Math.round((Date.now() - t0) / 100) / 10;
   const restored = r.status === 0;
   DATA_RESTORE = { restored, seconds };

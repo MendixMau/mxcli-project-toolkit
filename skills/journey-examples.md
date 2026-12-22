@@ -336,9 +336,12 @@ Leftovers from the last run change what the next one measures. Seed once, then
 `./bin/data-snapshot.sh snapshot`; `journey-runner.js --restore-data` (serial or `--parallel`) restores it
 before the sign-in and writes `dataRestore: {restored, seconds}` to the findings. Without the flag
 nothing changes. No snapshot, a failed restore, or `--protect-state` on the same run: exit 2, nothing
-walked. It restarts a `run --local` app (PostgreSQL or HSQLDB, localhost only) and **overwrites the
+walked. It restarts a `run --local` app (PostgreSQL or HSQLDB, localhost only; it must be running on
+the port under test) and **overwrites the
 local data**, including anything added by hand since the snapshot. Retake the snapshot after a model
 change that reshapes data. Studio Pro and Docker apps are not supported.
+"out of shared memory" on a large PostgreSQL schema (hundreds of tables; nothing changed): raise
+`max_locks_per_transaction` in `postgresql.conf` and restart PostgreSQL.
 
 ## Requirement pointers
 

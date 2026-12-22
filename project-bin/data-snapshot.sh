@@ -11,14 +11,16 @@
 # WHICH DATABASE: the one the app last connected to, read from the runtime's own line in
 # .mxcli/runtime.log (`run --local`): "ConnectionBus: Database: PostgreSQL ..., name:
 # 'host:port/db'" or "... HSQL Database Engine ..., name: 'db'". Nothing is guessed from settings.
-# Studio Pro and Docker write no such log here, so they are refused.
+# The log can be left over from an earlier run, so snapshot and restore also need a LIVE run --local
+# record on the port under test (APP_PORT, else .claude/loop/stack.env): Studio Pro and Docker apps
+# are refused.
 #   PostgreSQL  pg_dump -Fc, then drop-and-reload of schema public in ONE transaction (a failure
 #               leaves the database as it was). Login: PGUSER / PGPASSWORD, else mxcli's mendix/mendix.
 #               Only localhost / 127.0.0.1 / [::1], or the host MXTK_DB_ALLOW_HOST names exactly.
 #   HSQLDB      a cold copy of deployment/data/database/hsqldb/<db>/.
 # Uploaded files (deployment/data/files) go with either, so a restored FileDocument has its content.
 #
-# A RUNNING APP IS STOPPED for restore (and for an HSQLDB snapshot) and started again, through
+# THE APP IS STOPPED for restore (and for an HSQLDB snapshot) and started again, through
 # app-restart.sh --between, so only the process run --local recorded for this project is touched.
 # A restore under a live runtime is not safe: it holds reserved object-id blocks and cached objects,
 # so ids get reissued after the next boot. A PostgreSQL restore also refuses while anything else is
@@ -75,10 +77,15 @@ FILES="$MPR_DIR/deployment/data/files"
 
 case "$KIND" in
   postgresql)
-    HOSTPORT="${NAME%/*}"; DB="${NAME##*/}"; HOST="${HOSTPORT%:*}"; PORT="${HOSTPORT##*:}"
+    HOSTPORT="${NAME%%/*}"; DB="${NAME#*/}"; HOST="${HOSTPORT%:*}"; PORT="${HOSTPORT##*:}"
     case "$NAME" in */*) ;; *) die "expected host:port/database, got '$NAME'" ;; esac
     case "$PORT" in ''|*[!0-9]*) die "expected host:port/database, got '$NAME'" ;; esac
     HOST="${HOST#[}"; HOST="${HOST%]}"
+    # libpq would fill an empty host or database from its own defaults, and reads a -d holding "=" or
+    # "://" as a connection string that overrides -h: either way another database than the one checked.
+    [ -n "$HOST" ] || die "no host in '$NAME' — not guessing one."
+    [ -n "$DB" ] || die "no database name in '$NAME' — not guessing one."
+    case "$DB" in *=*|*://*) die "database name '$DB' reads as a connection string — refused." ;; esac
     case "$HOST" in
       localhost|127.0.0.1|::1) ;;
       *) [ "${MXTK_DB_ALLOW_HOST:-}" = "$HOST" ] || die "refusing database server '$HOST': local test data only." \
@@ -87,7 +94,7 @@ case "$KIND" in
     for t in pg_dump pg_restore psql; do
       command -v "$t" >/dev/null 2>&1 || die "$t not found on PATH (PostgreSQL client tools)."
     done
-    unset PGHOSTADDR PGSERVICE   # either would override -h
+    unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGSERVICE   # only the checked -h -p -d decide
     export PGUSER="${PGUSER:-mendix}" PGPASSWORD="${PGPASSWORD:-mendix}" PGCONNECT_TIMEOUT=10
     CONN=(-h "$HOST" -p "$PORT" -d "$DB")
     ;;
@@ -102,8 +109,23 @@ if [ "$CMD" = restore ] || [ "$CMD" = _apply ]; then
     "the snapshot is of $(meta kind) '$(meta name)', the app now uses $KIND '$NAME' — not restoring." "$TAKE"
 fi
 
-# A live run --local app: hand over to app-restart.sh, which stops it, runs us again, starts it.
-app_recorded() { [ -f "$MPR_DIR/.mxcli/run-local.json" ]; }
+# The runtime log outlives the run that wrote it: without a live run --local app it may name the
+# database of an app nobody is testing (Docker, Studio Pro). Required before anything is read or
+# written; _take / _apply skip it, they run while app-restart.sh has that app stopped.
+require_tested_app() {
+  local rec="$MPR_DIR/.mxcli/run-local.json" pid port want
+  local start="→ Start the app under test with: ./mxcli run --local -p $(basename "$MPR")   (Studio Pro / Docker are not supported)"
+  [ -f "$rec" ] || die "no run --local record ($rec) — the app is not running under run --local." "$start"
+  pid="$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$rec" | head -1)"
+  port="$(sed -n 's/.*"appPort": *\([0-9][0-9]*\).*/\1/p' "$rec" | head -1)"
+  command -v mxtk_pid_is_mxcli_run >/dev/null 2>&1 || die "bin/_common.sh is too old (no mxtk_pid_is_mxcli_run)." \
+    "→ <toolkit>/bin/sync-project.sh $PROJECT_ROOT"
+  [ -n "$pid" ] && mxtk_pid_is_mxcli_run "$pid" || die "the run --local record is stale: pid ${pid:-?} is not a running mxcli run." "$start"
+  want="${MXTK_APP_PORT_UNDER_TEST:-${APP_PORT:-}}"
+  [ -n "$want" ] || want="$(sed -n 's/^APP_PORT=//p' "$PROJECT_ROOT/.claude/loop/stack.env" 2>/dev/null | head -1 | tr -d '\r"')"
+  [ -z "$want" ] || [ "$port" = "$want" ] || die \
+    "the run --local app is on port ${port:-?}, but the app under test is on port $want — not touching its data." "$start"
+}
 through_restart() {  # $1 = _take | _apply
   local ar; ar="$(dirname "$SELF")/app-restart.sh"
   [ -f "$ar" ] && grep -q -- '--between)' "$ar" || die "bin/app-restart.sh is missing or too old (no --between)." \
@@ -171,8 +193,15 @@ SQL
     # Written to a file first: a half-read dump must not be piped into a transaction that commits.
     pg_restore --no-owner --no-privileges --no-comments -f "$tmp/restore.sql" "$SNAP/db.dump" \
       || die "pg_restore could not read the snapshot — nothing was changed."
-    psql "${CONN[@]}" -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -f "$tmp/drop.sql" -f "$tmp/restore.sql" \
-      || die "the restore failed and was rolled back — the database is unchanged."
+    if ! psql "${CONN[@]}" -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -f "$tmp/drop.sql" -f "$tmp/restore.sql" 2>"$tmp/err"; then
+      cat "$tmp/err" >&2
+      if grep -q 'out of shared memory' "$tmp/err"; then
+        die "the restore failed and was rolled back — the database is unchanged." \
+          "→ Too many tables for one transaction: raise max_locks_per_transaction (postgresql.conf," \
+          "  default 64; try 256), restart PostgreSQL, and restore again."
+      fi
+      die "the restore failed and was rolled back — the database is unchanged."
+    fi
   else
     hsqldb_closed
     [ -d "$SNAP/hsqldb" ] || die "the snapshot holds no hsqldb directory."
@@ -183,8 +212,8 @@ SQL
 }
 
 case "$CMD" in
-  snapshot) if [ "$KIND" = hsqldb ] && app_recorded; then through_restart _take; else take; fi ;;
-  restore)  if app_recorded; then through_restart _apply; else apply; fi ;;
+  snapshot) require_tested_app; if [ "$KIND" = hsqldb ]; then through_restart _take; else take; fi ;;
+  restore)  require_tested_app; through_restart _apply ;;
   _take)    take ;;
   _apply)   apply ;;
 esac

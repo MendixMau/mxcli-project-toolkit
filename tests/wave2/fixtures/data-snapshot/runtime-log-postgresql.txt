@@ -1,0 +1,1 @@
+2026-12-22 09:09:52.381 INFO - ConnectionBus: Database: PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1), name: '127.0.0.1:5432/jreset_probe'

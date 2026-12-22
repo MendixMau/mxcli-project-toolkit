@@ -45,12 +45,16 @@ const path = require('path');
 const H = require(__dirname + '/helpers.js');
 const { settle } = require(__dirname + '/settle.js');
 const O = require(__dirname + '/otel.js');
-const { cfg } = require(__dirname + '/config.js');
+const { cfg, resolveAdmin } = require(__dirname + '/config.js');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const POSITIVE_CONTROL = process.argv.includes('--positive-control');
 // --protect-state: refuse every journey tagged "resetsData": true (see preflight step 0b).
 const PROTECT_STATE = process.argv.includes('--protect-state');
+// --restore-data (opt-in): after preflight, before the sign-in, bring the local test data back to the
+// snapshot `bin/data-snapshot.sh snapshot` saved (the app is restarted). Recorded in the findings.
+const RESTORE_DATA = process.argv.includes('--restore-data');
+let DATA_RESTORE;   // undefined (so absent from the findings) without the flag
 // --assert-landing (or any journey with "assertLanding": true): the landing check after login.
 const ASSERT_LANDING = process.argv.includes('--assert-landing');
 const files = process.argv.slice(2).filter(a => !a.startsWith('--'));
@@ -69,8 +73,12 @@ const PARTIAL = !!(ONLY_ARG || RERUN_ARG);
 // file to exercise the rung-4 SQL builders directly. Without the guard, requiring it
 // would parse the TEST runner's argv, find no journey files and exit(3).
 if (require.main === module && !files.length) {
-  console.error('usage: node tests/e2e/journey-runner.js <journey.json...> [--positive-control] [--out=<file.json>]');
+  console.error('usage: node tests/e2e/journey-runner.js <journey.json...> [--positive-control] [--restore-data] [--out=<file.json>]');
   process.exit(3);
+}
+if (require.main === module && RESTORE_DATA && PROTECT_STATE) {
+  console.error('ERROR --restore-data with --protect-state: one overwrites the app data with the snapshot, the other says to keep it. Pass only one.');
+  process.exit(2);
 }
 
 // ── Verdicts ────────────────────────────────────────────────────────────────
@@ -1987,6 +1995,35 @@ async function tabProblem(tab, L) {
   return null;
 }
 
+// --restore-data: run the project's data-snapshot.sh. Exit status decides; its own lines say why.
+function restoreData() {
+  const dir = [cfg.root, path.dirname(cfg.root)].find((d) => fs.existsSync(path.join(d, 'bin', 'data-snapshot.sh')));
+  if (!dir) return { restored: false, detail: 'bin/data-snapshot.sh is not installed — run <toolkit>/bin/sync-project.sh' };
+  // The data restored must be the tested app's: a local address, and its port for the script to
+  // compare with the run --local record.
+  const u = new URL(cfg.baseUrl);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(u.hostname))
+    return { restored: false, detail: `--restore-data: the app under test is ${u.host}, not this machine` };
+  console.log('\n=== RESTORE DATA ===');
+  const t0 = Date.now();
+  const r = require('child_process').spawnSync('bash', ['bin/data-snapshot.sh', 'restore'],
+    { cwd: dir, stdio: 'inherit', env: Object.assign({}, process.env,
+      { PROJECT_ROOT: dir, MXTK_APP_PORT_UNDER_TEST: u.port || (u.protocol === 'https:' ? '443' : '80') }) });
+  const seconds = Math.round((Date.now() - t0) / 100) / 10;
+  const restored = r.status === 0;
+  DATA_RESTORE = { restored, seconds };
+  if (!restored)
+    return { restored, detail: `--restore-data failed (data-snapshot.sh exit ${r.status ?? r.signal ?? r.error?.code}); ` +
+      'see its lines above. No snapshot yet? Seed the data, then: ./bin/data-snapshot.sh snapshot' };
+  // The restart wrote a new handshake: take the admin port and password from it, not the old one.
+  let mpr = null;
+  try { mpr = cfg.mpr; } catch { /* reported where cfg.mpr is used */ }
+  const a = resolveAdmin({ mprPath: mpr, appPort: cfg.port });
+  Object.assign(cfg, { adminToken: a.token, adminPort: a.port, adminSource: a.source });
+  console.log(`  data restored in ${seconds}s`);
+  return { restored };
+}
+
 // An interrupted run (SIGINT/SIGTERM) writes its findings slot as aborted, with whatever it
 // measured so far. Exiting without writing left the PREVIOUS run's file in the slot, reading
 // as this run — the same stale-slot defect the preflight abort already guards against.
@@ -1999,6 +2036,7 @@ function writeAbortedFindings(reason, extra = {}) {
       baseUrl: cfg.baseUrl, device: DEVICE, positiveControl: POSITIVE_CONTROL,
       results: results.concat(...[...ACTIVE_LANES].map(s => s.results)),
       walks: walks.concat(...[...ACTIVE_LANES].map(s => s.walks)),
+      dataRestore: DATA_RESTORE,
     }, null, 2));
   } catch (e) { console.error(`  ⚠ could not write the aborted findings file: ${e.message}`); }
 }
@@ -2156,6 +2194,18 @@ function journeyIdProblems(loaded, files) {
     process.exit(2);
   }
   DEVICE = deviceLabel(dev.device);
+
+  // After the preflight and device refusals (a run that will abort must not overwrite data first),
+  // before the sign-in (the restore restarts the app, which ends every session).
+  if (RESTORE_DATA) {
+    const r = restoreData();
+    if (!r.restored) {
+      console.log(`\n=== SUMMARY ===\n  ABORTED before the run — ${r.detail}. 0 of ${journeys.length} journeys walked.`);
+      results.push({ rung: 'setup', name: 'preflight: restore-data', verdict: 'INVALID', detail: r.detail, requirement: '' });
+      writeAbortedFindings('data restore');
+      process.exit(2);
+    }
+  }
 
   // Before the sign-in, so the session count does not already hold this run's own seat.
   const parallel = par.on ? planParallel(LANES, journeys, par.max) : null;
@@ -2486,6 +2536,7 @@ function journeyIdProblems(loaded, files) {
     baseUrl: cfg.baseUrl, device: DEVICE, positiveControl: POSITIVE_CONTROL, mutants, results, walks,
     appDown, appDiedIn, namedControlGaps: CONTROL_GAPS, partial,
     parallel: timing,   // undefined (so absent) without --parallel
+    dataRestore: DATA_RESTORE,
   }, null, 2));
   console.log(`  findings → ${path.relative(cfg.root, out)}`);
   // The screenshots this run took are LOOK evidence for the pages they reached (look-ledger.sh

@@ -253,6 +253,9 @@ So separate the *invariant* from its *rendering*. Three things hold on every age
 
 Only (1)'s rendering is tool-specific — the per-harness table (`AskUserQuestion` on the Claude Code
 main session, `request_user_input` on Codex, numbered markdown everywhere else) is in `skills/asking-mechanics.md`.
+On the Claude Code main session: `AskUserQuestion`, up to 4 per call (more go numbered in the same
+message; headless `claude -p` has none, so numbered markdown), and also paste the batch as chat text
+so it survives compaction.
 
 Both satisfy the protocol. **Neither is optional**, and the *end-the-turn* half is not
 tool-specific at all — it is the half that actually enforces the gate, and the half a harness

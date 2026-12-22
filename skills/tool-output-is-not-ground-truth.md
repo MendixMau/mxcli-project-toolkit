@@ -231,8 +231,10 @@ Two corollaries (the defects behind each: `process/baseline-incident-history.md`
 - **A checker that only ever exits non-zero is as useless as one that only ever exits 0.** Both
   real ledgers in the repo were dirty, so "exit 1" proved nothing about the pass path. Build a
   minimal *positive control* — a fixture that must exit 0 — before believing the checker works.
-- **Exercise the failure branch of your own fix.** Two defects once lived only there, with both
-  pass paths green. The failure path is where
+- **Exercise the failure branch of your own fix.** Two defects once lived only there: a
+  gate-check message that spliced an em-dash into a variable name (`$remaining—`, fatal under
+  `set -u` on byte-oriented bash 3.2), and an `exec.sh` verdict claiming "the gate is clean" on a
+  run where the gate had been *skipped*. Both pass paths were green. The failure path is where
   error-reporting code lives, and it is the path nobody runs.
 
 **A count of zero and an exit code are two facts, not one.** An exec gate read 0 `Error` entries

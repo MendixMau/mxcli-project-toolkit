@@ -104,10 +104,10 @@ else
 fi
 
 # Wiring, by inspection of the shipped source.
-grep -qF "await H.launchBrowser({ contextOptions: contextOptions(dev.device) })" "$SUT" \
+grep -qF "await H.launchBrowser({ contextOptions: contextOptions(dev.device)" "$SUT" \
   && awk '/const dev = runDevice\(journeys/{d=1} d&&/process\.exit\(2\)/{e=1} e&&/H\.launchBrowser\(/{l=1} END{exit !l}' "$SUT" \
   && ok "the device is decided (exit 2 on a problem) before the browser opens" || bad "device not wired before launch"
-awk '/RELEASE = async/{r=1} r&&/ensureOnline\(page\)/{o=1} o&&/H\.logout\(page\)/{l=1} END{exit !l}' "$SUT" \
+awk '/RELEASE = async/{r=1} r&&/ensureOnline\(page\)/{o=1} o&&/H\.logout\(/{l=1} END{exit !l}' "$SUT" \
   && ok "the sign-out goes back online first (an offline logout leaks a session)" || bad "release does not go online before logout"
 [ "$(grep -c 'await endJourneyEnv(page, ' "$SUT")" -ge 2 ] && ok "every walk and every mutant ends with endJourneyEnv (online, position cleared)" || bad "endJourneyEnv not called after walks and mutants"
 

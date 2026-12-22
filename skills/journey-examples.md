@@ -296,6 +296,38 @@ declared state is rebuilt. It prints `PARTIAL RUN … N of M journeys` and write
 result: run the whole suite at module done, build complete and before deploy. An aborted or missing
 findings file exits 2 ("run the journeys in full first"); an unknown `--only` id exits 2 naming it.
 
+## Running journeys in parallel
+
+`--parallel` (or `--parallel=N`, a ceiling) runs journeys that cannot disturb each other as tabs of the
+one signed-in context, against one running app; the rest follow serially. Use it when a full run is slow
+and most journeys only read, or write different entities. Without the flag nothing changes. N comes from
+`parallel-budget.js` (cores, RAM, load, trial seat budget: tabs share one seat); any doubt prints
+`parallel: N=1 (reason)` and runs serially. One run is still one persona.
+
+**Lane rules** (`journey-lanes.js`), on any doubt apart:
+
+- A shared `requires` / `leaves` / `consumes` token keeps the declared order (two `requires` may overlap).
+- Journeys writing the same entity, or writing what another reads in SQL, never overlap. Writes come from
+  `data.creates`, `data.assocMustBeSet` and the optional `"writes": ["Module.Entity"]`. Add `writes` for
+  anything else a journey changes (an approve button changes a row no `data` block names).
+- A journey that clicks or types and names no write target never overlaps a writer or a journey that
+  reads. A read-only one says so with `"writes": []`.
+- A journey that asserts screen content and runs no SQL never overlaps a writer until it says what it
+  reads: `"reads": ["Module.Entity"]` (`[]` = nothing another journey could change). A journey with SQL
+  adds to `reads` whatever else its screen shows.
+
+**Serial tail**, after the waves: `resetsData`; `"countsTotals": true` (it asserts a total on screen or in
+OQL); any `spans` claim (a trace window holds every tab's microflows); offline/online and geolocation
+(context-wide); and any later journey that conflicts with a tail journey. A suite made of trace claims
+gains nothing. A `resetsData` journey moves after journeys that followed it without depending on it:
+give those that need the fresh data a `requires` token it `leaves`.
+
+Findings add `wave` and `lane` per row and a `parallel` block with each wave's wall-clock. A tab that
+meets `Maximum number of sessions exceeded` is INVALID and says so: rerun serially. A FAIL seen only under
+`--parallel` is checked with a serial `--only` run before it counts as a finding; if serial passes, a
+`writes`, `reads` or `countsTotals` declaration is missing. A tab that loses the shared session (a
+journey signed out) is INVALID too.
+
 ## Requirement pointers
 
 Format: `<BRD id>#<RFC 6901 JSON Pointer>`, e.g. `F101#/useCases/0/mainFlow/6`, resolving into

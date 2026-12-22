@@ -310,17 +310,23 @@ and most journeys only read, or write different entities. Without the flag nothi
 - Journeys writing the same entity, or writing what another reads in SQL, never overlap. Writes come from
   `data.creates`, `data.assocMustBeSet` and the optional `"writes": ["Module.Entity"]`. Add `writes` for
   anything else a journey changes (an approve button changes a row no `data` block names).
-- A journey that clicks or types and names no write target never overlaps a writer or a SQL-reading
-  journey. A read-only one says so with `"writes": []`.
+- A journey that clicks or types and names no write target never overlaps a writer or a journey that
+  reads. A read-only one says so with `"writes": []`.
+- A journey that asserts screen content and runs no SQL never overlaps a writer until it says what it
+  reads: `"reads": ["Module.Entity"]` (`[]` = nothing another journey could change). A journey with SQL
+  adds to `reads` whatever else its screen shows.
 
 **Serial tail**, after the waves: `resetsData`; `"countsTotals": true` (it asserts a total on screen or in
 OQL); any `spans` claim (a trace window holds every tab's microflows); offline/online and geolocation
-(context-wide); and anything sharing state with a tail journey. A suite made of trace claims gains nothing.
+(context-wide); and any later journey that conflicts with a tail journey. A suite made of trace claims
+gains nothing. A `resetsData` journey moves after journeys that followed it without depending on it:
+give those that need the fresh data a `requires` token it `leaves`.
 
 Findings add `wave` and `lane` per row and a `parallel` block with each wave's wall-clock. A tab that
 meets `Maximum number of sessions exceeded` is INVALID and says so: rerun serially. A FAIL seen only under
 `--parallel` is checked with a serial `--only` run before it counts as a finding; if serial passes, a
-`writes` or `countsTotals` declaration is missing.
+`writes`, `reads` or `countsTotals` declaration is missing. A tab that loses the shared session (a
+journey signed out) is INVALID too.
 
 ## Requirement pointers
 

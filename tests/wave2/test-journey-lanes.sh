@@ -67,6 +67,16 @@ out('declared-none', plan([J('a', { writes: [] }, click), J('b', { writes: [] },
 out('state-unknown', plan([J('a', { leaves: ['x'] }), J('b', {}, click)]).waves);
 out('order-kept', plan([w('a', 'M.A'), w('b', 'M.A'), w('c', 'M.A')]).waves);
 
+out('tail-data', plan([J('mk', { step: { spans: { ordered: ['M.ACT'] }, data: { creates: 'M.Order' } } }, click), J('verify', { outcome: { sql: 'SELECT COUNT(*) AS n FROM M.Order' } }), J('free')]));
+const screen = (id, extra = {}) => J(id, { step: { ui: { ready: '.x', textPresent: ['1 order'] } }, ...extra });
+out('screen-vs-writer', plan([screen('s'), w('a', 'M.Order')]).waves);
+out('writer-vs-screen', plan([w('a', 'M.Order'), screen('s')]).waves);
+out('screen-vs-reader', plan([screen('s'), screen('t'), J('r')]).waves);
+out('reads-disjoint', plan([screen('s', { reads: ['M.Item'] }), w('a', 'M.Order')]).waves);
+out('reads-same', plan([screen('s', { reads: ['M.Order'] }), w('a', 'M.Order')]).waves);
+out('reads-none', plan([screen('s', { reads: [] }), w('a', 'M.Order')]).waves);
+out('reads-vs-undeclared', plan([J('u', {}, click), screen('s', { reads: ['M.Item'] })]).waves);
+out('space', [L.parseParallelArg(['a.journey.json', '--parallel', '3']).error, !!L.parseParallelArg(['--parallel', 'a.journey.json']).error]);
 out('arg', [L.parseParallelArg([]), L.parseParallelArg(['--parallel']).on, L.parseParallelArg(['--parallel=3']).max, !!L.parseParallelArg(['--parallel=0']).error, !!L.parseParallelArg(['--parallel=x']).error]);
 const probes = { ok: true, cores: 8, load1: 0.1, availMB: 8000, swapUsedMB: 0 };
 const three = [J('a'), J('b'), J('c')];
@@ -87,6 +97,8 @@ out('nothing', (() => { const d = L.decideParallel([J('a', { resetsData: true })
 const rows = () => [{ rung: 'ui', name: 'a', verdict: 'PASS', detail: '' }, { rung: 'ui', name: 'b', verdict: 'FAIL', detail: 'x' }];
 let r = rows(); out('seat-page', [L.markSeatExhaustion(r, 'Maximum number of sessions exceeded!'), r.map((x) => x.verdict), /PARALLEL: Maximum number of sessions exceeded/.test(r[1].detail)]);
 r = rows(); r[1].detail = 'maximum number of sessions exceeded'; out('seat-detail', [L.markSeatExhaustion(r, ''), r[1].verdict]);
+r = rows(); out('lost', [L.markSessionLost(r, 'PARALLEL: the shared session was lost'), r.map((x) => x.verdict), r[1].sessionLost]);
+r = rows(); out('not-lost', [L.markSessionLost(r, null), r[1].verdict]);
 r = rows(); out('seat-none', [L.markSeatExhaustion(r, 'Something else'), r[1].verdict]);
 // The runner's own wiring of the real budget script: this machine's probes, the captured trial log.
 process.env.MXTK_SESSIONS_IN_USE = '5';
@@ -112,7 +124,7 @@ chk read-write '[["b"],["a"]]' "a journey writing what an earlier one reads runs
 chk literal '[["a","b"]]' "an entity name inside a SQL string literal is not a read"
 chk reset '{"waves":[["b","c"]],"tail":["a:resetsData"]}' "resetsData goes to the serial tail"
 chk totals '{"waves":[["b","c"]],"tail":["a:countsTotals"]}' "countsTotals goes to the serial tail"
-chk tail-dependency '{"waves":[["d","e"]],"tail":["a:resetsData","b:shares state with serial journey a","c:shares state with serial journey a"]}' "a journey depending on a tail journey follows it into the tail"
+chk tail-dependency '{"waves":[["d","e"]],"tail":["a:resetsData","b:after serial journey a: shared requires/leaves/consumes state","c:after serial journey a: shared requires/leaves/consumes state"]}' "a journey depending on a tail journey follows it into the tail"
 chk spans '["a:trace claim (spans)"]' "a trace claim goes to the serial tail (a trace window holds every tab)"
 chk offline '["a:offline/online","b:geolocation","c:offline/online"]' "context-wide effects go to the serial tail"
 chk undeclared-vs-writer '[["u"],["a"]]' "an undeclared writer never runs beside a writer"
@@ -122,6 +134,15 @@ chk undeclared-vs-reader '[["u","r"]]' "an undeclared writer may run beside a sc
 chk declared-none '[["a","b"]]' '"writes": [] declares a clicking journey read-only'
 chk state-unknown '[["a"],["b"]]' "a journey that leaves a state and names no entity is an undeclared writer"
 chk order-kept '[["a"],["b"],["c"]]' "conflicting journeys keep their declared order"
+
+chk tail-data '{"waves":[["free"]],"tail":["mk:trace claim (spans)","verify:after serial journey mk: both touch m.order"]}' "a later verifier of what a tail journey writes follows it into the tail"
+chk screen-vs-writer '[["s"],["a"]]' "a screen claim that names no reads never runs beside a writer"
+chk writer-vs-screen '[["a"],["s"]]' "... in either order"
+chk screen-vs-reader '[["s","t","r"]]' "screen readers still run together"
+chk reads-disjoint '[["s","a"]]' '"reads" of another entity: beside the writer'
+chk reads-same '[["s"],["a"]]' '"reads" of the written entity: apart'
+chk reads-none '[["s","a"]]' '"reads": [] : beside any writer'
+chk reads-vs-undeclared '[["u"],["s"]]' "declared reads stay apart from an undeclared writer"
 
 echo "B. go / no-go"
 chk arg '[{"on":false,"max":null},true,3,true,true]' "--parallel[=N] parsing; N must be a positive integer"
@@ -141,10 +162,13 @@ has nothing 'no two journeys may run together' "nothing to overlap: serial, and 
 case "$(get wired)" in
   '[1,"serial: trial runtime: 6 sessions - 5 in use'*|'[1,"serial: load '*|'[1,"serial: swap '*|'[1,"serial: no RAM/load probe'*) ok "the runner reads the trial licence from the runtime log and the sessions in use" ;;
   *) bad "planParallel wiring" "$(get wired)" ;; esac
+chk space '["--parallel 3: write --parallel=3 (a bare number reads as a journey file)",false]' "--parallel 3 (space) is refused by name; a file after --parallel is not"
 echo "C. seat exhaustion"
 chk seat-page '[1,["PASS","INVALID"],true]' "a tab showing the session cap turns non-PASS rows INVALID and says so"
 chk seat-detail '[1,"INVALID"]' "the message in a row detail counts too"
 chk seat-none '[0,"FAIL"]' "any other page leaves the verdict alone"
+chk lost '[1,["PASS","INVALID"],true]' "a lost shared session turns non-PASS rows INVALID"
+chk not-lost '[0,"FAIL"]' "a session still there leaves the verdict alone"
 
 # ── D: the real runner against a stand-in app ────────────────────────────────
 echo "D. the runner, real browser, stand-in app"
@@ -165,16 +189,25 @@ http.createServer((q, s) => {
     const id = 's' + (++stats.logins); sessions.add(id); served = 0;
     s.writeHead(302, { 'set-cookie': `sid=${id}; Path=/`, location: '/' }); s.end(); return;
   }
-  if (q.url === '/xas/') { sessions.delete(sid(q)); s.end('{}'); return; }
+  if (q.url === '/ping') { fs.writeFileSync(__dirname + '/pinged', ''); s.end(); return; }
+  if (q.url === '/xas/') {
+    // `slowout`: a slow logout that only takes effect if the browser is still there to receive it.
+    if (!fs.existsSync(__dirname + '/slowout')) { sessions.delete(sid(q)); s.end('{}'); return; }
+    let gone = false; s.on('close', () => { gone = !s.writableEnded; });
+    setTimeout(() => { if (!gone) { sessions.delete(sid(q)); s.end('{}'); } }, 4000); return;
+  }
   s.setHeader('content-type', 'text/html'); s.setHeader('cache-control', 'no-store');   // else Chromium queues same-URL GETs
   if (q.url.startsWith('/login') || !sessions.has(sid(q)))
     return s.end('<form method="post" action="/login"><input type="text" id="usernameInput"><input type="password" id="passwordInput"><button id="loginButton" type="submit">in</button></form>');
   if (q.url === '/' && fs.existsSync(__dirname + '/capped') && ++served > 1) return s.end('<div class="mx-page">Maximum number of sessions exceeded!</div>');
+  if (fs.existsSync(__dirname + '/slowhome')) return s.end("<div>loading</div><script>window.mx={session:{sessionData:{csrftoken:'t'}}};</script>");
   stats.open++; stats.maxOpen = Math.max(stats.maxOpen, stats.open);
   s.flushHeaders();   // headers first: Chromium holds a second same-URL GET until the first has them
   setTimeout(() => {
     stats.open--;
     s.end(`<div class="mx-page"><div class="mx-name-home">home</div>
+<button class="mx-name-ping" onclick="fetch('/ping')">ping</button>
+<button class="mx-name-out" onclick="fetch('/xas/',{method:'POST'})">out</button>
 <button class="mx-name-go" onclick="setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div class=mx-name-done>done</div>'),300)">go</button></div>
 <script>window.mx={session:{sessionData:{csrftoken:'t'}}};</script>`);
   }, 250);
@@ -251,6 +284,60 @@ else
   grep -q 'PARALLEL: Maximum number of sessions exceeded' "$WORK/tests/e2e/artifacts/journey-findings.json" \
     && ok "the INVALID row says parallelism ran out of seats" || bad "seat message missing" "$(tail -3 <<<"$PAR")"
   [ "$(stat_of live)" = 0 ] && ok "capped run: no session left" || bad "session left" "$(stat_of live)"
+  rm -f "$WORK/capped"
+
+  # OQL in a lane must not block the other tabs. The stand-in mxcli answers lane A's seed only after
+  # lane B's click reaches the app, and Node can only send that click if its event loop is free.
+  cat > "$WORK/mxcli" <<'EOF'
+#!/usr/bin/env bash
+sql="${!#}"
+case "$sql" in
+  *System.Session*) echo '[{"n":0}]' ;;
+  *M.Gate*) for _ in $(seq 1 80); do [ -f "$(dirname "$0")/pinged" ] && { echo '[{"n":1}]'; exit 0; }; sleep 0.1; done; echo '[]' ;;
+  *"AS w "*) echo '[{"w":1}]' ;;
+  *) echo '[{"n":1}]' ;;
+esac
+EOF
+  chmod +x "$WORK/mxcli"; mkdir -p "$WORK/oql"
+  printf '%s' '{"id":"A","seeds":[{"name":"g","sql":"SELECT g.Nr AS n FROM M.Gate AS g"}],"steps":[{"name":"check","actions":[],"data":{"creates":"M.Item","delta":0,"scope":{"newRowsBy":"id"},"assocMustBeSet":[{"assoc":"M.Item_Box","target":"M.Box","mustPointAt":{"attr":"Nr","value":"{{g}}"}}],"oql":[{"label":"one item","sql":"SELECT COUNT(*) AS n FROM M.Item","expect":1}]}}],"outcome":{"sql":"SELECT COUNT(*) AS n FROM M.Item","expect":1}}' > "$WORK/oql/A.journey.json"
+  printf '%s' '{"id":"B","writes":[],"reads":[],"steps":[{"name":"ping","actions":[{"do":"wait","ms":1500},{"do":"click","widget":"ping"}]}]}' > "$WORK/oql/B.journey.json"
+  PAR="$(M2EE_ADMIN_PASS=x prun oql)"; PRC=$?
+  V="$(digest verdicts)"
+  [ "$PRC" = 0 ] && [ "$(grep -o '=PASS' <<<"$V" | wc -l | tr -d ' ')" -ge 6 ] && case "$V" in *FAIL*|*INVALID*) false ;; esac \
+    && ok "a slow OQL in one lane leaves the other tab running; every data rung still reads its value" || bad "OQL blocked the lanes, or a data rung lost its await" "rc=$PRC $V"
+
+  # One tab signs the shared session out: its sibling and the tail are INVALID, not FAIL.
+  mkdir -p "$WORK/out"
+  printf '%s' '{"id":"O1","writes":[],"steps":[{"name":"leave","actions":[{"do":"click","widget":"out"}]}]}' > "$WORK/out/O1.journey.json"
+  printf '%s' '{"id":"O2","writes":[],"reads":[],"steps":[{"name":"see","actions":[{"do":"wait","ms":2500}],"ui":{"ready":".mx-name-home","textPresent":["never there"]}}]}' > "$WORK/out/O2.journey.json"
+  printf '%s' '{"id":"O3","resetsData":true,"steps":[{"name":"after","actions":[],"ui":{"ready":".mx-name-home"}}]}' > "$WORK/out/O3.journey.json"
+  PAR="$(prun out)"; V="$(digest verdicts)"
+  case "$V" in *FAIL*) bad "a sibling of a sign-out reads FAIL" "$V" ;; *'=INVALID'*) ok "a tab that lost the shared session: INVALID, not FAIL" ;; *) bad "sign-out case did not run" "$V" ;; esac
+  case "$V" in *'O3: precondition=INVALID'*) ok "the serial tail after a lost session is INVALID and not walked" ;; *) bad "tail after a lost session" "$V" ;; esac
+
+  (cd "$WORK" && APP_PORT="$PORT" TEST_USER=demo TEST_PASS=demo timeout 60 node tests/e2e/journey-runner.js two/*.journey.json --parallel 3 > "$WORK/space.log" 2>&1); XRC=$?
+  [ "$XRC" = 3 ] && grep -q 'write --parallel=3' "$WORK/space.log" && ok "the runner refuses --parallel 3 by name (exit 3)" || bad "--parallel 3" "rc=$XRC $(tail -2 "$WORK/space.log" | tr '\n' ' ')"
+
+  # SIGINT while the run finishes under it: the main path must wait for the signal's sign-out.
+  mkdir -p "$WORK/short"
+  printf '%s' '{"id":"Q1","writes":[],"steps":[{"name":"w","actions":[{"do":"wait","ms":2000}]}]}' > "$WORK/short/Q1.journey.json"
+  : > "$WORK/slowout"
+  (cd "$WORK" && APP_PORT="$PORT" TEST_USER=demo TEST_PASS=demo APP_PROBE=0 exec node tests/e2e/journey-runner.js short/*.journey.json > "$WORK/twice.log" 2>&1) & RUN=$!
+  for _ in $(seq 1 60); do grep -q 'step 1/1' "$WORK/twice.log" 2>/dev/null && break; sleep 0.2; done
+  kill -INT "$RUN"; wait "$RUN"; IRC=$?
+  rm -f "$WORK/slowout"
+  [ "$IRC" = 2 ] && ! grep -q 'NOT confirmed' "$WORK/twice.log" && [ "$(stat_of live)" = 0 ] && grep -q '"aborted"' "$WORK/tests/e2e/artifacts/journey-findings.json" \
+    && ok "a second release waits for the logout in flight: the browser is not closed under it" || bad "sign-out cut off" "rc=$IRC live=$(stat_of live) $(tail -4 "$WORK/twice.log" | tr '\n' ' ')"
+
+  # SIGINT while the login is still running: the session exists and must still be ended.
+  : > "$WORK/slowhome"
+  before="$(stat_of logins)"
+  (cd "$WORK" && APP_PORT="$PORT" TEST_USER=demo TEST_PASS=demo APP_PROBE=0 exec node tests/e2e/journey-runner.js two/*.journey.json > "$WORK/pre.log" 2>&1) & RUN=$!
+  for _ in $(seq 1 60); do [ "$(stat_of logins)" != "$before" ] && break; sleep 0.3; done
+  sleep 3; kill -INT "$RUN"; wait "$RUN"; IRC=$?
+  rm -f "$WORK/slowhome"
+  [ "$IRC" = 2 ] && [ "$(stat_of logins)" = "$((before + 1))" ] && [ "$(stat_of live)" = 0 ] && ! grep -q 'JOURNEY J1' "$WORK/pre.log" \
+    && ok "SIGINT during the login: signed out" || bad "a signal during login leaked the session" "rc=$IRC live=$(stat_of live) $(tail -3 "$WORK/pre.log" | tr '\n' ' ')"
 fi
 
 echo; echo "SCORE: $PASS/$((PASS+FAIL))"; [ "$FAIL" -eq 0 ]

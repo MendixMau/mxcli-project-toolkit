@@ -137,17 +137,21 @@ const otelReporter = (req) => (name, ok, detail) =>
 //
 // A seed that cannot be resolved is fatal to the journey: continuing with
 // `undefined` in a scan field measures nothing and reports it as a feature bug.
-function resolveSeeds(j) {
+async function resolveSeeds(j) {
   const vars = {};
   for (const s of j.seeds || []) {
     // Seeds may reference earlier seeds ({{locId}}), so that a name and an id come
     // from the SAME row. Two independent `LIMIT 1` queries are not guaranteed to.
-    const v = H.oqlScalar(subst(s.sql, vars));
+    const v = await scalarQ(subst(s.sql, vars));
     if (v === null || v === '') return { ok: false, missing: s.name, vars };
     vars[s.name] = String(v);
   }
   return { ok: true, vars };
 }
+// A lane (--parallel) asks without blocking the other tabs and gets a promise; a serial run gets the
+// value itself. `thenV` lets one body serve both, so captureScope stays synchronous for its callers.
+const scalarQ = (sql) => (LANE.getStore() ? H.oqlScalarAsync(sql) : H.oqlScalar(sql));
+const thenV = (v, f) => (v && typeof v.then === 'function' ? v.then(f) : f(v));
 const subst = (v, vars) =>
   typeof v === 'string' ? v.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m)) : v;
 // #668: what is DISPLAYED (console step header and check lines, the walk's action labels) resolves
@@ -763,8 +767,7 @@ async function traceRung(step, { t0, since, rec, capture = null, live = O.livene
 // never "zero". A count assertion that treats null as 0 passes when the instrument
 // is dead — the same failure mode as an empty span capture.
 function count(sql) {
-  const v = H.oqlScalar(sql);
-  return v === null ? null : Number(v);
+  return thenV(scalarQ(sql), (v) => (v === null ? null : Number(v)));
 }
 
 // A declared OQL expectation. `expect` is exact, `atLeast` is a floor — the floor
@@ -775,7 +778,9 @@ function count(sql) {
 // rather than PASS. A green cell that could never have been red is decoration, and
 // this whole harness exists because the corpus is full of them.
 function checkOql(q, vars) {
-  const v = H.oqlScalar(subst(q.sql, vars));
+  return thenV(scalarQ(subst(q.sql, vars)), (v) => judgeOql(q, v));
+}
+function judgeOql(q, v) {
   if (v === null) return { verdict: 'INVALID', detail: 'OQL returned nothing — admin API unreachable or query rejected' };
   if (q.expect !== undefined)
     return { verdict: String(q.expect) === v ? 'PASS' : 'FAIL', detail: `got ${v}, expected ${q.expect}` };
@@ -871,21 +876,23 @@ function sqlMustPointAt(entity, assoc, target, attr, want, sc) {
 //              did not run; the checks that depend on it are INVALID.
 function captureScope(entity, decl, countFn, scalarFn) {
   const c = countFn || count;
-  const s = scalarFn || H.oqlScalar;
+  const s = scalarFn || scalarQ;
   if (!decl || !decl.newRowsBy) return { state: 'unscoped', entity };
   const attr = decl.newRowsBy;
-  const n = c(sqlRowCount(entity));
+  return thenV(c(sqlRowCount(entity)), (n) => {
   if (n === null)
     return { state: 'broken', entity, attr,
              reason: `row count for ${entity} returned nothing — admin API unreachable` };
   if (n === 0) return { state: 'empty', entity, attr };
-  const w = s(sqlWatermark(entity, attr));
+  return thenV(s(sqlWatermark(entity, attr)), (w) => {
   if (w === null || w === '')
     return { state: 'broken', entity, attr,
              reason: `SELECT MAX(${attr}) FROM ${entity} returned nothing although the table ` +
                      `holds ${n} row(s) — this runtime's OQL will not aggregate "${attr}". ` +
                      `Declare a different data.scope.newRowsBy (e.g. a stamped DateTime).` };
   return { state: 'scoped', entity, attr, watermark: String(w), rowsBefore: n };
+  });
+  });
 }
 
 // How much a green cell from this scope is worth, in the report's own vocabulary.
@@ -903,9 +910,9 @@ function scopeEvidence(sc) {
 // total. An INNER JOIN drops rows whose foreign key is null, so the difference is
 // exactly the number of records that saved without their link — now counted only over
 // the rows this step is answerable for.
-function assocGap(entity, assoc, target, sc) {
-  const total = count(sqlAssocTotal(entity, sc));
-  const linked = count(sqlAssocLinked(entity, assoc, target, sc));
+async function assocGap(entity, assoc, target, sc) {
+  const total = await count(sqlAssocTotal(entity, sc));
+  const linked = await count(sqlAssocLinked(entity, assoc, target, sc));
   if (total === null || linked === null) return null;
   return { total, linked, gap: total - linked };
 }
@@ -1084,7 +1091,7 @@ async function runJourney(page, j) {
   console.log(`    persona: ${j.persona || cfg.user}   requirements: ${(j.requirement || []).join(', ') || '(none declared)'}`);
 
   setDisplayVars({});
-  const seeded = resolveSeeds(j);
+  const seeded = await resolveSeeds(j);
   if (!seeded.ok) {
     record('data', `${j.id}: seeds resolved`, 'INVALID',
       `"${seeded.missing}" returned nothing — the DB has no row to drive this journey, ` +
@@ -1103,7 +1110,7 @@ async function runJourney(page, j) {
   for (const s of j.steps) {
     const d = s.data;
     if (d && d.creates && !(d.creates in baseline)) {
-      baseline[d.creates] = count(`SELECT COUNT(*) AS n FROM ${d.creates}`);
+      baseline[d.creates] = await count(`SELECT COUNT(*) AS n FROM ${d.creates}`);
     }
   }
 
@@ -1196,7 +1203,7 @@ async function runJourney(page, j) {
       if (step.data.creates) ents.add(step.data.creates);
       for (const spec of step.data.assocMustBeSet || [])
         ents.add(spec.entity || step.data.creates);
-      for (const e of ents) if (e) scopes.set(e, captureScope(e, decl));
+      for (const e of ents) if (e) scopes.set(e, await captureScope(e, decl));
     }
 
     try {
@@ -1300,7 +1307,7 @@ async function runJourney(page, j) {
     if (d) {
       if (d.creates) {
         const before = baseline[d.creates];
-        const after = count(`SELECT COUNT(*) AS n FROM ${d.creates}`);
+        const after = await count(`SELECT COUNT(*) AS n FROM ${d.creates}`);
         if (before === null || after === null) {
           record('data', `${step.name}: ${d.creates} created`, 'INVALID',
                  'OQL returned nothing — admin API unreachable. Data rung did NOT run.', req);
@@ -1327,7 +1334,7 @@ async function runJourney(page, j) {
           continue;
         }
 
-        const g = assocGap(entity, spec.assoc, spec.target, sc);
+        const g = await assocGap(entity, spec.assoc, spec.target, sc);
         if (g === null) {
           record('data', `${step.name}: ${spec.assoc} set`, 'INVALID', 'OQL returned nothing', req);
         } else if (sc.state !== 'unscoped' && g.total === 0) {
@@ -1351,7 +1358,7 @@ async function runJourney(page, j) {
         if (spec.mustPointAt) {
           const { attr, value } = spec.mustPointAt;
           const want = subst(value, vars);
-          const n = count(sqlMustPointAt(entity, spec.assoc, spec.target, attr, want, sc));
+          const n = await count(sqlMustPointAt(entity, spec.assoc, spec.target, attr, want, sc));
           if (n === null) {
             record('data', `${step.name}: ${spec.assoc} points at the seeded ${attr}`,
                    'INVALID', 'OQL returned nothing', req);
@@ -1364,7 +1371,7 @@ async function runJourney(page, j) {
         }
       }
       for (const q of d.oql || []) {
-        const c = checkOql(q, vars);
+        const c = await checkOql(q, vars);
         record('data', `${step.name}: ${q.label}`, c.verdict, c.detail, req);
       }
     }
@@ -1373,7 +1380,7 @@ async function runJourney(page, j) {
 
   // ── RUNG 4: outcome ────────────────────────────────────────────────────────
   if (j.outcome && j.outcome.sql) {
-    const c = checkOql(j.outcome, vars);
+    const c = await checkOql(j.outcome, vars);
     record('outcome', outcomeCheckName(j), c.verdict, c.detail, (j.requirement || []).join(', '));
   }
   return true;   // walked every step (each early return above is a bail-out)
@@ -1922,13 +1929,12 @@ if (require.main !== module) return;
 // accumulate until the cap refuses every login (#287: journeys that never logged out, a hung
 // runner, a retry loop). Bounded, so a dead page cannot hang the exit.
 let RELEASE = async () => {};
+let RELEASING = null;   // the one logout in flight: every caller (main, signal, crash) awaits it
 // `li.pending` = armed while the login is still running: a signal then tries a logout too (the
 // session may already exist), without the warning when there is nothing to end.
 function armRelease(page, li) {
-  let done = false;
-  RELEASE = async () => {
-    if (done || !li.ok) return;
-    done = true;
+  RELEASE = () => RELEASING || (li.ok ? (RELEASING = logout()) : Promise.resolve());
+  async function logout() {
     await ensureOnline(page).catch(() => {});   // an offline logout never reaches /xas/ (#521)
     // Tabs share the session (--parallel), so any live page of the context can end it.
     let pages = [page];
@@ -1940,7 +1946,7 @@ function armRelease(page, li) {
     }
     if (!ok && !li.pending) console.log('  ⚠ logout NOT confirmed — this run\'s session may still be open on the runtime ' +
                          '(trial licences cap live sessions; a restart clears them)');
-  };
+  }
 }
 
 const ACTIVE_LANES = new Set();   // --parallel: tab journeys still running
@@ -1950,6 +1956,8 @@ const ACTIVE_LANES = new Set();   // --parallel: tab journeys still running
 // licence carry. Every persona shares one sign-in (one seat), and one run signs in as one persona.
 // Any doubt → { n: 1 } with a printed reason, and the run is the serial one.
 function planParallel(L, journeys, max) {
+  if (!H.oqlScalarAsync)
+    return { n: 1, reason: 'serial: helpers.js has no oqlScalarAsync (older copy): sync tests/e2e', plan: null };
   let PB = null;
   try { PB = require(__dirname + '/parallel-budget.js'); } catch (e) { /* reported by decideParallel */ }
   try {
@@ -2276,13 +2284,18 @@ function journeyIdProblems(loaded, files) {
       if (w.timedOut) { await onTimeout(j); return false; }
       await endJourneyEnv(tab, j, w.value);
       const rows = sink().slice(before);
-      const text = rows.some(r => r.verdict !== 'PASS')
-        ? await tab.locator('body').innerText({ timeout: 3000 }).catch(() => '') : '';
-      if (LANES.markSeatExhaustion(rows, text))   // the walk holds copies of the same checks
-        for (const k of walkSink()) for (const st of k.steps) for (const c of st.checks) {
-          const r = rows.find(x => x.seatExhausted && x.rung === c.rung && x.name === c.name);
-          if (r) { c.verdict = r.verdict; c.detail = r.detail; }
-        }
+      if (rows.some(r => r.verdict !== 'PASS')) {
+        const text = await tab.locator('body').innerText({ timeout: 3000 }).catch(() => '');
+        let n = LANES.markSeatExhaustion(rows, text);
+        // A sibling tab that signed out takes this tab's session with it: reload and look.
+        if (!n && await resetToStart(tab).then(() => true, () => false))
+          n = LANES.markSessionLost(rows, await tabProblem(tab, LANES));
+        if (n)   // the walk holds copies of the same checks
+          for (const k of walkSink()) for (const st of k.steps) for (const c of st.checks) {
+            const r = rows.find(x => (x.seatExhausted || x.sessionLost) && x.rung === c.rung && x.name === c.name);
+            if (r) { c.verdict = r.verdict; c.detail = r.detail; }
+          }
+      }
       if (APP_PROBE) {
         const after = await probeApp(cfg.baseUrl);
         if (!after.up && flagAppDown(rows, after.detail)) appDiedIn.push(j.id);
@@ -2375,6 +2388,13 @@ function journeyIdProblems(loaded, files) {
       } else {
         const before = results.length;
         await resetToStart(page);
+        // --parallel only: a tab may have signed the shared session out; say so instead of failing.
+        const lost = plan ? await tabProblem(page, LANES) : null;
+        if (lost) {
+          record('setup', `${j.id}: precondition`, 'INVALID', lost, (j.requirement || []).join(', '));
+          state.settle(j, results.slice(before), false);
+          continue;
+        }
         const w = await walkBounded(j);
         if (w.timedOut) { await onTimeout(j); state.settle(j, results.slice(before), false); continue; }
         await endJourneyEnv(page, j, w.value);

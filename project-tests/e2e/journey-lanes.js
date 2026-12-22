@@ -13,9 +13,12 @@
 //   seeds / data / outcome SQL     the entities a journey reads
 // Two optional fields, never required:
 //   "writes": ["Module.Entity"]    more entities it writes; [] = it writes nothing
+//   "reads":  ["Module.Entity"]    entities its screen claims depend on; [] = none another could change
 //   "countsTotals": true           it asserts totals (screen or OQL): serial tail
 // A journey that clicks or types (or declares leaves/consumes) and names no write target is an
-// UNDECLARED writer: it never shares a wave with another writer or with any journey that reads SQL.
+// UNDECLARED writer: it never shares a wave with another writer or with any journey that reads.
+// A journey that asserts what the screen shows and names nothing it reads (no SQL, no "reads") is an
+// UNDECLARED reader: it never shares a wave with a writer.
 //
 // Also serial, because a tab cannot isolate them: a `spans` claim (a trace window holds every
 // tab's microflows, so another journey could satisfy or break the claim), offline/online and
@@ -43,6 +46,7 @@ function profile(j) {
   const writes = new Set(), reads = new Set();
   let declared = Array.isArray(j.writes), sql = false;
   for (const e of list(j.writes)) writes.add(lower(e));
+  for (const e of list(j.reads)) reads.add(lower(e));
   const readSql = (q) => { if (q) { sql = true; for (const n of sqlNames(q)) reads.add(n); } };
   for (const s of list(j.seeds)) readSql(s && s.sql);
   for (const st of list(j.steps)) {
@@ -60,7 +64,11 @@ function profile(j) {
   readSql(j.outcome && j.outcome.sql);
   const mayWrite = list(j.leaves).length > 0 || list(j.consumes).length > 0 ||
     actionsOf(j).some((a) => a && !READ_ONLY_VERBS.has(a.do));
-  return { writes, reads, sql, unknownWriter: !declared && mayWrite, writer: writes.size > 0 || (!declared && mayWrite) };
+  // Any `ui` key past the landing guard is a claim about what the screen shows.
+  const claims = list(j.steps).some((s) => s && s.ui && Object.keys(s.ui).some((k) => k !== 'ready' && k !== 'no5xx'));
+  const unknownReader = claims && !sql && !Array.isArray(j.reads);
+  return { writes, reads, sql, unknownReader,
+    unknownWriter: !declared && mayWrite, writer: writes.size > 0 || (!declared && mayWrite) };
 }
 
 const tokens = (j) => ({ requires: new Set(list(j.requires)), leaves: new Set(list(j.leaves)), consumes: new Set(list(j.consumes)) });
@@ -74,8 +82,9 @@ function sharesState(a, b) {
 // Why two journeys may not share a wave, or null.
 function conflict(a, b, pa = profile(a), pb = profile(b)) {
   if (sharesState(a, b)) return 'shared requires/leaves/consumes state';
-  if ((pa.unknownWriter && (pb.writer || pb.sql)) || (pb.unknownWriter && (pa.writer || pa.sql)))
-    return 'undeclared write target';
+  const looks = (p) => p.writer || p.sql || p.reads.size > 0 || p.unknownReader;
+  if ((pa.unknownWriter && looks(pb)) || (pb.unknownWriter && looks(pa))) return 'undeclared write target';
+  if ((pa.unknownReader && pb.writer) || (pb.unknownReader && pa.writer)) return 'undeclared screen read beside a writer';
   for (const e of pa.writes) if (pb.writes.has(e) || pb.reads.has(e)) return `both touch ${e}`;
   for (const e of pb.writes) if (pa.reads.has(e)) return `both touch ${e}`;
   return null;
@@ -101,8 +110,11 @@ function planLanes(journeys, { width = 8 } = {}) {
   for (const j of journeys) {
     let why = serialReason(j);
     if (!why) {
-      const dep = tail.find((t) => sharesState(t.journey, j));
-      if (dep) why = `shares state with serial journey ${dep.journey.id}`;
+      // Any conflict, not only a state token: a later verifier must not run before what it verifies.
+      for (const t of tail) {
+        const c = conflict(t.journey, j);
+        if (c) { why = `after serial journey ${t.journey.id}: ${c}`; break; }
+      }
     }
     if (why) { tail.push({ journey: j, reason: why }); continue; }
     const p = profile(j);
@@ -117,9 +129,14 @@ function planLanes(journeys, { width = 8 } = {}) {
 
 // --parallel / --parallel=N -> { on, max, error }. Absent = off.
 function parseParallelArg(argv) {
-  const a = argv.find((x) => x === '--parallel' || x.startsWith('--parallel='));
-  if (!a) return { on: false, max: null };
-  if (a === '--parallel') return { on: true, max: null };
+  const i = argv.findIndex((x) => x === '--parallel' || x.startsWith('--parallel='));
+  if (i < 0) return { on: false, max: null };
+  const a = argv[i];
+  if (a === '--parallel') {
+    const next = argv[i + 1];
+    if (/^\d+$/.test(next || '')) return { on: true, max: null, error: `--parallel ${next}: write --parallel=${next} (a bare number reads as a journey file)` };
+    return { on: true, max: null };
+  }
   const v = a.slice('--parallel='.length);
   if (!/^[1-9]\d*$/.test(v)) return { on: true, max: null, error: `--parallel=${v}: N must be a positive integer` };
   return { on: true, max: Number(v) };
@@ -142,17 +159,28 @@ function decideParallel(journeys, { PB, max = null, probes, licence, sessionsInU
   return { n: d.n, reason: d.reason, plan: planLanes(journeys, { width: d.n }) };
 }
 
+// Every non-PASS row of a tab journey becomes INVALID under `flag`. Returns how many changed.
+function invalidate(rows, flag, note) {
+  const bad = rows.filter((r) => r.verdict !== 'PASS');
+  for (const r of bad) {
+    r.verdict = 'INVALID';
+    r[flag] = true;
+    r.detail = `${r.detail ? r.detail + '  ' : ''}[${note}]`;
+  }
+  return bad.length;
+}
+
+// `lost` is tabProblem()'s answer after the walk: the shared session is gone (a tab signed out).
+function markSessionLost(rows, lost) {
+  return lost ? invalidate(rows, 'sessionLost', `${lost}; not a finding`) : 0;
+}
+
 // A tab journey that hit the session cap is an instrument fault of the parallel run, not a
 // finding: every non-PASS row of it becomes INVALID and says so. Returns how many changed.
 function markSeatExhaustion(rows, pageText) {
   const bad = rows.filter((r) => r.verdict !== 'PASS');
   if (!bad.length || !(SEAT_MESSAGE.test(String(pageText || '')) || bad.some((r) => SEAT_MESSAGE.test(String(r.detail))))) return 0;
-  for (const r of bad) {
-    r.verdict = 'INVALID';
-    r.seatExhausted = true;
-    r.detail = `${r.detail ? r.detail + '  ' : ''}[PARALLEL: Maximum number of sessions exceeded — seats ran out under --parallel; not a finding, rerun serially]`;
-  }
-  return bad.length;
+  return invalidate(rows, 'seatExhausted', 'PARALLEL: Maximum number of sessions exceeded — seats ran out under --parallel; not a finding, rerun serially');
 }
 
-module.exports = { planLanes, conflict, serialReason, profile, sqlNames, parseParallelArg, decideParallel, markSeatExhaustion, SEAT_MESSAGE };
+module.exports = { planLanes, conflict, serialReason, profile, sqlNames, parseParallelArg, decideParallel, markSeatExhaustion, markSessionLost, SEAT_MESSAGE };

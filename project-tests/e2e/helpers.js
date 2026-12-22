@@ -8,7 +8,7 @@
 // ============================================================================
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, execFile } = require('child_process');
 // DEFECT FIXED 2026-08-18: this was a bare top-level `require('playwright')`,
 // so a machine without the dependency got a stack trace and a non-2 exit —
 // while page-audit.js, requiring the very same module, wrapped it and degraded
@@ -813,16 +813,26 @@ function mxcliBin() {
 }
 
 // Returns { columns, rows, objects } (see parseOqlOutput) or null when the query did not run.
+const oqlArgs = (sql) => ['oql', '--direct',
+  '--host', cfg.adminHost, '--port', String(cfg.adminPort), '--token', cfg.adminToken,
+  '--json', sql];
+const OQL_OPTS = () => ({ cwd: cfg.root, encoding: 'utf8', timeout: 20000 });
 function oql(sql) {
   try {
-    const out = execFileSync(mxcliBin(), [
-      'oql', '--direct',
-      '--host', cfg.adminHost, '--port', String(cfg.adminPort), '--token', cfg.adminToken,
-      '--json', sql,
-    ], { cwd: cfg.root, encoding: 'utf8', timeout: 20000 });
-    return parseOqlOutput(out, sql);
+    return parseOqlOutput(execFileSync(mxcliBin(), oqlArgs(sql), OQL_OPTS()), sql);
   } catch (_) {}
   return null;
+}
+
+// The same query without blocking the event loop. journey-runner --parallel needs it: a blocked
+// loop runs the other tabs' Playwright waits out, and an element that did appear reads as missing.
+function oqlScalarAsync(sql) {
+  return new Promise((resolve) => {
+    try {
+      execFile(mxcliBin(), oqlArgs(sql), OQL_OPTS(),
+        (err, out) => resolve(err ? null : scalarOf(parseOqlOutput(out, sql))));
+    } catch (_) { resolve(null); }
+  });
 }
 
 // The SELECT list's column names, in SELECT order: `AS <alias>` where given, else the last
@@ -990,6 +1000,6 @@ module.exports = {
   humanMove, humanClick, humanType, humanTypeKeys, humanScroll,
   navTo, ensureSidebar, copilotText, askCopilot, approveConfirmCard,
   login, loginOnce, ALREADY_IN, logout, assertIdentity, dismissModal, gotoTarget, visibleWithin,
-  screenshotEl, fullPageShot, isValidationFeedback, computedStyles, oql, oqlRows, oqlScalar, oqlAliases, parseOqlOutput, scalarOf, mxcliBin, makeReporter,
+  screenshotEl, fullPageShot, isValidationFeedback, computedStyles, oql, oqlRows, oqlScalar, oqlScalarAsync, oqlAliases, parseOqlOutput, scalarOf, mxcliBin, makeReporter,
   ensureDirs, parseTokens, path, fs,
 };

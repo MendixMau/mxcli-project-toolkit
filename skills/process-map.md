@@ -4,7 +4,7 @@
 **Requires:** Node 18 or later (no packages). Windows: Git Bash, same commands.
 **Purpose:** Draw one swimlane map per business process. Each step sits in the lane of the person or system that does it, shows the wireframe it happens on, says what the system does between screens, and carries a pin for every open question and ASSUMED decision about that moment. A reviewer who cannot place "Should a rejected order go back to draft?" in a list of sixty can answer it on the map.
 **Upstream:** BRDs (Stage 2, mandatory: `useCases`, `openQuestions`, `pages`); `design/wireframes/*.html` (`design-artifacts.md` Step 3, mandatory at Stage 3); the `PROJECT.md` decisions table (every checkpoint); optionally a consolidated questions file the project already keeps.
-**Downstream:** `checkpoints/checkpoint-architecture.md` (CAC-3 shows pass 1); `checkpoints/checkpoint-design.md` (CAC-4 uses it; pass 2 is walked at the Stage 3 gate); `bin/gate-check.sh` check_stage_3 (fails a map older than its model, anchors or wireframes); `journey-proof.md` (a process on the map is a journey to prove).
+**Downstream:** `checkpoints/checkpoint-architecture.md` (CAC-3 shows pass 1); `checkpoints/checkpoint-design.md` (CAC-4 uses it; pass 2 is walked at the Stage 3 gate); `bin/gate-check.sh` check_stage_2/3 (fails a map owed by the counts under When but absent with no skip line, and a map older than its model, anchors or wireframes); `journey-proof.md` (a process on the map is a journey to prove).
 **Companion:** `architecture-blueprint.md` Step 3d (journey diagrams; the map is the screen-level version of the same picture and discharges the optional `swimlanes` artifact); `assemble-prototype` (the map links each step into `design/prototype.html` when it exists).
 **Source:** field run on a requirements-driven rebuild POC, 2026-10-16. The reviewer said of the question list: "I really don't understand where in the process they fit." Result there: 9 processes, 73 steps, 102 pinnable items, 48 placed mechanically, 54 by review, 19 of those in a whole-app bucket, 0 unplaced.
 
@@ -23,7 +23,7 @@ Do it when any of these hold:
 - more than one role touches the same record (an approval, a hand-over, a queue);
 - the reviewer is a business owner, not a builder.
 
-Skip it for a one-screen app or a project whose questions are all closed. Record the skip as one line in `PROJECT.md`.
+The first trigger is enforced: `bin/gate-check.sh` FAILs Stage 2 and Stage 3 when the BRDs' `openQuestions` arrays hold more than 10 entries (any status) or the Decisions table more than 10 `ASSUMED` rows, and no `design/process-model.json` exists. Skip it for a one-screen app or a project whose questions are all closed, and record the skip in `PROJECT.md` in one of two forms the gate reads: `Waived artifact process-map: <reason>` (written by `gate-check.sh <project> --waive artifact/process-map --reason "..."`), or a Decisions row whose text names "process map" and "skipped", e.g. `| 2 | Process map skipped: one-screen app | CONFIRMED | |`.
 
 ## Where the map shows up
 

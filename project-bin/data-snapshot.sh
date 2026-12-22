@@ -16,7 +16,8 @@
 # are refused.
 #   PostgreSQL  pg_dump -Fc, then drop-and-reload of schema public in ONE transaction (a failure
 #               leaves the database as it was). Login: the one the running app uses (bootConfig in
-#               .mxcli/run-local.json), else your PGUSER / PGPASSWORD, else ~/.pgpass, else refused.
+#               .mxcli/run-local.json), else your PGUSER / PGPASSWORD / PGPASSFILE / ~/.pgpass, else
+#               refused.
 #               Only localhost / 127.0.0.1 / [::1], or the host MXTK_DB_ALLOW_HOST names exactly.
 #   HSQLDB      a cold copy of deployment/data/database/hsqldb/<db>/.
 # Uploaded files (deployment/data/files) go with either, so a restored FileDocument has its content.
@@ -41,6 +42,10 @@ case "$CMD" in
   *) echo "usage: $0 snapshot | restore | status" >&2; exit 2 ;;
 esac
 
+PASSF=""; RTMP=""   # removed however this run ends
+trap 'rm -f "$PASSF"; [ -z "$RTMP" ] || rm -rf "$RTMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 SNAP="$PROJECT_ROOT/.claude/loop/data-snapshot"
 TAKE="  → seed the data, start the app, then: ./bin/data-snapshot.sh snapshot"
@@ -144,27 +149,41 @@ hsqldb_closed() {
 }
 
 # PostgreSQL login, read while the app still runs (mxcli removes the record when it stops): what
-# the running app connects with, else the caller's PGUSER / PGPASSWORD, else libpq's password file.
-# Kept in private names until a pg tool is about to run: PGPASSWORD in the environment app-restart
-# starts mxcli with would also be read by --ensure-db as the postgres superuser's password.
+# the running app connects with, else the caller's own PGPASSWORD, PGPASSFILE or ~/.pgpass.
+# A password taken from the record goes to the pg tools in a private password file (mode 600,
+# removed when this script ends), never in an environment variable: app-restart starts mxcli from
+# this environment, and every child of it would see the password.
 boot_config() {  # $1 = key under bootConfig in the run record; empty when absent or no node
   command -v node >/dev/null 2>&1 || return 0
   node -e 'try { const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
     process.stdout.write(String((r.bootConfig || {})[process.argv[2]] || "")); } catch (e) {}' \
     "$MPR_DIR/.mxcli/run-local.json" "$1"
 }
+pgpass_field() { local v="${1//\\/\\\\}"; printf '%s' "${v//:/\\:}"; }   # pgpass escapes \ and :
 resolve_login() {
   local u pw file="${PGPASSFILE:-$HOME/.pgpass}"
   [ -n "${PGPASSFILE:-}" ] || [ -z "${APPDATA:-}" ] || [ -f "$file" ] || file="$APPDATA/postgresql/pgpass.conf"
   u="$(boot_config DatabaseUserName)"; pw="$(boot_config DatabasePassword)"
-  pw="${pw:-${PGPASSWORD:-}}"
-  [ -n "$pw" ] || [ -f "$file" ] || die "no database password: none in the run record, PGPASSWORD is unset and there is no $file." \
-    "→ Export PGPASSWORD (and PGUSER), or add a line host:port:database:user:password to ~/.pgpass (mode 600)."
-  export MXTK_SNAPSHOT_DBUSER="${u:-${PGUSER:-}}" MXTK_SNAPSHOT_DBPW="$pw"
+  u="${u:-${PGUSER:-}}"
+  unset MXTK_SNAPSHOT_PASSFILE
+  export MXTK_SNAPSHOT_DBUSER="$u"
+  if [ -z "$pw" ]; then   # the caller's own login: libpq reads it as it always does
+    [ -n "${PGPASSWORD:-}" ] || [ -f "$file" ] || die "no database password: none in the run record, PGPASSWORD is unset and there is no $file." \
+      "→ Export PGPASSWORD (and PGUSER), or add a line host:port:database:user:password to ~/.pgpass (mode 600)."
+    return 0
+  fi
+  PASSF="$(mktemp "${TMPDIR:-/tmp}/data-snapshot-pass.XXXXXX")" || die "mktemp failed"
+  chmod 600 "$PASSF" || die "cannot restrict $PASSF"
+  printf '%s:%s:%s:%s:%s\n' "$(pgpass_field "$HOST")" "$PORT" "$(pgpass_field "$DB")" \
+    "$(pgpass_field "${u:-*}")" "$(pgpass_field "$pw")" > "$PASSF" || die "cannot write $PASSF"
+  export MXTK_SNAPSHOT_PASSFILE="$PASSF"   # the path only, for the _take / _apply run
 }
 use_login() {
   [ -z "${MXTK_SNAPSHOT_DBUSER:-}" ] || export PGUSER="$MXTK_SNAPSHOT_DBUSER"
-  [ -z "${MXTK_SNAPSHOT_DBPW:-}" ] || export PGPASSWORD="$MXTK_SNAPSHOT_DBPW"
+  if [ -n "${MXTK_SNAPSHOT_PASSFILE:-}" ]; then
+    export PGPASSFILE="$MXTK_SNAPSHOT_PASSFILE"
+    unset PGPASSWORD   # libpq would prefer it over the file
+  fi
 }
 
 take() {
@@ -206,9 +225,8 @@ apply() {
       [ "$n" = 0 ] && break; sleep 1
     done
     [ "$n" = 0 ] || die "$n other connection(s) to '$DB' — an app is still using it (Studio Pro? another run?). Nothing was changed."
-    tmp="$(mktemp -d "${TMPDIR:-/tmp}/data-snapshot.XXXXXX")" || die "mktemp failed"
-    trap 'rm -rf "$tmp"' EXIT   # $tmp is global on purpose: the trap runs after apply() returns
-    cat > "$tmp/drop.sql" <<'SQL'
+    RTMP="$(mktemp -d "${TMPDIR:-/tmp}/data-snapshot.XXXXXX")" || die "mktemp failed"
+    cat > "$RTMP/drop.sql" <<'SQL'
 SET client_min_messages = warning;
 DO $$ DECLARE r record; BEGIN
   FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -220,11 +238,11 @@ DO $$ DECLARE r record; BEGIN
 END $$;
 SQL
     # Written to a file first: a half-read dump must not be piped into a transaction that commits.
-    pg_restore --no-owner --no-privileges --no-comments -f "$tmp/restore.sql" "$SNAP/db.dump" \
+    pg_restore --no-owner --no-privileges --no-comments -f "$RTMP/restore.sql" "$SNAP/db.dump" \
       || die "pg_restore could not read the snapshot — nothing was changed."
-    if ! psql "${CONN[@]}" -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -f "$tmp/drop.sql" -f "$tmp/restore.sql" 2>"$tmp/err"; then
-      cat "$tmp/err" >&2
-      if grep -q 'out of shared memory' "$tmp/err"; then
+    if ! psql "${CONN[@]}" -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -f "$RTMP/drop.sql" -f "$RTMP/restore.sql" 2>"$RTMP/err"; then
+      cat "$RTMP/err" >&2
+      if grep -q 'out of shared memory' "$RTMP/err"; then
         die "the restore failed and was rolled back — the database is unchanged." \
           "→ Too many tables for one transaction: raise max_locks_per_transaction (postgresql.conf," \
           "  default 64; try 256), restart PostgreSQL, and restore again."

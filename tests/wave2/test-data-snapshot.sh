@@ -25,6 +25,8 @@ FAKE="$WORK/fake"; mkdir -p "$FAKE"; CALLS="$WORK/calls"
 cat > "$FAKE/pg_dump" <<'SH'
 #!/usr/bin/env bash
 echo "pg_dump $* user=${PGUSER-unset} pw=${PGPASSWORD-unset}" >> "$CALLS"
+[ -z "${PGPASSFILE:-}" ] || { echo "passfile $PGPASSFILE $(ls -l "$PGPASSFILE" | cut -c1-10)"; cat "$PGPASSFILE"; } >> "$CALLS"
+[ -z "${SLOW_DUMP:-}" ] || { : > "$CALLS.slow"; sleep 3; }
 [ -z "${FAIL_DUMP:-}" ] || exit 1
 while [ $# -gt 0 ]; do [ "$1" = -f ] && { echo "DUMP ${DUMP_TAG:-one}" > "$2"; }; shift; done
 SH
@@ -39,7 +41,8 @@ SH
 cat > "$FAKE/psql" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
-  *pg_stat_activity*) echo "psql count user=${PGUSER-unset} pw=${PGPASSWORD-unset}" >> "$CALLS"; echo "${OTHER_CONNS:-0}"; exit 0 ;;
+  *pg_stat_activity*) echo "psql count user=${PGUSER-unset} pw=${PGPASSWORD-unset}" >> "$CALLS"
+    [ -z "${PGPASSFILE:-}" ] || { echo "passfile $PGPASSFILE $(ls -l "$PGPASSFILE" | cut -c1-10)"; cat "$PGPASSFILE"; } >> "$CALLS"; echo "${OTHER_CONNS:-0}"; exit 0 ;;
 esac
 echo "psql $*" >> "$CALLS"
 while [ $# -gt 0 ]; do [ "$1" = -f ] && cat "$2" >> "$CALLS"; shift; done
@@ -75,7 +78,9 @@ mk() {  # $1 = project dir, $2 = kind (golden log), $3 = model dir relative to t
   cat > "$P/bin/app-restart.sh" <<'SH'
 #!/usr/bin/env bash
 case "${1:-}" in
-  --between) echo "app-restart between" >> "$CALLS"; rc=0; bash -c "$2" || rc=7; exit "$rc" ;;
+  --between) echo "app-restart between" >> "$CALLS"; rc=0; bash -c "$2" || rc=7
+             env > "$CALLS.env"   # what the app would be started with
+             exit "$rc" ;;
 esac
 exit 2
 SH
@@ -94,7 +99,7 @@ has "no snapshot: names the command that creates one" "$OUT" "./bin/data-snapsho
 OUT="$(ds "$P" snapshot)"; RC=$?
 [ "$RC" = 0 ] && ok "snapshot exits 0" || bad "snapshot" "$OUT"
 has "dumps the database the runtime log names, custom format" "$(calls)" "pg_dump -w -h 127.0.0.1 -p 5432 -d jreset_probe -Fc"
-has "logs in with what the run record says" "$(calls)" "user=$DBU pw=$PW"
+has "logs in as the run record says, with no PGPASSWORD" "$(calls)" "user=$DBU pw=unset"
 S="$P/.claude/loop/data-snapshot"
 [ -f "$S/db.dump" ] && [ -f "$S/files/a.bin" ] && grep -qx '\*' "$S/.gitignore" && ok "dump, uploaded files and a self-gitignore saved" || bad "snapshot contents" "$(ls -A "$S" 2>&1)"
 has "status says kind, database and time" "$(ds "$P" status)" "postgresql '127.0.0.1:5432/jreset_probe', taken 2"
@@ -186,7 +191,42 @@ login() {  # $1 = label, $2 = expected "user=.. pw=..", rest = env assignments; 
   done
 }
 record "$P"
-login "the run record wins over the caller's" "user=$DBU pw=$PW" PGUSER=other PGPASSWORD="x$PW"
+export TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR"
+# pgpass escapes \ and : ; the expected line is built here with sed, apart from the script's way.
+esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/:/\\:/g'; }
+DBU="u:$RANDOM\\x"; PW="$PW:a\\b:\\"; record "$P"
+LINE="127.0.0.1:5432:jreset_probe:$(esc "$DBU"):$(esc "$PW")"
+login "the run record wins over the caller's" "user=$DBU pw=unset" PGUSER=other PGPASSWORD="x$PW" PGPASSFILE="$WORK/nope"
+grep -qxF -- "$LINE" "$CALLS" && ok "the password file line, with \\ and : escaped" || bad "passfile line" "$(grep -A1 '^passfile' "$CALLS" | head -2)"
+grep -q '^passfile .* -rw-------$' "$CALLS" && ok "the password file has mode 600" || bad "mode" "$(grep '^passfile' "$CALLS" | head -1)"
+left() { ls -A "$TMPDIR" | grep -c 'data-snapshot' ; }
+passpath() { sed -n 's/^passfile \(.*\) ..........$/\1/p' "$CALLS" | head -1; }
+gone() {  # $1 = label, rest = env assignments; runs snapshot and restore
+  local label="$1" c f; shift
+  for c in snapshot restore; do
+    : > "$CALLS"; (cd "$P" && env CALLS="$CALLS" PATH="$FAKE:$PATH" "$@" bash bin/data-snapshot.sh $c >/dev/null 2>&1)
+    f="$(passpath)"
+    if [ -z "$f" ] && [ "$c $label" = "restore after a failed dump" ]; then continue; fi
+    [ -n "$f" ] && [ ! -e "$f" ] && [ "$(left)" = 0 ] && ok "password file removed $label: $c" || bad "password file $label: $c" "path=$f left=$(left)"
+  done
+}
+gone "after success"
+gone "after a failed reload" FAIL_PSQL=1
+gone "after a refusal (open connection)" OTHER_CONNS=1
+: > "$CALLS"; (cd "$P" && env CALLS="$CALLS" PATH="$FAKE:$PATH" FAIL_DUMP=1 bash bin/data-snapshot.sh snapshot >/dev/null 2>&1)
+[ "$(left)" = 0 ] && ok "password file removed after a failed dump" || bad "failed dump left it" "$(ls "$TMPDIR")"
+for sig in TERM INT; do
+  : > "$CALLS"; rm -f "$CALLS.slow"; set -m
+  (cd "$P" && CALLS="$CALLS" SLOW_DUMP=1 PATH="$FAKE:$PATH" exec bash bin/data-snapshot.sh snapshot >/dev/null 2>&1) & S_PID=$!
+  set +m
+  for _ in $(seq 1 100); do [ -f "$CALLS.slow" ] && break; sleep 0.1; done
+  f="$(passpath)"; [ -n "$f" ] && [ -f "$f" ]; had=$?
+  kill -$sig "$S_PID"; wait "$S_PID" 2>/dev/null
+  [ "$had" = 0 ] && [ ! -e "$f" ] && ok "password file removed on $sig" || bad "password file on $sig" "had=$had path=$f"
+done
+: > "$CALLS"; rm -f "$CALLS.env"; ds "$P" restore >/dev/null
+[ -s "$CALLS.env" ] && ! grep -qF -- "$PW" "$CALLS.env" && ! grep -qE '^(PGPASSWORD|PGPASSFILE)=' "$CALLS.env" \
+  && ok "the app is restarted with no password in its environment" || bad "password in the restart environment" "$(grep -E '^(PG|MXTK)' "$CALLS.env")"
 REC_U="" REC_PW="" record "$P"
 login "nothing in the record: the caller's PGPASSWORD" "user=caller pw=$PW" PGUSER=caller PGPASSWORD="$PW"
 : > "$HOME/.pgpass"

@@ -1193,6 +1193,10 @@ check_stage_2() {
           fl_note="; no facts lock for $nbrd BRDs (bin/facts-lock.sh <project> build, then resolve)"
         fi
       fi
+      # Pass 1 of the process map is due at Stage 2 close (process-map.md When), after the BRDs
+      # validate — i.e. exactly here. A note was what the field build ignored; this is a FAIL.
+      local pm_owed; pm_owed="$(process_map_owed 2)"
+      [ -n "$pm_owed" ] && { echo "$pm_owed"; return; }
       echo "PASS|brd/*.brd.json present, Stop condition reads \"$first\"${req:+; $req}$fl_note" ;;
     *)
       echo "FAIL|'## Stop condition' in $validation reads \"$first\" — it must START with \"Clean\"; a report that merely contains the word (\"NOT clean, 14 findings\") is not a clean stop" ;;
@@ -1210,6 +1214,68 @@ artifact_waived() {
   r="$(reg_field "waived artifact $1" 2>/dev/null)" || return 1
   [ -n "$r" ] || return 1
   printf '%s' "$r"
+}
+
+# process_map_owed <stage> → "" (nothing owed, or the map exists) or "FAIL|…".
+#
+# WHY (a requirements-driven field build, 2026-12-22). skills/process-map.md "When" makes the map due when the BRDs
+# carry more than ~10 open questions or the register more than ~10 ASSUMED decisions, and asks a
+# skip to be recorded. The gate only looked at the map once design/process-model.json existed,
+# so a project that never authored it passed Stage 2 and 3 silently: one BRD with 12 open
+# questions, 66 ASSUMED Decisions rows, no model, no skip line — and brd-report.html's "No process map
+# yet" banner was a note nobody acted on.
+#
+# Counts (both stated on the FAIL line, with what they count):
+#   questions — entries in the openQuestions arrays of $KB_DIR/brd/*.brd.json, WHATEVER their
+#               status: an ANSWERED or ASSUMED question is still a pin on the map (Purpose);
+#   assumed   — Decisions-table rows (DECISIONS_TABLE_AWK scope) with a field starting ASSUMED.
+# Owed when either is > 10. The role-sharing trigger is judgement and stays with the skill.
+# The way out besides drawing it — a skip line, either form:
+#   `Waived artifact process-map: <reason>`  (gate-check.sh <project> --waive artifact/process-map --reason "...")
+#   a Decisions row whose text names "process map" (or process-map) and the word skip/skipped,
+#   any status, e.g. `| 2 | Process map skipped — one-screen app | CONFIRMED | ... |`.
+# A stage that is waived or adopted past (stage_waiver, any scope with a reason) owes nothing here.
+process_map_owed() {
+  local st="$1" w nq=0 na=0 py f
+  if w="$(stage_waiver "$st")" && [ "${w%%|*}" != "noreason" ]; then return 0; fi
+  [ -n "$(resolve_artifact_nonempty "design/process-model.json")" ] && return 0
+  for f in "$PROJECT_DIR"/analysis/*/design/process-model.json; do [ -s "$f" ] && return 0; done
+  artifact_waived process-map >/dev/null && return 0
+  if [ -n "$REGISTER" ] && [ -f "$REGISTER" ] && awk -F'|' "$DECISIONS_TABLE_AWK"'
+      { h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
+        if (h == "stage") { intab = 1; hdr = 1; next }
+        if ($2 ~ /^[ \t:]*-+[ \t:-]*$/) next
+        row = tolower($0)
+        if (row ~ /process[ -]map/ && row ~ /skip/) { anyf = 1; if (intab) tabf = 1 } }
+      END { exit !(hdr ? tabf : anyf) }' "$REGISTER" "$REGISTER"; then
+    return 0
+  fi
+  if [ -n "$KB_DIR" ] && [ -d "$KB_DIR/brd" ]; then
+    . "$TOOLKIT_DIR/bin/lib/portable.sh"
+    if py="$(resolve_py)"; then
+      nq="$(BRD_DIR="$(native_path "$KB_DIR/brd")" "$py" -c '
+import glob, json, os
+n = 0
+for p in glob.glob(os.path.join(os.environ["BRD_DIR"], "*.brd.json")):
+    try: d = json.load(open(p, encoding="utf-8"))
+    except Exception: continue
+    q = d.get("openQuestions") if isinstance(d, dict) else None
+    if isinstance(q, list): n += len(q)
+print(n)' 2>/dev/null)" || nq=0
+    fi
+  fi
+  if [ -n "$REGISTER" ] && [ -f "$REGISTER" ] && ! reg_unavailable; then
+    na="$(awk -F'|' "$DECISIONS_TABLE_AWK"'
+      { h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h)
+        if (h == "stage") { intab = 1; hdr = 1; next }
+        if ($2 ~ /^[ \t:]*-+[ \t:-]*$/) next
+        a = 0
+        for (i = 3; i <= NF; i++) { v = toupper($i); gsub(/^[ \t]+|[ \t]+$/, "", v); if (v ~ /^ASSUMED([ \t]|$)/) a = 1 }
+        if (a) { anyn++; if (intab) tabn++ } }
+      END { print (hdr ? tabn + 0 : anyn + 0) }' "$REGISTER" "$REGISTER")"
+  fi
+  [ "${nq:-0}" -gt 10 ] 2>/dev/null || [ "${na:-0}" -gt 10 ] 2>/dev/null || return 0
+  echo "FAIL|process map owed but absent: $nq BRD open question(s) and $na ASSUMED decision(s) in $(basename "${REGISTER:-PROJECT.md}") (either > 10 makes it due, skills/process-map.md When) and no design/process-model.json — draw it (process-map.md Steps 1-4), or record the skip: gate-check.sh <project> --waive artifact/process-map --reason \"...\", or a Decisions row naming \"process map\" and \"skipped\""
 }
 
 # stage2_brd_required <brd-dir> → "" (nothing to say), "FAIL|…", or a short note for the PASS line.
@@ -1843,10 +1909,13 @@ check_stage_3() {
       return
     fi
   done
-  # The process map (skills/process-map.md) is optional, but once its model exists the
+  # The process map (skills/process-map.md) is owed when the questions or ASSUMED decisions run
+  # past ~10 (process_map_owed, unless a skip is recorded); once its model exists the
   # render must be current: a reviewer signs off on what the map shows, so a map older than
   # its model, its anchors or a wireframe (the thumbnails) shows the wrong process. Same rule as blueprint.html above.
-  local pb_model pb_html pb_src
+  local pb_model pb_html pb_src pm_owed
+  pm_owed="$(process_map_owed 3)"
+  [ -n "$pm_owed" ] && { echo "$pm_owed"; return; }
   pb_model="$(resolve_artifact_nonempty "design/process-model.json")"
   if [ -n "$pb_model" ]; then
     pb_html="$(dirname "$pb_model")/process-map.html"

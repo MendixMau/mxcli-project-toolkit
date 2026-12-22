@@ -330,6 +330,7 @@ that never happened (2026-07-30); the incident and the worked landing guard are 
   runtime log for `Maximum number of sessions exceeded`**. When it is there the verdict is
   `INVALID`/`fault` — the instrument did not run — never `FAIL`. `failedlogins = 0` alongside a
   "Sign in failed." on screen is itself the tell: the credentials were never checked.
+  The measured session-pool run: `e2e-harness-base.md` § "UI honesty — moved from testing-shape.md §4a".
 - **Phone viewports:** a target can be attached and rendered but **below the fold**, where
   `isVisible()` is false and the click is skipped. `scrollIntoViewIfNeeded()` before the visibility
   check.

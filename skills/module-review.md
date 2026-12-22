@@ -167,9 +167,10 @@ For each page, ask and answer in writing:
 ### 4f. Cross-check against what was actually asked for (high value, optional)
 
 **§4d–4f live in `skills/module-review-look.md`**, under these same headings — the three yardsticks
-and the nine-row rubric, the pixel rule, component reuse, and the intended-vs-built cross-check. It is
-baseline for the reviewer, so it is already in a reviewer's context; the test role never performs
-these checks and does not load it.
+and the nine-row rubric, the pixel rule, component reuse, and the intended-vs-built cross-check.
+**Before performing stage 4, read `skills/module-review-look.md`** — whoever performs the LOOK reads
+it, whatever the role (the review agent loads it as baseline; an audit run per
+`existing-app-assurance.md` does not); do not assume it is already in context.
 
 ---
 

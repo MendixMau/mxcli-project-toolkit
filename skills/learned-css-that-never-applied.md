@@ -149,23 +149,9 @@ The rule that produced the second pass, stated as a completion criterion with a 
 > "N of M classes verified". "The script exited 0" is not a read, and "it looks right" is not a
 > read.**
 
-What that looked like on the field run — each of these is a line in the commit that shipped it,
-not a note in a doc:
-
-| Claim | The read that closed it |
-|---|---|
-| cards carry status tone | `rgb(255,250,240)`, left edge `rgb(184,121,10)`, **10 of 10 cards** |
-| card header bands bleed to the card edge | computed `padding: 0px` |
-| empty states are no longer white voids | `rgb(241,241,244)`, `dashed` |
-| the top bar has the deep-red gradient | `linear-gradient(rgb(212,36,23), rgb(168,20,16))` |
-| a rejected row outranks an awaiting one | project 859 `rgb(254,246,245)`, project 861 `rgb(255,250,240)` |
-
-The last row is the one that justifies the discipline. Row tone was implemented, screenshotted,
-and *looked* fine — and was wrong: a rejected project was rendering amber, because a row carrying
-two status cells matched two rules at equal specificity and the last one written won. The eye
-read "coloured rows, good". Two computed-style reads named the defect and the precedence order
-that fixed it. **Nothing but a value read would have caught that**, and it is exactly the class of
-error a customer notices first.
+Failure it prevents: row tone *looked* fine on screen while a rejected project rendered amber — two
+rules at equal specificity, the last one written won; **nothing but a value read would have caught
+that**. The field run's claim-by-claim reads: `process/baseline-incident-history.md` § CSS1.
 
 ---
 
@@ -188,29 +174,12 @@ see this, because nothing is wrong with the CSS.
 
 ## The opposite case: a focus ring that paints on every page landing
 
-Added 2026-10-12 from a 20-task UX-fix run over three apps. **On page load Mendix focuses the
-first navigation item from script, and Chrome counts that as `:focus-visible`.** So a plain
-`:focus-visible { outline: … }` ring, added for accessibility, paints on every landing. A mouse
-user sees one tab ringed as if selected. Every journey stayed green: each clicked the page body
-first, and the count looked at `inset` box-shadows, not outlines.
-
-The fix: draw the ring only after the user has used the keyboard. A small script loaded from
-`theme/web/index.html` (or wherever the theme loads its own scripts):
-
-```js
-// set html.kbd-nav on the first Tab/arrow key; clear it on any pointer press
-(function () {
-  var KEYS = { Tab: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
-  var el = document.documentElement;
-  document.addEventListener('keydown', function (e) { if (KEYS[e.key]) el.classList.add('kbd-nav'); }, true);
-  document.addEventListener('pointerdown', function () { el.classList.remove('kbd-nav'); }, true);
-})();
-```
-
-```css
-:focus-visible { outline: none; }
-html.kbd-nav :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-```
+**On page load Mendix focuses the first navigation item from script, and Chrome counts that as
+`:focus-visible`.** So a plain `:focus-visible { outline: … }` ring, added for accessibility, paints
+on every landing. Failure: a mouse user saw one tab ringed as if selected, while every journey stayed
+green because each clicked the page body first (2026-10-12).
+The fix: draw the ring only after the user has used the keyboard — the script and CSS are in
+`skills/css-focus-ring-and-atlas-carriers.md`.
 
 **Check every focus style twice, in this order, and before any click:** sign in with the mouse
 and read the computed `outline-style` of the focused element (expect `none`), then press Tab once
@@ -220,15 +189,9 @@ is supposed to see, and a check that counts box-shadows cannot see an outline. C
 
 ## Atlas carriers that beat a plain descendant rule
 
-Lab observations; confirm with a computed-style read on your Atlas version.
-
-| You write | What happens | Write it as |
-|---|---|---|
-| `.my-cards li` for a list view with `Class` `my-cards` | `Class` lands on the root `div.mx-listview`; Atlas's `.mx-listview > ul > li` outranks you | `.mx-listview.my-cards > ul > li` |
-| `.my-content { display: flex }` in the page body; a top-level button | Body is a flex column (`mx-placeholder`); the button stretches full width | `.region-content .mx-placeholder > .btn { align-self: flex-start; }`; region classes cannot be set by `alter layout`, so put padding on `.<shell> .region-content` |
-| `.my-timeline { display: flex }` | Items sit in a child `ul`: strip renders vertical | `.my-timeline > ul { display: flex; }` |
-| `.my-step:first-child` | Every step is its own `li`'s first child | `.my-timeline > ul > li:first-child .my-step` |
-
+A `Class` on an Atlas list view, flex body or timeline lands on a wrapper Atlas already styles, so a
+plain descendant rule loses; write the carrier-qualified selector from the table in
+`skills/css-focus-ring-and-atlas-carriers.md` and confirm with a computed-style read.
 Fix these in the shared stylesheet. A theme-only change needs an app restart.
 
 ## Related

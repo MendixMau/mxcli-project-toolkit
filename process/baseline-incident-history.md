@@ -531,3 +531,77 @@ content region and the reviewer verified layout from CSS, not pixels.
 The high-code build in the same comparison never hit either defect, because its harness created
 a fresh context per screen per width. That is a harness difference, not a platform
 difference — do not let a screenshot artefact become a finding about Mendix.
+
+## UI9 — What the loop costs, measured (moved from `ui-loop.md` § "What the loop costs — measured", 2026-12-22)
+
+Greenfield pilot, cloud container, mxcli v0.20.0 `run --local --watch` kept warm, 2026-09-04,
+one page script (`create or replace page`, one class changed):
+
+| Step | Time |
+|---|---|
+| `bin/exec.sh` (doctor-quick + check + snapshot + exec + mxbuild gate) | 44 s |
+| watch rebuild + hot-apply (runs *inside* the 44 s — it reacts to the write, not the gate) | 18 s, overlapped |
+| journey to the page + screenshot, warm browser | 3 s |
+| **edit → screenshot in hand** | **~47 s** |
+
+So the look costs under a minute per page script, and the watch surfaced a real error
+(CE6083, a design property the theme does not support) in its own log **before** exec.sh's
+gate reported it — two independent readings of the same build. What the look then showed:
+the "fix" (`Class: 'form-vertical'`) landed in the model, passed the gate, and changed
+nothing on screen, because the theme, not the page, decides the form orientation — the
+first row of the table below, met on the first attempt.
+
+**Keep the app current without rebuilding it.** Same measure on an existing app (field run
+2026-10-07, cloud container, one page change), from exec to the change on screen:
+
+| How the app picks up the change | Time |
+|---|---|
+| `mxcli run --local --watch` kept running (page change) | ~18 s |
+| same, security or navigation change (it restarts itself) | ~60 s |
+| `bin/test-stack-up.sh` → `docker reload --skip-check` | 93 s |
+| restart (`docker run --wait`) | 179 s |
+
+## TO4 — `$?` after a pipeline: the session, the corollaries' defects, the exit-3 gate (moved 2026-12-22)
+
+_From `skills/tool-output-is-not-ground-truth.md` § "The measurement instrument lies too"; moved verbatim
+(baseline trim #879). The rules stay in the skill._
+
+**Added 2026-08-04** (toolkit hardening session), where this fired **three times in one sitting**
+and twice nearly produced a false bug report against a script that was working correctly.
+
+Two corollaries, both of which cost real time here:
+
+- **A checker that only ever exits non-zero is as useless as one that only ever exits 0.** Both
+  real ledgers in the repo were dirty, so "exit 1" proved nothing about the pass path. Build a
+  minimal *positive control* — a fixture that must exit 0 — before believing the checker works.
+- **Exercise the failure branch of your own fix.** Two defects this session lived only there: a
+  gate-check message that spliced an em-dash into a variable name (`$remaining—`, fatal under
+  `set -u` on byte-oriented bash 3.2), and an `exec.sh` verdict claiming "the gate is clean" on a
+  run where the gate had been *skipped*. Both pass paths were green. The failure path is where
+  error-reporting code lives, and it is the path nobody runs.
+
+**A count of zero and an exit code are two facts, not one.** (field project, 2026-09-26.)
+The exec gate counted `Error` entries in mxbuild's `problems[]` and read 0 as clean. mxbuild
+11.14.0, handed an 11.12.2 model, exited **3**, put its reason in `errors[]` and left
+`problems[]` empty, so the gate logged `pass · mxbuild clean` on 29 of 29 execs. One of those
+execs carried a CE0066 that the matching 11.12.2 mxbuild found at once.
+
+## CSS1 — Close every claim with a computed-style read: the field run (moved from `learned-css-that-never-applied.md`, 2026-12-22)
+
+What that looked like on the field run — each of these is a line in the commit that shipped it,
+not a note in a doc:
+
+| Claim | The read that closed it |
+|---|---|
+| cards carry status tone | `rgb(255,250,240)`, left edge `rgb(184,121,10)`, **10 of 10 cards** |
+| card header bands bleed to the card edge | computed `padding: 0px` |
+| empty states are no longer white voids | `rgb(241,241,244)`, `dashed` |
+| the top bar has the deep-red gradient | `linear-gradient(rgb(212,36,23), rgb(168,20,16))` |
+| a rejected row outranks an awaiting one | project 859 `rgb(254,246,245)`, project 861 `rgb(255,250,240)` |
+
+The last row is the one that justifies the discipline. Row tone was implemented, screenshotted,
+and *looked* fine — and was wrong: a rejected project was rendering amber, because a row carrying
+two status cells matched two rules at equal specificity and the last one written won. The eye
+read "coloured rows, good". Two computed-style reads named the defect and the precedence order
+that fixed it. **Nothing but a value read would have caught that**, and it is exactly the class of
+error a customer notices first.

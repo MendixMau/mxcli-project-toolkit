@@ -199,8 +199,7 @@ read it back, then delete the probe.
 
 ## The measurement instrument lies too — `$?` after a pipeline
 
-**Added 2026-08-04** (toolkit hardening session), where this fired **three times in one sitting**
-and twice nearly produced a false bug report against a script that was working correctly.
+Why it matters, and the 2026-08-04 session where it fired three times: `process/baseline-incident-history.md` § TO2, TO4.
 
 ```bash
 ./checker.sh --summary "$FILE" | tail -20 ; echo "exit=$?"     # WRONG
@@ -227,22 +226,18 @@ Redirect to a file and read it separately, or use `${PIPESTATUS[0]}` **immediate
 even `PIPESTATUS` is clobbered by any intervening command, including the `echo` you were about to
 use to print it.
 
-Two corollaries, both of which cost real time here:
+Two corollaries (the defects behind each: `process/baseline-incident-history.md` § TO4):
 
 - **A checker that only ever exits non-zero is as useless as one that only ever exits 0.** Both
   real ledgers in the repo were dirty, so "exit 1" proved nothing about the pass path. Build a
   minimal *positive control* — a fixture that must exit 0 — before believing the checker works.
-- **Exercise the failure branch of your own fix.** Two defects this session lived only there: a
-  gate-check message that spliced an em-dash into a variable name (`$remaining—`, fatal under
-  `set -u` on byte-oriented bash 3.2), and an `exec.sh` verdict claiming "the gate is clean" on a
-  run where the gate had been *skipped*. Both pass paths were green. The failure path is where
+- **Exercise the failure branch of your own fix.** Two defects once lived only there, with both
+  pass paths green. The failure path is where
   error-reporting code lives, and it is the path nobody runs.
 
-**A count of zero and an exit code are two facts, not one.** (field project, 2026-09-26.)
-The exec gate counted `Error` entries in mxbuild's `problems[]` and read 0 as clean. mxbuild
-11.14.0, handed an 11.12.2 model, exited **3**, put its reason in `errors[]` and left
-`problems[]` empty, so the gate logged `pass · mxbuild clean` on 29 of 29 execs. One of those
-execs carried a CE0066 that the matching 11.12.2 mxbuild found at once.
+**A count of zero and an exit code are two facts, not one.** An exec gate read 0 `Error` entries
+in mxbuild's `problems[]` as clean while mxbuild exited **3** — 29 of 29 execs logged `pass`
+(field project, 2026-09-26; `process/baseline-incident-history.md` § TO4).
 
 ```
 | … | `51-…mdl` | pass | ✅ applied | mxbuild clean |            # WRONG: exit 3, never checked

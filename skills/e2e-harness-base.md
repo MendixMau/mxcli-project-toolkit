@@ -542,3 +542,46 @@ Write a gap report in `tests/results/YYYY-MM-DD-gap-report.md`:
 ## Unhappy-path parts: link proxy and exactly-once check
 
 `tests/e2e/link-proxy.js` (installed from the toolkit's `project-tests/e2e/`) is a dependency-free fault proxy to put between two apps (or a client and an app): latency, bandwidth, random loss, `down`, `request-lost`, `reply-lost` (the target processed it, the sender cannot know) and `refuse` with a status (a mode without a count applies to every request until set back to `normal`). Start it with `node tests/e2e/link-proxy.js --link hub:4042:4041 --control 4900`, drive it from a test with `client(4900, 'hub')`. `exactly-once.js` takes the ids the receiver recorded and the ids the sender submitted and reports missing, duplicated and unexpected ones. `node tests/e2e/link-proxy.selftest.js` proves both without any app. Point the app under test at the proxy port through a constant or env var, and restore it afterwards.
+
+## UI honesty — moved from testing-shape.md §4a
+
+_Moved verbatim from `testing-shape.md` §4a (2026-12-22, baseline trim #879). The misfiling rule and the seven
+rules stay in §4a; this section keeps the incident behind them, the worked landing guard, and the measured
+session-pool run._
+
+### The incident
+
+Found 2026-07-30 in a warehouse-management project: twelve "Route List" failures, an entire theory
+about a missing module and a dead mock service — all one nav click that never happened. Caught by a
+human looking at the screenshot, not by the suite.
+
+### Rule 1 — the worked landing guard
+
+   ```js
+   const onPage = await page.locator(READY_WIDGET).first()
+     .isVisible({ timeout: 8000 }).catch(() => false);
+   step(meta, onPage, 'page loaded',
+        onPage ? 'rendered'
+               : 'nav item not reachable — did NOT navigate; skipping assertions '
+                 + 'rather than testing the previous page');
+   if (!onPage) { await shot(page, meta, `${name}-NOT-REACHED`); }
+   else { /* assertions live here, and only here */ }
+   ```
+
+### Platform note — the leaked session pool, in full
+
+- **A probe that logs in and never logs out holds a Mendix session until it times out, and a trial
+  license caps concurrent sessions.** Once the pool is exhausted the *next* run's login fails as a
+  bland **"Sign in failed."** on the login page — indistinguishable from a wrong password, and
+  `system$user.failedlogins` stays at **0** because authentication was never reached. Every
+  downstream step then reports as a feature failure. Measured 2026-08-31 on a Mendix 11.13 app: a
+  narrated tour of 16 steps scored 0, with each step labelled `(as (not signed in))`, and the only honest
+  evidence was one line in the runtime log —
+  `ERROR - Connector: ... Maximum number of sessions exceeded! (You are currently using a trial
+  license)`. Sixteen "defects" that were one leaked session pool.
+  **Guard, two halves, both required:** every probe logs out in a `finally` block
+  (`page.goto('<base>/logout')` before closing the context — closing the browser alone does *not*
+  release the server-side session); and **before any login failure is reported as a defect, grep the
+  runtime log for `Maximum number of sessions exceeded`**. When it is there the verdict is
+  `INVALID`/`fault` — the instrument did not run — never `FAIL`. `failedlogins = 0` alongside a
+  "Sign in failed." on screen is itself the tell: the credentials were never checked.

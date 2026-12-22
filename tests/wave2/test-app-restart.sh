@@ -456,6 +456,22 @@ OUT="$(restart "$SP" --timeout 30 --cmd "$SPCMD")"; RC=$?
 KILL_LIST="$KILL_LIST $(hs_pid "$SP") $(cat "$SP/.fakechild" 2>/dev/null)"
 [ "$RC" -eq 0 ] && cmp -s "$SREC" "$WORK/sp.good" && ok "--cmd replaces it with the intact command" || bad "exit $RC; start.cmd: $(cat "$SREC")"
 
+echo "-- --between runs while the app is down, and the app comes back whatever it returns"
+BW="$WORK/between"; mkapp "$BW" $((PORT + 100))
+start_app "$BW" || bad "[setup] between app never became ready"
+B1="$(hs_pid "$BW")"; KILL_LIST="$KILL_LIST $B1 $(cat "$BW/.fakechild" 2>/dev/null)"
+OUT="$(restart "$BW" --between "kill -0 $B1 2>/dev/null && echo alive > between.out || echo down > between.out")"; RC=$?
+B2="$(hs_pid "$BW")"; KILL_LIST="$KILL_LIST $B2 $(cat "$BW/.fakechild" 2>/dev/null)"
+[ "$RC" -eq 0 ] && ok "exit 0" || bad "exit $RC: $(printf '%s' "$OUT" | tail -3)"
+[ "$(cat "$BW/between.out" 2>/dev/null)" = down ] && ok "the command ran with the old app stopped" || bad "between saw: $(cat "$BW/between.out" 2>&1)"
+[ -n "$B2" ] && [ "$B2" != "$B1" ] && alive "$B2" && ok "the app is back" || bad "no new app"
+OUT="$(restart "$BW" --between "exit 2")"; RC=$?
+B3="$(hs_pid "$BW")"; KILL_LIST="$KILL_LIST $B3 $(cat "$BW/.fakechild" 2>/dev/null)"
+[ "$RC" -eq 7 ] && ok "a failing command: exit 7" || bad "exit $RC"
+alive "$B3" && ok "a failing command: the app is started again" || bad "app left down"
+rm -f "$BW/between.out"; OUT="$(restart "$BW" --dry-run --between "echo x > between.out")"
+[ ! -e "$BW/between.out" ] && ok "--dry-run does not run it" || bad "--dry-run ran the command"
+
 echo ""
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

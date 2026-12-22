@@ -2,6 +2,8 @@
 # app-restart.sh — restart THIS project's `mxcli run --local` app, and only that one.
 #
 #   ./bin/app-restart.sh                  restart, return when the port answers and a page bundle serves
+#   ./bin/app-restart.sh --between '<cmd>'  run <cmd> while the app is down (data-snapshot.sh); the app is
+#                                         started again whatever <cmd> returns, then exit 7 if it failed
 #   ./bin/app-restart.sh --dry-run        say what would be stopped and how it would be started; touch nothing
 #   ./bin/app-restart.sh --cmd '<start>'  start command to use instead of the one read from the process
 #   ./bin/app-restart.sh --timeout <s>    readiness bound (default 240, MXTK_RESTART_TIMEOUT); a boot
@@ -84,7 +86,7 @@ set -uo pipefail
 
 . "$(dirname "$0")/_common.sh"
 
-DRY=0; CMD_OVERRIDE="${MXTK_APP_START_CMD:-}"; TIMEOUT="${MXTK_RESTART_TIMEOUT:-240}"; MODE=restart
+DRY=0; CMD_OVERRIDE="${MXTK_APP_START_CMD:-}"; TIMEOUT="${MXTK_RESTART_TIMEOUT:-240}"; MODE=restart; BETWEEN=""; BETWEEN_RC=0
 MAXWAIT="${MXTK_RESTART_MAX:-600}"; QUIET="${MXTK_RESTART_QUIET:-20}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -92,8 +94,9 @@ while [ $# -gt 0 ]; do
     --probe)   MODE=probe ;;
     --if-client-gone) MODE=client ;;
     --cmd)     shift; CMD_OVERRIDE="${1:-}" ;;
+    --between) shift; BETWEEN="${1:-}" ;;
     --timeout) shift; TIMEOUT="${1:-}" ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "usage: $0 [--dry-run] [--probe] [--if-client-gone] [--cmd '<start command>'] [--timeout <seconds>]" >&2; exit 2 ;;
   esac
   shift
@@ -236,6 +239,7 @@ wait_ready() {  # exits: 0 up, 1 not proven up
       [ "$NEWPORT" != "$PORT" ] && echo "  ! the app came back on :$NEWPORT (was :$PORT)"
       mark_owned "$NEWPID"
       echo "✓ app-restart: serving on :$NEWPORT after $(( $(date +%s) - t0 ))s — bundle $MXTK_PROBE_BUNDLE answers"
+      [ "$BETWEEN_RC" = 0 ] || { echo "✗ app-restart: the --between command failed (exit $BETWEEN_RC); the app is up again" >&2; exit 7; }
       exit 0
     fi
     [ -n "$NEWPORT" ] || MXTK_PROBE_DOWN="no new run --local record with a live pid yet (mxcli writes it once the app is up)"
@@ -316,6 +320,7 @@ try_mxcli_restart() {
   for _d in "$MPR_DIR" "$MODEL_DIR"; do [ -f "$_d/.mxcli/run-state.json" ] && { _rs=1; break; }; done
   _mx="$(find_project_mxcli 2>/dev/null || command -v mxcli 2>/dev/null || true)"
   [ -n "$_rs" ] && [ -n "$_mx" ] || return 1
+  [ -z "$BETWEEN" ] || return 1   # mxcli's restart has no gap to run it in
   echo "  mxcli run restart -p $(basename "$MPR")   (a --detach run: mxcli restarts it with its own arguments)"
   [ "${1:-}" = honour-dry ] && [ "$DRY" = 1 ] && { echo "  (dry run — nothing stopped or started)"; exit 0; }
   log_dir; "$_mx" run restart -p "$MPR" >>"$LOG" 2>&1 </dev/null || echo "  ! mxcli run restart exited $? — see $LOG; checking the app anyway"
@@ -469,6 +474,11 @@ if mxtest_left "$MODEL_DIR" "$MPR_TARGET"; then
   mxtest_refusal "app-restart"
   echo "  The recorded app was stopped; nothing was started (exit 5)." >&2
   exit 5
+fi
+
+# ── 3c. --between: the app is down; run the caller's step before it starts again ──
+if [ -n "$BETWEEN" ]; then
+  ( cd "$PROJECT_ROOT" && bash -c "$BETWEEN" ) || BETWEEN_RC=$?
 fi
 
 # ── 4. Start it the same way, detached, and remember how ────────────────────

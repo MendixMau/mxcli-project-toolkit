@@ -72,6 +72,7 @@ const screen = (id, extra = {}) => J(id, { step: { ui: { ready: '.x', textPresen
 out('screen-vs-writer', plan([screen('s'), w('a', 'M.Order')]).waves);
 out('writer-vs-screen', plan([w('a', 'M.Order'), screen('s')]).waves);
 out('screen-vs-reader', plan([screen('s'), screen('t'), J('r')]).waves);
+out('sql-screen', plan([screen('s', { reads: undefined, outcome: { sql: 'SELECT COUNT(*) AS n FROM M.Item' } }), w('a', 'M.Order')]).waves);
 out('reads-disjoint', plan([screen('s', { reads: ['M.Item'] }), w('a', 'M.Order')]).waves);
 out('reads-same', plan([screen('s', { reads: ['M.Order'] }), w('a', 'M.Order')]).waves);
 out('reads-none', plan([screen('s', { reads: [] }), w('a', 'M.Order')]).waves);
@@ -139,6 +140,7 @@ chk tail-data '{"waves":[["free"]],"tail":["mk:trace claim (spans)","verify:afte
 chk screen-vs-writer '[["s"],["a"]]' "a screen claim that names no reads never runs beside a writer"
 chk writer-vs-screen '[["a"],["s"]]' "... in either order"
 chk screen-vs-reader '[["s","t","r"]]' "screen readers still run together"
+chk sql-screen '[["s"],["a"]]' "SQL checks do not stand in for \"reads\": a screen claim without it stays apart from a writer"
 chk reads-disjoint '[["s","a"]]' '"reads" of another entity: beside the writer'
 chk reads-same '[["s"],["a"]]' '"reads" of the written entity: apart'
 chk reads-none '[["s","a"]]' '"reads": [] : beside any writer'
@@ -254,6 +256,18 @@ else
     *) bad "serial findings shape changed" "$SK" ;; esac
   [ "$(stat_of live)" = 0 ] && ok "serial: no session left" || bad "serial left a session" "$(stat_of live)"
   mv "$WORK/lanes.keep" "$WORK/tests/e2e/journey-lanes.js"
+
+  # --restore-data: called once, before the sign-in; recorded. The instrument itself is stood in.
+  mkdir -p "$WORK/bin"
+  printf '#!/usr/bin/env bash\necho "$1 logins=$(node -e '\''require("http").get("http://127.0.0.1:%s/stats",r=>r.on("data",d=>console.log(JSON.parse(d).logins)))'\'')" >> restore.calls\n' "$PORT" > "$WORK/bin/data-snapshot.sh"
+  before="$(stat_of logins)"
+  ROUT="$(cd "$WORK" && APP_PORT="$PORT" TEST_USER=demo TEST_PASS=demo APP_PROBE=0 timeout 120 node tests/e2e/journey-runner.js two/J1.journey.json --restore-data 2>&1)"; RRC=$?
+  [ "$RRC" = 0 ] && [ "$(cat "$WORK/restore.calls" 2>/dev/null)" = "restore logins=$before" ] \
+    && ok "--restore-data restores once, before the sign-in, and the run goes on" || bad "--restore-data" "rc=$RRC $(cat "$WORK/restore.calls" 2>&1) $(tail -3 <<<"$ROUT")"
+  node -e 'const d=require(process.argv[1]).dataRestore;process.exit(d&&d.restored===true&&d.seconds>=0?0:1)' "$WORK/tests/e2e/artifacts/journey-findings.json" \
+    && ok "findings record the restore and how long it took" || bad "dataRestore missing" ""
+  rm -f "$WORK/restore.calls"; run two >/dev/null
+  [ ! -e "$WORK/restore.calls" ] && ok "without the flag nothing is restored" || bad "restored without the flag" ""
 
   before="$(stat_of logins)"
   PAR="$(prun journeys)"; PRC=$?

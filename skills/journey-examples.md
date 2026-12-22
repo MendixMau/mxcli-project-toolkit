@@ -312,9 +312,11 @@ and most journeys only read, or write different entities. Without the flag nothi
   anything else a journey changes (an approve button changes a row no `data` block names).
 - A journey that clicks or types and names no write target never overlaps a writer or a journey that
   reads. A read-only one says so with `"writes": []`.
-- A journey that asserts screen content and runs no SQL never overlaps a writer until it says what it
-  reads: `"reads": ["Module.Entity"]` (`[]` = nothing another journey could change). A journey with SQL
-  adds to `reads` whatever else its screen shows.
+- A journey that asserts screen content never overlaps a writer until it says what it reads:
+  `"reads": ["Module.Entity"]` (`[]` = nothing another journey could change). SQL checks do not stand in
+  for it: the screen may show more than they query.
+- Give trace (`spans`) and `resetsData` journeys a `writes` declaration too, or every later journey that
+  reads or writes follows them into the serial tail and the speed-up is lost.
 
 **Serial tail**, after the waves: `resetsData`; `"countsTotals": true` (it asserts a total on screen or in
 OQL); any `spans` claim (a trace window holds every tab's microflows); offline/online and geolocation
@@ -327,6 +329,16 @@ meets `Maximum number of sessions exceeded` is INVALID and says so: rerun serial
 `--parallel` is checked with a serial `--only` run before it counts as a finding; if serial passes, a
 `writes`, `reads` or `countsTotals` declaration is missing. A tab that loses the shared session (a
 journey signed out) is INVALID too.
+
+## Same data for every run: --restore-data
+
+Leftovers from the last run change what the next one measures. Seed once, then
+`./bin/data-snapshot.sh snapshot`; `journey-runner.js --restore-data` (serial or `--parallel`) restores it
+before the sign-in and writes `dataRestore: {restored, seconds}` to the findings. Without the flag
+nothing changes. No snapshot, a failed restore, or `--protect-state` on the same run: exit 2, nothing
+walked. It restarts a `run --local` app (PostgreSQL or HSQLDB, localhost only) and **overwrites the
+local data**, including anything added by hand since the snapshot. Retake the snapshot after a model
+change that reshapes data. Studio Pro and Docker apps are not supported.
 
 ## Requirement pointers
 

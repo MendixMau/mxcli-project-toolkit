@@ -17,15 +17,15 @@
 //   "countsTotals": true           it asserts totals (screen or OQL): serial tail
 // A journey that clicks or types (or declares leaves/consumes) and names no write target is an
 // UNDECLARED writer: it never shares a wave with another writer or with any journey that reads.
-// A journey that asserts what the screen shows and names nothing it reads (no SQL, no "reads") is an
-// UNDECLARED reader: it never shares a wave with a writer.
+// A journey that asserts what the screen shows and has no "reads" is an UNDECLARED reader: it never
+// shares a wave with a writer. SQL checks do not count: the screen may show more than they query.
 //
 // Also serial, because a tab cannot isolate them: a `spans` claim (a trace window holds every
 // tab's microflows, so another journey could satisfy or break the claim), offline/online and
 // geolocation (both belong to the whole browser context).
 //
-// DATA RESET (not built): a database reset before each run belongs in journey-runner.js, before
-// the first wave — nothing here assumes fresh data beyond what `requires` says.
+// DATA RESET: journey-runner.js --restore-data restores a snapshot before the first wave; nothing
+// here assumes fresh data beyond what `requires` says.
 // ============================================================================
 
 const READ_ONLY_VERBS = new Set(['nav', 'wait', 'back', 'dismissModal']);
@@ -66,7 +66,7 @@ function profile(j) {
     actionsOf(j).some((a) => a && !READ_ONLY_VERBS.has(a.do));
   // Any `ui` key past the landing guard is a claim about what the screen shows.
   const claims = list(j.steps).some((s) => s && s.ui && Object.keys(s.ui).some((k) => k !== 'ready' && k !== 'no5xx'));
-  const unknownReader = claims && !sql && !Array.isArray(j.reads);
+  const unknownReader = claims && !Array.isArray(j.reads);
   return { writes, reads, sql, unknownReader,
     unknownWriter: !declared && mayWrite, writer: writes.size > 0 || (!declared && mayWrite) };
 }

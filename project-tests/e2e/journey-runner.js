@@ -7,6 +7,8 @@
 //
 // A suite PREFLIGHT runs before the browser opens (see "Suite preflight" below): admin
 // credential + reachability, required env vars, live sessions. Exit 2 = aborted there.
+// --parallel[=N] (default off): journeys that cannot disturb each other run as tabs of the one
+// signed-in context; the rest follow serially. Lane rules: journey-lanes.js.
 // Env: TEST_USER / TEST_PASS (required; ALLOW_CONFIG_CREDENTIALS=1 to use the config
 // default), M2EE_ADMIN_PASS / M2EE_ADMIN_PORT, ALLOW_NO_DATA_RUNG=1, JOURNEY_SESSION_CAP=<n>,
 // ALLOW_SESSION_CAP=1, APP_PROBE=0 (no app probe between journeys). Journeys may declare
@@ -44,6 +46,7 @@ const H = require(__dirname + '/helpers.js');
 const { settle } = require(__dirname + '/settle.js');
 const O = require(__dirname + '/otel.js');
 const { cfg } = require(__dirname + '/config.js');
+const { AsyncLocalStorage } = require('async_hooks');
 
 const POSITIVE_CONTROL = process.argv.includes('--positive-control');
 // --protect-state: refuse every journey tagged "resetsData": true (see preflight step 0b).
@@ -103,9 +106,14 @@ const walks = [];
 // afterwards ("page closed" when the browser is torn down) is noise that would turn one hang into
 // FAIL 2. recordsFrozen drops those late rows; the runner's own rows go through runnerRecord.
 let recordsFrozen = false;
-function freezeRecords() { recordsFrozen = true; }
+// --parallel: each tab journey records into its own buffer (AsyncLocalStorage), so one journey's
+// rows, seeds and timeout never touch another's. Serial runs have no store: the globals, as ever.
+const LANE = new AsyncLocalStorage();
+const sink = () => (LANE.getStore() || { results }).results;
+const walkSink = () => (LANE.getStore() || { walks }).walks;
+function freezeRecords() { const s = LANE.getStore(); if (s) s.frozen = true; else recordsFrozen = true; }
 function record(rung, name, verdict, detail, req, evidenceStrength) {
-  if (recordsFrozen) { if (process.env.DEBUG_JOURNEY) console.log(`  (debug) dropped late record after timeout: [${rung}] ${name}`); return; }
+  if (LANE.getStore() ? LANE.getStore().frozen : recordsFrozen) { if (process.env.DEBUG_JOURNEY) console.log(`  (debug) dropped late record after timeout: [${rung}] ${name}`); return; }
   return runnerRecord(rung, name, verdict, detail, req, evidenceStrength);
 }
 function runnerRecord(rung, name, verdict, detail, req, evidenceStrength) {
@@ -113,9 +121,10 @@ function runnerRecord(rung, name, verdict, detail, req, evidenceStrength) {
   if (evidenceStrength === 'weak') text = text ? `${text}  [WEAK EVIDENCE]` : '[WEAK EVIDENCE]';
   const row = { rung, name, verdict, detail: text, requirement: req || '' };
   if (evidenceStrength) row.evidenceStrength = evidenceStrength;
-  results.push(row);
+  const lane = LANE.getStore();
+  sink().push(row);
   const mark = { PASS: '\x1b[32mPASS\x1b[0m', FAIL: '\x1b[31mFAIL\x1b[0m', INVALID: '\x1b[33mINVL\x1b[0m' }[verdict];
-  console.log(`  ${mark} [${rung}] ${shown(name)}${text ? '  — ' + text : ''}`);
+  console.log(`  ${lane ? `(${lane.id}) ` : ''}${mark} [${rung}] ${shown(name)}${text ? '  — ' + text : ''}`);
 }
 // Adapter so otel.js's reporter signature (name, ok, detail) can write into `record`.
 const otelReporter = (req) => (name, ok, detail) =>
@@ -146,8 +155,8 @@ const subst = (v, vars) =>
 // DISPLAY ONLY: the stored `name` of a result row and a walk step stays raw, because report-normalize.js
 // matches rows to the journey contract by that exact string.
 let displayVars = {};
-const shown = s => String(subst(s, displayVars));
-const setDisplayVars = v => { displayVars = v || {}; };
+const shown = s => String(subst(s, (LANE.getStore() || { displayVars }).displayVars));
+const setDisplayVars = v => { const st = LANE.getStore(); if (st) st.displayVars = v || {}; else displayVars = v || {}; };
 
 // ── Step actions ────────────────────────────────────────────────────────────
 // A small, closed vocabulary addressed by Mendix widget name, not raw CSS — the
@@ -1074,7 +1083,7 @@ async function runJourney(page, j) {
   console.log(`\n=== JOURNEY ${j.id} — ${j.title || ''}`);
   console.log(`    persona: ${j.persona || cfg.user}   requirements: ${(j.requirement || []).join(', ') || '(none declared)'}`);
 
-  displayVars = {};
+  setDisplayVars({});
   const seeded = resolveSeeds(j);
   if (!seeded.ok) {
     record('data', `${j.id}: seeds resolved`, 'INVALID',
@@ -1084,7 +1093,7 @@ async function runJourney(page, j) {
     return;
   }
   const vars = seeded.vars;
-  displayVars = vars;
+  setDisplayVars(vars);
   if (Object.keys(vars).length) console.log(`    seeds: ${JSON.stringify(vars)}`);
 
   // Baselines for every declared data effect, captured BEFORE the journey runs.
@@ -1100,13 +1109,13 @@ async function runJourney(page, j) {
 
   const walk = { journey: j.id, title: j.title || '', persona: j.persona || cfg.user, device: DEVICE,
                  requirement: j.requirement || [], seeds: vars, steps: [] };
-  walks.push(walk);
+  walkSink().push(walk);
 
   for (const [i, step] of j.steps.entries()) {
     console.log(`\n  --- step ${i + 1}/${j.steps.length}: ${shown(step.name)}`);
     const req = (step.requirement || j.requirement || []).join(', ');
     const t0 = Date.now();
-    const from = results.length;   // every check recorded from here belongs to this step
+    const from = sink().length;   // every check recorded from here belongs to this step
     const leg = { n: i + 1, name: step.name, requirement: req ? req.split(', ') : [],
                   actions: (step.actions || []).map(a => describeAct(a, vars)),
                   expects: {
@@ -1152,7 +1161,7 @@ async function runJourney(page, j) {
     if (watch5xx) page.on('response', on5xx);
     const seal = () => {
       if (watch5xx) page.off('response', on5xx);
-      leg.checks = results.slice(from).map(r =>
+      leg.checks = sink().slice(from).map(r =>
         ({ rung: r.rung, name: r.name, verdict: r.verdict, detail: r.detail }));
       leg.ms = Date.now() - t0;
     };
@@ -1859,6 +1868,7 @@ module.exports = {
   act, describeAct, shown, setDisplayVars, pseudoTexts, pseudoVerdict, scopedWidget, scopedText, scopedTextVerdict,
   // For fixtures that walk a journey in a real browser against a stand-in page (#564).
   runJourney, results, walks,
+  planParallel, tabProblem, LANE,
   journeyTimeoutMs, raceTimeout, timeoutRows,
   record, runnerRecord, freezeRecords,
 };
@@ -1912,16 +1922,61 @@ if (require.main !== module) return;
 // accumulate until the cap refuses every login (#287: journeys that never logged out, a hung
 // runner, a retry loop). Bounded, so a dead page cannot hang the exit.
 let RELEASE = async () => {};
+// `li.pending` = armed while the login is still running: a signal then tries a logout too (the
+// session may already exist), without the warning when there is nothing to end.
 function armRelease(page, li) {
   let done = false;
   RELEASE = async () => {
     if (done || !li.ok) return;
     done = true;
     await ensureOnline(page).catch(() => {});   // an offline logout never reaches /xas/ (#521)
-    const ok = await Promise.race([H.logout(page), PAUSE(5000).then(() => false)]);
-    if (!ok) console.log('  ⚠ logout NOT confirmed — this run\'s session may still be open on the runtime ' +
+    // Tabs share the session (--parallel), so any live page of the context can end it.
+    let pages = [page];
+    try { pages = pages.concat(page.context().pages().filter(p => p !== page)).slice(0, 3); } catch (e) { /* context gone */ }
+    let ok = false;
+    for (const p of pages) {
+      ok = await Promise.race([H.logout(p), PAUSE(5000).then(() => false)]).catch(() => false);
+      if (ok) break;
+    }
+    if (!ok && !li.pending) console.log('  ⚠ logout NOT confirmed — this run\'s session may still be open on the runtime ' +
                          '(trial licences cap live sessions; a restart clears them)');
   };
+}
+
+const ACTIVE_LANES = new Set();   // --parallel: tab journeys still running
+
+// ── --parallel ──────────────────────────────────────────────────────────────
+// journey-lanes.js decides the waves; parallel-budget.js decides how many tabs this machine and
+// licence carry. Every persona shares one sign-in (one seat), and one run signs in as one persona.
+// Any doubt → { n: 1 } with a printed reason, and the run is the serial one.
+function planParallel(L, journeys, max) {
+  let PB = null;
+  try { PB = require(__dirname + '/parallel-budget.js'); } catch (e) { /* reported by decideParallel */ }
+  try {
+    let licence = { kind: 'unknown', note: 'no runtime log' }, inUse = 0, probes = null;
+    if (PB) {
+      const logs = require(__dirname + '/page-audit-rules.js').runtimeLogCandidates(cfg.root, cfg.mpr)
+        .filter((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } });
+      if (logs.length) licence = PB.parseLicence(fs.readFileSync(logs[0], 'utf8'));
+      probes = PB.readProbes();
+      const v = process.env.MXTK_SESSIONS_IN_USE || H.oqlScalar(ADMIN_PROBE_SQL);
+      inUse = v === null || v === '' ? NaN : Number(v);
+    }
+    return L.decideParallel(journeys, { PB, max, probes, licence, sessionsInUse: inUse, roles: 1,
+      positiveControl: POSITIVE_CONTROL, headed: !!cfg.headed });
+  } catch (e) {
+    return { n: 1, reason: `serial: budget error ${String(e && e.message).slice(0, 80)}`, plan: null };
+  }
+}
+
+// Why a freshly opened tab cannot carry a journey, or null.
+async function tabProblem(tab, L) {
+  const text = await tab.locator('body').innerText({ timeout: 3000 }).catch(() => '');
+  if (L.SEAT_MESSAGE.test(text))
+    return 'PARALLEL: Maximum number of sessions exceeded — the tab could not use the shared session; rerun serially';
+  if (await tab.locator('#passwordInput, input[type=password]').first().isVisible().catch(() => false))
+    return 'PARALLEL: the tab is not signed in (login form shown) — the shared session was lost; rerun serially';
+  return null;
 }
 
 // An interrupted run (SIGINT/SIGTERM) writes its findings slot as aborted, with whatever it
@@ -1933,12 +1988,20 @@ function writeAbortedFindings(reason, extra = {}) {
     fs.writeFileSync(findingsFile(), JSON.stringify({
       capturedAt: new Date().toISOString(), aborted: reason,
       configuredUser: cfg.user, actualUser: extra.actualUser ?? null, usedFallback: !!extra.usedFallback,
-      baseUrl: cfg.baseUrl, device: DEVICE, positiveControl: POSITIVE_CONTROL, results, walks,
+      baseUrl: cfg.baseUrl, device: DEVICE, positiveControl: POSITIVE_CONTROL,
+      results: results.concat(...[...ACTIVE_LANES].map(s => s.results)),
+      walks: walks.concat(...[...ACTIVE_LANES].map(s => s.walks)),
     }, null, 2));
   } catch (e) { console.error(`  ⚠ could not write the aborted findings file: ${e.message}`); }
 }
 let SIGNAL_CTX = {};
 function armSignals() {
+  // A throw outside the main chain (a page event handler) must not leak the seat either.
+  process.once('uncaughtException', (e) => {
+    console.error('ERR', (e && e.stack ? e.stack.split('\n').slice(0, 8).join('\n') : e));
+    writeAbortedFindings('uncaught exception', SIGNAL_CTX);
+    RELEASE().catch(() => {}).finally(() => process.exit(1));
+  });
   for (const sig of ['SIGINT', 'SIGTERM']) {
     process.once(sig, () => {
       console.log(`\n  ABORTED by ${sig} — findings written as aborted; this run is not a result.`);
@@ -2017,6 +2080,14 @@ function journeyIdProblems(loaded, files) {
 }
 
 (async () => {
+  // --parallel is the only thing that loads journey-lanes.js: without it this is the serial runner.
+  let LANES = null, par = { on: false, max: null };
+  if (process.argv.some(a => a === '--parallel' || a.startsWith('--parallel='))) {
+    try { LANES = require(__dirname + '/journey-lanes.js'); }
+    catch (e) { console.error(`ERROR --parallel: cannot load journey-lanes.js (${e.code || e.message}) — sync the project's tests/e2e`); process.exit(3); }
+    par = LANES.parseParallelArg(process.argv);
+    if (par.error) { console.error(`ERROR ${par.error}`); process.exit(3); }
+  }
   const loaded = files.map(f => JSON.parse(fs.readFileSync(f, 'utf8')));
   const { warnings: idWarnings, problems: idProblems } = journeyIdProblems(loaded, files);
   for (const l of idWarnings) console.error(`WARN ${l}`);
@@ -2078,8 +2149,13 @@ function journeyIdProblems(loaded, files) {
   }
   DEVICE = deviceLabel(dev.device);
 
+  // Before the sign-in, so the session count does not already hold this run's own seat.
+  const parallel = par.on ? planParallel(LANES, journeys, par.max) : null;
+  if (parallel) console.log(`  parallel: N=${parallel.n} (${parallel.reason})`);
+
   armSignals();
-  const { browser, page } = await H.launchBrowser({ contextOptions: contextOptions(dev.device) });
+  // ownSignals: Playwright's own SIGINT/SIGTERM handlers close the browser under our sign-out.
+  const { browser, page } = await H.launchBrowser({ contextOptions: contextOptions(dev.device), ownSignals: true });
   if (contextOptions(dev.device)) {
     const m = await measureDevice(page);
     const jd = judgeDevice(dev.device, m);
@@ -2092,6 +2168,7 @@ function journeyIdProblems(loaded, files) {
     }
   }
 
+  armRelease(page, { ok: true, pending: true });
   const li = await H.login(page);
   armRelease(page, li);
   SIGNAL_CTX = { actualUser: li.user, usedFallback: li.usedFallback };
@@ -2142,7 +2219,7 @@ function journeyIdProblems(loaded, files) {
   console.log(`  journey timeout: ${JT.ms ? JT.ms / 1000 + 's per journey' + (JT.source === 'env' ? ' (env)' : '') : 'OFF (JOURNEY_TIMEOUT_S=0): a hung journey will hold this run'}`);
   let timedOut = null;            // { id } of the journey that hit the cap
   const reached = new Set();      // journeys the loop got to; the rest are named when it stops
-  const walkBounded = async (journey) => raceTimeout(runJourney(page, journey), JT.ms);
+  const walkBounded = async (journey, tab = page) => raceTimeout(runJourney(tab, journey), JT.ms);
   // Records the named FAIL, with whether the app still answers.
   const onTimeout = async (j) => {
     timedOut = { id: j.id };
@@ -2154,40 +2231,105 @@ function journeyIdProblems(loaded, files) {
     runnerRecord('ui', t.name, 'FAIL', t.detail + probe, (j.requirement || []).join(', '));
     console.log(`  TIMEOUT  ${j.id} -- no result in ${JT.ms / 1000}s; runtime not serving / journey TIMEOUT, abandoned`);
   };
+  // Why a journey is not walked, recorded; false when it may run.
+  const refused = async (j) => {
+    // Already named once on the preflight SETUP line; no per-journey INVALID on top.
+    if (pf.skip.has(j.id)) return true;
+    if (APP_PROBE) {
+      const app = await appGate(cfg.baseUrl);
+      if (!app.up) {
+        console.log(`  APP-DOWN  ${j.id} — ${cfg.baseUrl} not answering (${app.detail}, ${app.tries} tries)`);
+        record('setup', `${j.id}: app up`, 'INVALID',
+          `APP-DOWN — ${cfg.baseUrl} did not answer before this journey (${app.detail}). Not walked; ` +
+          'not a feature failure. Restart the app and rerun the APP-DOWN journeys.', (j.requirement || []).join(', '));
+        sink()[sink().length - 1].appDown = true;
+        appDown.push(j.id);
+        return true;
+      }
+    }
+    const wrongPersona = personaMismatch(j, li.user);
+    if (wrongPersona) {
+      record('ui', `${j.id}: persona`, 'INVALID', wrongPersona, (j.requirement || []).join(', '));
+      return true;
+    }
+    // A declared precondition left unmet by an earlier journey is named as such, with the
+    // journey that should have left it — not a seed INVALID that reads like a data fault.
+    // Walk runs only: a control run's mutants fail on purpose, so "did it complete" is moot.
+    const unmet = POSITIVE_CONTROL ? null : state.gate(j);
+    if (unmet) {
+      record('setup', `${j.id}: precondition`, 'INVALID', unmet, (j.requirement || []).join(', '));
+      return true;
+    }
+    return false;
+  };
+
+  // One journey in its own tab of the signed-in context. Returns whether it was walked to an end.
+  const walkInTab = async (j) => {
+    if (await refused(j)) return false;
+    const before = sink().length;
+    const tab = await page.context().newPage();
+    try {
+      await resetToStart(tab);
+      const lost = await tabProblem(tab, LANES);
+      if (lost) { record('setup', `${j.id}: precondition`, 'INVALID', lost, (j.requirement || []).join(', ')); return false; }
+      const w = await walkBounded(j, tab);
+      if (w.timedOut) { await onTimeout(j); return false; }
+      await endJourneyEnv(tab, j, w.value);
+      const rows = sink().slice(before);
+      const text = rows.some(r => r.verdict !== 'PASS')
+        ? await tab.locator('body').innerText({ timeout: 3000 }).catch(() => '') : '';
+      if (LANES.markSeatExhaustion(rows, text))   // the walk holds copies of the same checks
+        for (const k of walkSink()) for (const st of k.steps) for (const c of st.checks) {
+          const r = rows.find(x => x.seatExhausted && x.rung === c.rung && x.name === c.name);
+          if (r) { c.verdict = r.verdict; c.detail = r.detail; }
+        }
+      if (APP_PROBE) {
+        const after = await probeApp(cfg.baseUrl);
+        if (!after.up && flagAppDown(rows, after.detail)) appDiedIn.push(j.id);
+      }
+      return true;
+    } finally {
+      await Promise.race([tab.close(), PAUSE(5000)]).catch(() => {});
+    }
+  };
+
+  const plan = li.ok && !li.usedFallback && parallel ? parallel.plan : null;
+  const timing = parallel ? { n: plan ? parallel.n : 1, reason: parallel.reason, waves: [], tail: null } : undefined;
+  if (plan) {
+    for (const [wi, wave] of plan.waves.entries()) {
+      if (timedOut) break;
+      const t0 = Date.now();
+      console.log(`\n=== WAVE ${wi + 1}/${plan.waves.length} — ${wave.map(j => j.id).join(', ')}`);
+      const lanes = wave.map((j, i) => ({ j, id: j.id, lane: i + 1, results: [], walks: [], displayVars: {}, frozen: false, walked: false }));
+      const done = await Promise.allSettled(lanes.map((l) => LANE.run(l, async () => {
+        reached.add(l.id);
+        ACTIVE_LANES.add(l);
+        l.walked = await walkInTab(l.j);
+      })));
+      // Merged in lane order, so the findings never depend on which tab finished first.
+      for (const l of lanes) {
+        ACTIVE_LANES.delete(l);
+        for (const x of l.results.concat(l.walks)) Object.assign(x, { wave: wi + 1, lane: l.lane });
+        results.push(...l.results);
+        walks.push(...l.walks);
+        state.settle(l.j, l.results, l.walked);
+      }
+      const ms = Date.now() - t0;
+      timing.waves.push({ wave: wi + 1, journeys: wave.map(j => j.id), ms });
+      console.log(`  wave ${wi + 1}: ${(ms / 1000).toFixed(1)} s`);
+      const failed = done.find(d => d.status === 'rejected');
+      if (failed) throw failed.reason;
+    }
+    if (plan.tail.length) console.log(`\n=== SERIAL TAIL — ${plan.tail.map(t => `${t.journey.id} (${t.reason})`).join(', ')}`);
+  }
+  const serialList = plan ? plan.tail.map(t => t.journey) : journeys;
+  const tailStart = Date.now(), tailRows = results.length, tailWalks = walks.length;
+
   if (li.ok && !li.usedFallback) {
-    for (const j of journeys) {
+    for (const j of serialList) {
       if (timedOut) break;
       reached.add(j.id);
-      // Already named once on the preflight SETUP line; no per-journey INVALID on top.
-      if (pf.skip.has(j.id)) { state.settle(j, [], false); continue; }
-      if (APP_PROBE) {
-        const app = await appGate(cfg.baseUrl);
-        if (!app.up) {
-          console.log(`  APP-DOWN  ${j.id} — ${cfg.baseUrl} not answering (${app.detail}, ${app.tries} tries)`);
-          record('setup', `${j.id}: app up`, 'INVALID',
-            `APP-DOWN — ${cfg.baseUrl} did not answer before this journey (${app.detail}). Not walked; ` +
-            'not a feature failure. Restart the app and rerun the APP-DOWN journeys.', (j.requirement || []).join(', '));
-          results[results.length - 1].appDown = true;
-          appDown.push(j.id);
-          state.settle(j, [], false);
-          continue;
-        }
-      }
-      const wrongPersona = personaMismatch(j, li.user);
-      if (wrongPersona) {
-        record('ui', `${j.id}: persona`, 'INVALID', wrongPersona, (j.requirement || []).join(', '));
-        state.settle(j, [], false);
-        continue;
-      }
-      // A declared precondition left unmet by an earlier journey is named as such, with the
-      // journey that should have left it — not a seed INVALID that reads like a data fault.
-      // Walk runs only: a control run's mutants fail on purpose, so "did it complete" is moot.
-      const unmet = POSITIVE_CONTROL ? null : state.gate(j);
-      if (unmet) {
-        record('setup', `${j.id}: precondition`, 'INVALID', unmet, (j.requirement || []).join(', '));
-        state.settle(j, [], false);
-        continue;
-      }
+      if (await refused(j)) { state.settle(j, [], false); continue; }
       if (POSITIVE_CONTROL) {
         // Non-vacuity, per RUNG. testing-shape.md §6 asks for this and only one spec
         // in the whole corpus had ever been shown to fail when it should.
@@ -2243,6 +2385,11 @@ function journeyIdProblems(loaded, files) {
         state.settle(j, results.slice(before), true);
       }
     }
+  }
+
+  if (plan) {
+    for (const x of results.slice(tailRows).concat(walks.slice(tailWalks))) Object.assign(x, { wave: 'tail', lane: 0 });
+    timing.tail = { journeys: plan.tail.map(t => ({ id: t.journey.id, reason: t.reason })), ms: Date.now() - tailStart };
   }
 
   // Release the server-side session BEFORE closing the browser. Closing the
@@ -2318,6 +2465,7 @@ function journeyIdProblems(loaded, files) {
     configuredUser: cfg.user, actualUser: li.user, usedFallback: !!li.usedFallback,
     baseUrl: cfg.baseUrl, device: DEVICE, positiveControl: POSITIVE_CONTROL, mutants, results, walks,
     appDown, appDiedIn, namedControlGaps: CONTROL_GAPS, partial,
+    parallel: timing,   // undefined (so absent) without --parallel
   }, null, 2));
   console.log(`  findings → ${path.relative(cfg.root, out)}`);
   // The screenshots this run took are LOOK evidence for the pages they reached (look-ledger.sh

@@ -59,7 +59,8 @@ function resolveExecutablePath() {
 }
 // `contextOptions` (journey-runner's phone device, #521) is spread into the context; its viewport
 // wins over `viewport` and cfg.viewport. Without it the call is exactly the desktop one it was.
-async function launchBrowser({ videoDir = null, trace = false, viewport = null, contextOptions = null } = {}) {
+// `ownSignals`: the caller handles SIGINT/SIGTERM itself (journey-runner signs out first).
+async function launchBrowser({ videoDir = null, trace = false, viewport = null, contextOptions = null, ownSignals = false } = {}) {
   requirePlaywright();
   const vp = (contextOptions && contextOptions.viewport) || viewport || cfg.viewport;
   const launchOpts = {
@@ -70,6 +71,7 @@ async function launchBrowser({ videoDir = null, trace = false, viewport = null, 
   if (cfg.channel && cfg.channel !== 'chromium') launchOpts.channel = cfg.channel;
   const exe = resolveExecutablePath();
   if (exe) launchOpts.executablePath = exe;
+  if (ownSignals) Object.assign(launchOpts, { handleSIGINT: false, handleSIGTERM: false });
   const browser = await chromium.launch(launchOpts);
   const context = await browser.newContext({
     ...(contextOptions || {}),

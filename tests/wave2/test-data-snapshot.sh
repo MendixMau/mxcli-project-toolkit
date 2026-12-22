@@ -24,7 +24,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/data-snapshot-t.XXXXXX")"; trap 'rm -rf "$WOR
 FAKE="$WORK/fake"; mkdir -p "$FAKE"; CALLS="$WORK/calls"
 cat > "$FAKE/pg_dump" <<'SH'
 #!/usr/bin/env bash
-echo "pg_dump $* user=$PGUSER" >> "$CALLS"
+echo "pg_dump $* user=${PGUSER-unset} pw=${PGPASSWORD-unset}" >> "$CALLS"
 [ -z "${FAIL_DUMP:-}" ] || exit 1
 while [ $# -gt 0 ]; do [ "$1" = -f ] && { echo "DUMP ${DUMP_TAG:-one}" > "$2"; }; shift; done
 SH
@@ -39,7 +39,7 @@ SH
 cat > "$FAKE/psql" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
-  *pg_stat_activity*) echo "psql count" >> "$CALLS"; echo "${OTHER_CONNS:-0}"; exit 0 ;;
+  *pg_stat_activity*) echo "psql count user=${PGUSER-unset} pw=${PGPASSWORD-unset}" >> "$CALLS"; echo "${OTHER_CONNS:-0}"; exit 0 ;;
 esac
 echo "psql $*" >> "$CALLS"
 while [ $# -gt 0 ]; do [ "$1" = -f ] && cat "$2" >> "$CALLS"; shift; done
@@ -52,7 +52,18 @@ chmod +x "$FAKE"/*
 printf '#!/usr/bin/env bash\nwhile :; do sleep 1; done\n' > "$WORK/mxcli"
 bash "$WORK/mxcli" run --local & APP_PID=$!
 trap 'kill "$APP_PID" 2>/dev/null; rm -rf "$WORK"' EXIT
-record() { printf '{\n  "pid": %s,\n  "appPort": %s\n}\n' "${2:-$APP_PID}" "${3:-8080}" > "$1/.mxcli/run-local.json"; }
+# The record is the captured handshake (fixtures/run-local/run-local.json) with pid, port and the
+# database login put in; the login is made up per run, with characters sed would mangle.
+DBU="u$RANDOM"; PW="$RANDOM&<\$ x\"$RANDOM"
+record() {  # $1 = model dir, $2 = pid, $3 = app port; REC_U / REC_PW override the login ('' = none)
+  node -e 'const fs=require("fs"); const [g,o,pid,port,u,pw]=process.argv.slice(1);
+    const r=JSON.parse(fs.readFileSync(g,"utf8")); r.pid=+pid; r.appPort=+port;
+    r.bootConfig.DatabaseUserName=u; r.bootConfig.DatabasePassword=pw; fs.writeFileSync(o, JSON.stringify(r,null,2));' \
+    "$TOOLKIT/tests/wave2/fixtures/run-local/run-local.json" "$1/.mxcli/run-local.json" \
+    "${2:-$APP_PID}" "${3:-8080}" "${REC_U-$DBU}" "${REC_PW-$PW}"
+}
+# No login or password file of this machine's may answer for the script.
+unset PGUSER PGPASSWORD PGPASSFILE APPDATA; export HOME="$WORK/home"; mkdir -p "$HOME"
 unset APP_PORT MXTK_APP_PORT_UNDER_TEST
 mk() {  # $1 = project dir, $2 = kind (golden log), $3 = model dir relative to the project ('' = root)
   local P="$1" M="$1${3:+/$3}"
@@ -82,8 +93,8 @@ has "no snapshot: names the command that creates one" "$OUT" "./bin/data-snapsho
 [ -s "$CALLS" ] && bad "no snapshot: ran a database tool" "$(calls)" || ok "no snapshot: no database tool ran"
 OUT="$(ds "$P" snapshot)"; RC=$?
 [ "$RC" = 0 ] && ok "snapshot exits 0" || bad "snapshot" "$OUT"
-has "dumps the database the runtime log names, custom format" "$(calls)" "pg_dump -h 127.0.0.1 -p 5432 -d jreset_probe -Fc"
-has "logs in as mxcli's default user" "$(calls)" "user=mendix"
+has "dumps the database the runtime log names, custom format" "$(calls)" "pg_dump -w -h 127.0.0.1 -p 5432 -d jreset_probe -Fc"
+has "logs in with what the run record says" "$(calls)" "user=$DBU pw=$PW"
 S="$P/.claude/loop/data-snapshot"
 [ -f "$S/db.dump" ] && [ -f "$S/files/a.bin" ] && grep -qx '\*' "$S/.gitignore" && ok "dump, uploaded files and a self-gitignore saved" || bad "snapshot contents" "$(ls -A "$S" 2>&1)"
 has "status says kind, database and time" "$(ds "$P" status)" "postgresql '127.0.0.1:5432/jreset_probe', taken 2"
@@ -164,6 +175,32 @@ untested "record on another port (stack.env)" "under test is on port 8080"
 record "$P"
 OUT="$(ds "$P" restore)"; [ "$?" = 0 ] && ok "record on the port under test: restores" || bad "matching port" "$OUT"
 rm "$P/.claude/loop/stack.env"
+
+echo "-- where the PostgreSQL login comes from"
+login() {  # $1 = label, $2 = expected "user=.. pw=..", rest = env assignments; runs snapshot and restore
+  local label="$1" want="$2" out rc c; shift 2
+  for c in snapshot restore; do
+    echo seeded > "$D/a.bin"; : > "$CALLS"
+    out="$(cd "$P" && env CALLS="$CALLS" PATH="$FAKE:$PATH" "$@" bash bin/data-snapshot.sh $c 2>&1)"; rc=$?
+    [ "$rc" = 0 ] && grep -qF -- "$want" "$CALLS" && ok "$label: $c" || bad "$label: $c" "rc=$rc $(grep -o 'user=.*' "$CALLS" | head -1) $out"
+  done
+}
+record "$P"
+login "the run record wins over the caller's" "user=$DBU pw=$PW" PGUSER=other PGPASSWORD="x$PW"
+REC_U="" REC_PW="" record "$P"
+login "nothing in the record: the caller's PGPASSWORD" "user=caller pw=$PW" PGUSER=caller PGPASSWORD="$PW"
+: > "$HOME/.pgpass"
+login "nothing else: left to ~/.pgpass" "user=unset pw=unset"
+rm "$HOME/.pgpass"; : > "$WORK/passfile"
+login "nothing else: left to PGPASSFILE" "user=unset pw=unset" PGPASSFILE="$WORK/passfile"
+for c in snapshot restore; do
+  : > "$CALLS"; OUT="$(ds "$P" $c)"; RC=$?
+  [ "$RC" = 2 ] && [ ! -s "$CALLS" ] && ok "no password anywhere: $c exits 2, no tool, no restart" || bad "no password $c" "rc=$RC $(calls)"
+done
+has "no password: says so" "$OUT" "no database password"
+has "no password: names where to set it" "$OUT" "PGPASSWORD"
+has "no password: names the password file" "$OUT" ".pgpass"
+record "$P"
 
 echo "-- out of shared memory names the setting"
 refused "too many tables for one transaction" "max_locks_per_transaction" FAIL_PSQL=1 PSQL_ERR="psql: ERROR:  out of shared memory"

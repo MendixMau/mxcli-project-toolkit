@@ -15,7 +15,8 @@
 # record on the port under test (APP_PORT, else .claude/loop/stack.env): Studio Pro and Docker apps
 # are refused.
 #   PostgreSQL  pg_dump -Fc, then drop-and-reload of schema public in ONE transaction (a failure
-#               leaves the database as it was). Login: PGUSER / PGPASSWORD, else mxcli's mendix/mendix.
+#               leaves the database as it was). Login: the one the running app uses (bootConfig in
+#               .mxcli/run-local.json), else your PGUSER / PGPASSWORD, else ~/.pgpass, else refused.
 #               Only localhost / 127.0.0.1 / [::1], or the host MXTK_DB_ALLOW_HOST names exactly.
 #   HSQLDB      a cold copy of deployment/data/database/hsqldb/<db>/.
 # Uploaded files (deployment/data/files) go with either, so a restored FileDocument has its content.
@@ -95,8 +96,8 @@ case "$KIND" in
       command -v "$t" >/dev/null 2>&1 || die "$t not found on PATH (PostgreSQL client tools)."
     done
     unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGSERVICE   # only the checked -h -p -d decide
-    export PGUSER="${PGUSER:-mendix}" PGPASSWORD="${PGPASSWORD:-mendix}" PGCONNECT_TIMEOUT=10
-    CONN=(-h "$HOST" -p "$PORT" -d "$DB")
+    export PGCONNECT_TIMEOUT=10
+    CONN=(-w -h "$HOST" -p "$PORT" -d "$DB")
     ;;
   hsqldb)
     case "$NAME" in *[/\\]*|.|..) die "unexpected HSQLDB database name '$NAME'" ;; esac
@@ -142,12 +143,38 @@ hsqldb_closed() {
   return 0
 }
 
+# PostgreSQL login, read while the app still runs (mxcli removes the record when it stops): what
+# the running app connects with, else the caller's PGUSER / PGPASSWORD, else libpq's password file.
+# Kept in private names until a pg tool is about to run: PGPASSWORD in the environment app-restart
+# starts mxcli with would also be read by --ensure-db as the postgres superuser's password.
+boot_config() {  # $1 = key under bootConfig in the run record; empty when absent or no node
+  command -v node >/dev/null 2>&1 || return 0
+  node -e 'try { const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.stdout.write(String((r.bootConfig || {})[process.argv[2]] || "")); } catch (e) {}' \
+    "$MPR_DIR/.mxcli/run-local.json" "$1"
+}
+resolve_login() {
+  local u pw file="${PGPASSFILE:-$HOME/.pgpass}"
+  [ -n "${PGPASSFILE:-}" ] || [ -z "${APPDATA:-}" ] || [ -f "$file" ] || file="$APPDATA/postgresql/pgpass.conf"
+  u="$(boot_config DatabaseUserName)"; pw="$(boot_config DatabasePassword)"
+  pw="${pw:-${PGPASSWORD:-}}"
+  [ -n "$pw" ] || [ -f "$file" ] || die "no database password: none in the run record, PGPASSWORD is unset and there is no $file." \
+    "→ Export PGPASSWORD (and PGUSER), or add a line host:port:database:user:password to ~/.pgpass (mode 600)."
+  export MXTK_SNAPSHOT_DBUSER="${u:-${PGUSER:-}}" MXTK_SNAPSHOT_DBPW="$pw"
+}
+use_login() {
+  [ -z "${MXTK_SNAPSHOT_DBUSER:-}" ] || export PGUSER="$MXTK_SNAPSHOT_DBUSER"
+  [ -z "${MXTK_SNAPSHOT_DBPW:-}" ] || export PGPASSWORD="$MXTK_SNAPSHOT_DBPW"
+}
+
 take() {
+  [ "$KIND" != postgresql ] || use_login
   local tmp="$SNAP.new"
   rm -rf "$tmp"; mkdir -p "$tmp" || die "cannot create $tmp"
   printf '*\n' > "$tmp/.gitignore"
   if [ "$KIND" = postgresql ]; then
-    pg_dump "${CONN[@]}" -Fc -f "$tmp/db.dump" || { rm -rf "$tmp"; die "pg_dump failed — the previous snapshot, if any, is kept."; }
+    pg_dump "${CONN[@]}" -Fc -f "$tmp/db.dump" || { rm -rf "$tmp"; die "pg_dump failed — the previous snapshot, if any, is kept." \
+      "→ Login refused? It comes from the run record, else PGUSER / PGPASSWORD, else ~/.pgpass."; }
   else
     hsqldb_closed
     [ -d "$HDIR" ] || { rm -rf "$tmp"; die "no HSQLDB data at $HDIR"; }
@@ -169,11 +196,13 @@ swap() {
 }
 
 apply() {
+  [ "$KIND" != postgresql ] || use_login
   if [ "$KIND" = postgresql ]; then
     local n="" i
     for i in 1 2 3 4 5 6 7 8 9 10; do
       n="$(psql "${CONN[@]}" -X -q -At -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()")" \
-        || die "cannot query the database (psql) — nothing was changed."
+        || die "cannot query the database (psql) — nothing was changed." \
+          "→ Login refused? It comes from the run record, else PGUSER / PGPASSWORD, else ~/.pgpass."
       [ "$n" = 0 ] && break; sleep 1
     done
     [ "$n" = 0 ] || die "$n other connection(s) to '$DB' — an app is still using it (Studio Pro? another run?). Nothing was changed."
@@ -212,8 +241,8 @@ SQL
 }
 
 case "$CMD" in
-  snapshot) require_tested_app; if [ "$KIND" = hsqldb ]; then through_restart _take; else take; fi ;;
-  restore)  require_tested_app; through_restart _apply ;;
+  snapshot) require_tested_app; [ "$KIND" != postgresql ] || resolve_login; if [ "$KIND" = hsqldb ]; then through_restart _take; else take; fi ;;
+  restore)  require_tested_app; [ "$KIND" != postgresql ] || resolve_login; through_restart _apply ;;
   _take)    take ;;
   _apply)   apply ;;
 esac

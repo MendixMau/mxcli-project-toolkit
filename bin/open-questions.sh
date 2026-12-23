@@ -199,9 +199,10 @@ if [ -n "$SME_FILES" ]; then
       # A separator row (|---|---|) means the PREVIOUS line was the header.
       /^\|[ \t]*:?-+/ {
         nhdr = split(prev, H, "|")
-        verdictcol = 0; verdictname = ""
+        verdictcol = 0; verdictname = ""; stagecol = 0
         for (i = 1; i <= nhdr; i++) {
           h = tolower(strip(H[i]))
+          if (h == "stage") stagecol = i
           if (h == "decision" || h ~ /^decision[ (]/ ) { verdictcol = i; verdictname = "decision" }
           else if (h ~ /^resolution/ || h ~ /^status/ || h ~ /^answer/) { verdictcol = i; verdictname = "resolution" }
         }
@@ -226,7 +227,8 @@ if [ -n "$SME_FILES" ]; then
               ans = ""
             }
             gsub(/\t/, " ", q); gsub(/\t/, " ", ans); gsub(/\t/, " ", opts)
-            printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", raw, id, src, q, "", "", "", ans, opts
+            st = (stagecol > 0 && stagecol <= n) ? tolower(strip(C[stagecol])) : ""
+            printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", raw, id, src, q, "", "", "", ans, opts, st
           }
         }
         prev = $0; next
@@ -338,19 +340,20 @@ NORMALISED=$(printf '%s\n' "$RECORDS" | awk -F'\t' '
     }
 
     # ---- stage attribution -------------------------------------------------
-    # Origin decides the floor: sme-questions.md is Stage 1 discovery (SB- rows: Stage 3), a BRD is Stage 2.
+    # Origin decides the floor: sme-questions.md is Stage 1 discovery, a BRD is Stage 2.
     # An explicit "Stage N" in the text may push a question LATER (deferred to Stage 3) but
     # never earlier — real notes cite earlier stages in passing ("per the Stage 0 decision
     # A5"), and letting that pull a BRD question back to Stage 0 would make the Stage 0 gate
     # block on work that had not been done yet.
     blob = tolower(raw " " question " " hint " " assumption)
     stage = (origin ~ /sme-questions/) ? 1 : 2
-    # Screen-brief ids (SB-n, skills/screen-brief.md) are Stage 3 design questions, not discovery.
-    if (origin ~ /sme-questions/ && id ~ /^SB-[0-9]+$/) stage = 3
     if (match(blob, /stage [0-7]/)) {
       cand = substr(blob, RSTART+6, 1) + 0
       if (cand > stage) stage = cand
     }
+    # A `Stage` column reading "Stage N" (skills/screen-brief.md) counts even when the question
+    # text names an earlier stage first. The id prefix alone says nothing.
+    if ($10 ~ /^stage [0-7]$/ && substr($10, 7) + 0 > stage) stage = substr($10, 7) + 0
 
     # ---- dedup inputs ------------------------------------------------------
     # Two independent signals, resolved in the next pass (which is the only place that

@@ -119,7 +119,9 @@ person_ok() {
   # "Claude Code", "claude.ai", "Claude (AI)", "gpt-4o" are not. w = the ASCII words, one space either side.
   local w; w=" $(printf '%s' "$n" | LC_ALL=C tr -c 'a-z0-9' ' ' | tr -s ' ' | sed 's/^ //; s/ $//') "
   case "$w" in *" bot "*|*" copilot "*|*" chatgpt "*|*" gpt "*|*" gpt"[0-9]*|*" llm "*|*" opus "*|*" sonnet "*|*" haiku "*|\
-               *" gemini "*|*" codex "*) return 1 ;; esac
+               *" gemini "*|*" codex "*|*" anthropic "*|*" claudecode "*) return 1 ;; esac
+  # a version glued on ("claude3", "Sonnet4", "opus4", "chatgpt4"): still a model, not a name fragment
+  case "$w" in *" claude"[0-9]*|*" sonnet"[0-9]*|*" opus"[0-9]*|*" haiku"[0-9]*|*" chatgpt"[0-9]*|*" gemini"[0-9]*|*" copilot"[0-9]*) return 1 ;; esac
   case "$w" in " claude "|" ai "|*" claude "[0-9]*|*" claude ai "*|*" claude code "*) return 1 ;; esac   # " claude " alone: "Claude 🤖"
   # one letter ("x", "A") is a placeholder, not a name
   case "$n" in [a-z]) return 1 ;; esac
@@ -150,7 +152,7 @@ fi
 REGNAME="$(basename "$REGISTER")"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 awk -F'|' '{ h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h) } h == "stage" { f = 1; exit } END { exit !f }' "$REGISTER" \
-  || die2 "no Decisions table in $REGISTER (a '| Stage | Decision | Status | Notes |' header) — run bin/sync-project.sh $PROJECT (it appends the register sections)"
+  || die2 "no Decisions table in $REGISTER (a '| Stage | Decision | Status | Notes |' header). With a '## Decisions' section already there, make its table's first column Stage; without one, run bin/sync-project.sh $PROJECT (it appends the register sections)"
 
 # rows → one line per Decisions-table data row, tab-separated:
 #   line · stage · status-column index · status · auto-stamped (0/1) · decision · whole row

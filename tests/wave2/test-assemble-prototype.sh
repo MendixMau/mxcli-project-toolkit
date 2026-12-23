@@ -287,6 +287,23 @@ else
   echo "  skip no Chrome/Chromium found (set CHROME=/path/to/chrome)"
 fi
 
+# ── the shipped low-fi sheet: a wireframe's <link> is not carried, so the file is inlined ──
+K="$TMP/kit"; mkdir -p "$K/design/wireframes"
+printf '.btn { min-height: 44px }\n' > "$K/design/ds.css"
+cp "$TOOLKIT/templates/design/wireframe.css" "$K/design/wireframes/wireframe.css"
+cat > "$K/design/wireframes/Home.html" <<'WF'
+<html><head><title>Start</title><link rel="stylesheet" href="wireframe.css"><link rel="stylesheet" href="../ds.css"></head>
+<body><main><h1>Start</h1></main></body></html>
+WF
+( cd "$K" && node "$SUT" >/dev/null 2>&1 )
+KH="$(cat "$K/design/prototype.html" 2>/dev/null)"
+check "wireframe.css inlined exactly once"        "$(count "$KH" '<style data-proto-wireframe>')" "1"
+case "$KH" in *'<style data-proto-wireframe>'*'<style data-proto-ds>'*) ok "wireframe.css comes before ds.css, so ds.css wins" ;; *) bad "wireframe.css comes before ds.css" "order wrong" ;; esac
+has   "a linking screen's section carries wf-kit" "$KH" 'data-title="Start" class="wf-kit"'
+hasnt "no wireframe.css file: no extra style block" "$H" 'data-proto-wireframe'
+hasnt "no external reference in the sheet"        "$(cat "$K/design/wireframes/wireframe.css")" '@import'
+hasnt "no url() in the sheet"                     "$(cat "$K/design/wireframes/wireframe.css")" 'url('
+
 # ── #915: url(#X) references move with the ids they name; #918: a head comment that says <style> ──
 # Before #915 the ids were namespaced and every url(#X) still named the old id, so SVG arrowheads,
 # gradients and clip paths vanished from prototype.html (exit 0). Before #918 the head <style> regex

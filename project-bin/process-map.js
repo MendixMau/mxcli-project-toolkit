@@ -658,7 +658,8 @@ const outFile = outArg ? path.resolve(outArg) : path.join(designDir, embed ? 'pr
 const protoFile = model.prototype ? rel(model.prototype) : path.join(designDir, 'prototype.html');
 const protoHref = fs.existsSync(protoFile) ? path.relative(path.dirname(outFile), protoFile).split(path.sep).join('/') : '';
 const dsFile = model.ds ? rel(model.ds) : path.join(designDir, 'ds.css');
-const dsCss = fs.existsSync(dsFile) ? fs.readFileSync(dsFile, 'utf8') : '';
+// wireframe.css (design-artifacts.md Step 3) goes first, as the wireframes link it: their <link>s are stripped below.
+const dsCss = [path.join(wfDir, 'wireframe.css'), dsFile].filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8')).join('\n');
 
 // strip <script> from wireframes: thumbnails are pictures, and sandboxed frames could not run them anyway
 const usedPages = new Set(Object.keys(pageToSteps));

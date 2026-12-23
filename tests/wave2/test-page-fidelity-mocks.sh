@@ -296,6 +296,20 @@ OUT26=$(cd "$TMP" && node "$SUT" --no-log "$TMP/content-word.html" Demo_List "$F
 has   "a real .content class word is still the boundary" "$OUT26" "headings 0/1"
 hasnt "...and the shell outside it is not scored"       "$OUT26" "heading: Shell title"
 
+echo "  -- widget-rendered classes of the shipped wireframe.css are not owed by the page"
+# A page declares `card`; Mendix emits row, col-*, form-group, control-label, form-control itself.
+W='<main><h1>Orders</h1><div class="row"><div class="col-md-6 card"><div class="form-group"><label class="control-label">Name</label><input class="form-control"></div></div></div></main>'
+printf '<html><head><link rel="stylesheet" href="wireframe.css"></head><body>%s</body></html>\n' "$W" > "$TMP/kit.html"
+printf '<html><body>%s</body></html>\n' "$W" > "$TMP/nokit.html"
+printf '<html><body class="app wf-kit">%s</body></html>\n' "$W" > "$TMP/kitroute.html"
+OUTK=$(cd "$TMP" && node "$SUT" --no-log "$TMP/kit.html" Demo_List "$FIX/demo-list.mdl" 2>&1)
+has   "on the sheet: only card stays in the class denominator" "$OUTK" "classes 0/1"
+has   "...and the others are reported, not dropped silently"   "$OUTK" "widget-rendered (wireframe.css classes, not scored):"
+OUTR=$(cd "$TMP" && node "$SUT" --no-log "$TMP/kitroute.html" Demo_List "$FIX/demo-list.mdl" 2>&1)
+has   "body.wf-kit (a screen read back out of the prototype) scores the same" "$OUTR" "classes 0/1"
+OUTN=$(cd "$TMP" && node "$SUT" --no-log "$TMP/nokit.html" Demo_List "$FIX/demo-list.mdl" 2>&1)
+hasnt "a wireframe without the sheet scores as before" "$OUTN" "widget-rendered"
+
 echo
 printf 'test-page-fidelity-mocks: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

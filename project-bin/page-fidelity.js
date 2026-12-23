@@ -414,7 +414,9 @@ function wfFacts(html, popupLayout) {
   const mockCls = [...classes].filter(c => mockUsed.includes(c) || mock.has(c));
   mockCls.forEach(c => classes.delete(c));
   return { headings, buttons, blocks: blocks.filter(b => b.length > 12), classes: [...classes],
-           gridOnly, mockUsed, structural, mockCls, binds: bindRows(html) };
+           gridOnly, mockUsed, structural, mockCls, binds: bindRows(html),
+           // the source file links the sheet; a screen read back out of the prototype carries body.wf-kit
+           kit: /<link\b[^>]*\bwireframe\.css["']|<body\b[^>]*class="(?:[^"]*\s)?wf-kit[\s"]/i.test(html) };
 }
 
 // ---- MDL side -------------------------------------------------------------------------
@@ -730,6 +732,11 @@ function classesIn(mdl) {
   return cls;
 }
 
+// Classes of templates/design/wireframe.css that Mendix widgets and layouts emit themselves, so no
+// page declares them. Scored out ONLY for a wireframe on that sheet (wfFacts sets `kit`), and
+// reported; card, alert, badge and spacing classes stay scored, because a page does declare those.
+const WIDGET_RENDERED = /^(row|col(-(xs|sm|md|lg))?(-\d+)?|form-group|form-control|control-label|form-horizontal|help-block|has-error|table|pagination|page-item|page-link|nav|nav-item|nav-link|navbar|region-(topbar|sidebar|content))$/;
+
 function score(wf, mdl, chromeExtra) {
   const corpus = norm(mdl);
   const cls = classesIn(mdl);
@@ -753,10 +760,11 @@ function score(wf, mdl, chromeExtra) {
   chromeExtra.forEach(x => chromeSet.add(x));
   const intrinsic = new Set(/\btextbox\b|\btextfilter\b/i.test(mdl) ? ['label', 'input'] : []);
   if (/\bdatagrid\b/i.test(mdl)) wf.gridOnly.forEach(x => intrinsic.add(x));
-  const scoredCls = wf.classes.filter(x => !chromeSet.has(x));
+  const rendered = wf.kit ? wf.classes.filter(x => WIDGET_RENDERED.test(x) && !cls.has(x)) : [];
+  const scoredCls = wf.classes.filter(x => !chromeSet.has(x) && !rendered.includes(x));
   const cMiss = scoredCls.filter(x => !cls.has(x) && !intrinsic.has(x));
   const c = { n: scoredCls.length, ok: scoredCls.length - cMiss.length, miss: cMiss,
-              chrome: wf.classes.filter(x => chromeSet.has(x)) };
+              chrome: wf.classes.filter(x => chromeSet.has(x)), rendered };
   // Bindings: every identifier the annotation row names must appear in the MDL.
   const bindMiss = wf.binds.filter(r => !r.ids.every(id => corpus.includes(norm(id))));
   const bd = { n: wf.binds.length, ok: wf.binds.length - bindMiss.length, miss: bindMiss };
@@ -818,6 +826,7 @@ if (bareImg && s.bd.miss.some(r => r.image))
     ' ImageUrl parameters, so their attribute bindings cannot be seen here; pass the script that' +
     ' set them (ALTER PAGE … set ImageUrl = [Attr]) as another input');
 if (s.c.chrome.length) console.log('  chrome (layout-supplied, not scored): ' + s.c.chrome.join(' '));
+if (s.c.rendered.length) console.log('  widget-rendered (wireframe.css classes, not scored): ' + s.c.rendered.join(' '));
 if (lay.found) console.log('  layout ' + lay.name + ' read from input: ' + lay.classes.size + ' class(es) treated as chrome');
 // Only when a missed class LOOKS like frame chrome — a hint on every page with any miss is noise.
 else if (lay.name && !CHROME.length && s.c.miss.some(c => /(^|-)(topbar|sidebar|rail|nav|navbar|navigation|menu|menubar|brand|region|layout|shell|appbar|userchip|avatar)(-|$)/.test(c)))

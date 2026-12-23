@@ -81,6 +81,22 @@ l="$(line)"
 case "$l" in *PASS*) ok "a 12-char prefix of the sha is accepted" ;; *) bad "prefix stamp not accepted: $l" ;; esac
 printf '%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA" "$PROOF" > "$REP"
 
+echo "== T6b: UX rubric line is warn only: PASS with and without it, WARN only without (Step 3d item 5) =="
+all() { "$OBCHECK" "$P" 2>&1; }
+warns() { all | grep -cE '^Obligation prototype-look +WARN: .*RUBRIC.*Step 3d'; }
+printf '%s\nPROTOTYPE-SHA: %s\n%s\nRUBRIC: 1 of 2 screens pass\nRUBRIC-FAIL: list = c, no empty state\n' "$HEAD8" "$SHA" "$PROOF" > "$REP"
+with="$(all)"; rc_with=$?
+l="$(line)"
+case "$l" in *PASS*) ok "report with RUBRIC (1 of 2) is PASS" ;; *) bad "expected PASS with RUBRIC, got: $l" ;; esac
+[ "$(warns)" -eq 0 ] && ok "no WARN when the RUBRIC line is there" || bad "WARN printed although RUBRIC is there"
+printf '%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA" "$PROOF" > "$REP"
+without="$(all)"; rc_without=$?
+l="$(line)"
+case "$l" in *PASS*) ok "report without RUBRIC is still PASS" ;; *) bad "expected PASS without RUBRIC, got: $l" ;; esac
+[ "$(warns)" -eq 1 ] && ok "one WARN names the missing RUBRIC line and Step 3d" || bad "expected one RUBRIC WARN, got $(warns)"
+[ "$rc_with" = "$rc_without" ] && [ "$(printf '%s\n' "$without" | grep -vE '^Obligation prototype-look +WARN:')" = "$with" ] \
+  && ok "exit code and every other line are unchanged" || bad "output or exit code changed beyond the WARN line"
+
 echo "== T7: a wireframe edit + re-assembly -> owed again (STALE): a v1 LOOK cannot discharge v2 =="
 printf '<html><body><main><h1>List v2</h1><a href="#/home">Home</a></main></body></html>\n' > "$P/design/wireframes/List.html"
 SHA2="$(assemble)"

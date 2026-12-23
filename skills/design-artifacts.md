@@ -459,10 +459,19 @@ overflowing its card by 17–18 px at phone width, while each wireframe screensh
 4. Write `design/ui-reviews/prototype-look-<YYYY-MM-DD>.html`. First line: `N of M screen-widths
    captured` (M = screens × 4). Then `PROTOTYPE-SHA: <the sha256>` and one
    `PROOF-OF-LOOK: <route>@<width> = <screenshot path>` per screen-width (each file ≥ 10 KB).
+5. **UX rubric:** score every screen against its brief in `design/screen-briefs.md` (no such file:
+   against its BRD use case, and say so in the report). A screen passes only if all six hold:
+   (a) what the user came for is seen first, and exactly one primary action dominates
+   (`module-review-look.md` rubric row 1); (b) page type matches the brief; (c) every state the brief
+   lists is drawn; (d) sample data is realistic, as many rows as the brief says (no lorem, no
+   `Item 1`); (e) where the brief says many records: search, filter or paging; (f) labels use the
+   user's words, not field names. After the lines of item 4, add `RUBRIC: N of M screens pass` and,
+   per failing screen, `RUBRIC-FAIL: <route> = <rows failed, short reason>`.
 
 `gate-check.sh` reads PENDING until this report exists, and STALE once its hash is not the
 current prototype's, so any re-assembly is looked at again. "0 found of N measured" is
-a pass; a count with no denominator is not.
+a pass; a count with no denominator is not. A report with no `RUBRIC:` line only draws a WARN. The
+`RUBRIC-FAIL` screens go into the Stage 3 ✋ question (`conversion-runbook.md`, Stage 3 Gate).
 
 ---
 

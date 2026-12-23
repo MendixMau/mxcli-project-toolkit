@@ -1010,7 +1010,7 @@ mxtk_obligations_report() {
     case "$ob" in look|final-look|prototype-look) is_look=1 ;; esac
     [ "$ob" = "final-look" ] && needs_stamp=1
     [ "$ob" = "prototype-look" ] && needs_proto=1
-    local short total=0 done_n=0 waived_n=0 failed="" incomplete="" noctl="" negv pending="" faulted="" stale="" noproof="" unstamped="" noproto="" norun="" u hit reason stale_at proof_why candidates c newest
+    local short total=0 done_n=0 waived_n=0 failed="" incomplete="" noctl="" negv pending="" faulted="" stale="" noproof="" unstamped="" noproto="" norun="" u reason stale_at proof_why candidates c newest="" hit=""
     while IFS= read -r u; do
       [ -n "$u" ] || continue
       total=$((total+1))
@@ -1095,6 +1095,12 @@ mxtk_obligations_report() {
     done <<< "$units"
 
     local scoped=$((total - waived_n)) tail=""
+    # prototype-look only: a report with no UX rubric line (design-artifacts.md Step 3d) is warned
+    # about below. Warn only — never part of the verdict, and reports written before the rule stay valid.
+    local norubric=""
+    if [ "$needs_proto" = 1 ] && [ -n "${hit:-$newest}" ] && ! grep -q 'RUBRIC:' "${hit:-$newest}" 2>/dev/null; then
+      norubric="${hit:-$newest}"
+    fi
     [ "$waived_n" -gt 0 ] && tail=" ($waived_n waived)"
     local advisory=""
     if [ "$ob" = "must-haves" ] && { [ -n "$pending" ] || [ -n "$faulted" ]; } \
@@ -1159,6 +1165,8 @@ mxtk_obligations_report() {
       "$ob" "$noctl"
     [ -n "$norun" ] && printf 'Obligation %-10s   NOT RUN:%s — summary.tsv has no journeys PASS/FINDING row (runtime down, skipped, or the runner faulted); run bin/verify-module.sh with the app up\n' \
       "$ob" "$norun"
+    [ -n "$norubric" ] && printf 'Obligation %-10s   WARN: %s has no "RUBRIC: N of M screens pass" line — score each screen against its brief (design-artifacts.md Step 3d); warn only\n' \
+      "$ob" "${norubric##*/}"
     [ -n "$noproof" ] && printf 'Obligation %-10s   NO PROOF-OF-LOOK:%s — the pixel rule, made mechanical (module-review.md stage 5, PROOF-OF-LOOK)\n' \
       "$ob" "$noproof"
   done < "$OBLIGATIONS_TSV"

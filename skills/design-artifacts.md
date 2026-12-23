@@ -325,7 +325,7 @@ Mark up with the classes Mendix renders, so each element maps to a widget: `btn 
 `design/options/<Screen>.B.html` (linking `../wireframes/wireframe.css` and `../ds.css`): at most 1
 extra file per role. The user picks A or B at the Stage 3 gate; record
 `| 3 | Home layout, <role>: <A or B> — <why> | CONFIRMED | … |` in `PROJECT.md`, and a picked B
-replaces the wireframe. A home screen drawn FAITHFUL from a screenshot (Step 2), or SUPPLIED
+replaces the wireframe (fix its two links). A home screen drawn FAITHFUL from a screenshot (Step 2), or SUPPLIED
 (Step 2a), gets no options.
 
 Every wireframe also carries a **binding annotation** the build loop will check:

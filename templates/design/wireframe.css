@@ -1,3 +1,4 @@
+/* mxcli-project-toolkit wireframe kit v1 */
 /* wireframe.css: the toolkit's grey low-fi base for design/wireframes (skills/design-artifacts.md Step 3).
    Class names follow what Mendix / Atlas pages render (Bootstrap-style), so wireframe markup maps 1:1 to widgets.
    Link it BEFORE ../ds.css, so the project's design system wins wherever it defines the same class.
@@ -11,7 +12,7 @@ h1 { font-size: 24px; margin: 0 0 8px; } h2 { font-size: 18px; margin: 0 0 8px; 
 p { margin: 0 0 8px; } a { color: var(--wf-ink); }
 .text-muted { color: var(--wf-muted); }
 
-/* Layout shell: <div class="wf-shell"> holds the sidebar and <main class="region-content">. */
+/* Layout shell: div.wf-shell holds the sidebar and main.region-content. */
 .region-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid var(--wf-soft); background: var(--wf-fill); }
 .wf-shell { display: flex; align-items: stretch; min-height: 100vh; }
 .region-sidebar { flex: 0 0 200px; padding: 8px; border-right: 1px solid var(--wf-soft); background: var(--wf-fill); }

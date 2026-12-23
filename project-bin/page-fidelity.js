@@ -299,6 +299,7 @@ const isScaffoldClass = c => /^wf-/.test(c) || SCAFFOLD_CLASSES.includes(c);
 function localMockClasses(html) {
   const out = new Set();
   for (const st of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) {
+    if (proto.KIT_MARKER.test(st[1])) continue;   // the pasted wireframe kit is widgets, not mocks
     // Comments first. A wireframe's <style> is commented prose as much as it is CSS, and
     // that prose NAMES CLASSES: "same bug class as .card/.right/.chat earlier this
     // session" harvested .card — a design-system class the wireframe only mentions —
@@ -415,8 +416,8 @@ function wfFacts(html, popupLayout) {
   mockCls.forEach(c => classes.delete(c));
   return { headings, buttons, blocks: blocks.filter(b => b.length > 12), classes: [...classes],
            gridOnly, mockUsed, structural, mockCls, binds: bindRows(html),
-           // the source file links the sheet; a screen read back out of the prototype carries body.wf-kit
-           kit: /<link\b[^>]*\bwireframe\.css["']|<body\b[^>]*class="(?:[^"]*\s)?wf-kit[\s"]/i.test(html) };
+           // the source file uses the marked sheet; a screen read back out of the prototype carries body.wf-kit
+           kit: /<body\b[^>]*class="(?:[^"]*\s)?wf-kit[\s"]/i.test(html) || proto.usesKit(html, path.dirname(path.resolve(WF_FILE))) };
 }
 
 // ---- MDL side -------------------------------------------------------------------------
@@ -733,9 +734,22 @@ function classesIn(mdl) {
 }
 
 // Classes of templates/design/wireframe.css that Mendix widgets and layouts emit themselves, so no
-// page declares them. Scored out ONLY for a wireframe on that sheet (wfFacts sets `kit`), and
-// reported; card, alert, badge and spacing classes stay scored, because a page does declare those.
-const WIDGET_RENDERED = /^(row|col(-(xs|sm|md|lg))?(-\d+)?|form-group|form-control|control-label|form-horizontal|help-block|has-error|table|pagination|page-item|page-link|nav|nav-item|nav-link|navbar|region-(topbar|sidebar|content))$/;
+// page declares them. Scored out ONLY for a wireframe on that sheet (wfFacts sets `kit`) and ONLY
+// when the page (snippets included) has a widget that renders them, so a drawn table or input the
+// page lacks still counts as missed. Reported; card, alert, badge and spacing classes stay scored.
+const INPUTS = 'textbox|textarea|datepicker|combobox|dropdown|referenceselector|referencesetselector|inputreferencesetselector|checkbox|radiobuttons|radiobuttongroup|fileinput|filemanager|imageinput|imageuploader|slider|rating|switch';
+const WIDGET_RENDERED = [
+  [/^(row|col(-(xs|sm|md|lg))?(-\d+)?)$/, 'layoutgrid'],
+  [/^(table|pagination|page-item|page-link)$/, 'datagrid|listview|gallery'],
+  [/^(form-group|form-control|control-label|form-horizontal|help-block|has-error)$/, INPUTS],
+  [/^(nav|nav-item|nav-link|navbar|region-(topbar|sidebar|content))$/, null],   // the layout's
+];
+function widgetRendered(mdl) {
+  const masked = maskMdl(mdl);
+  const has = types => new RegExp('\\b(' + types + ')\\s+"?[A-Za-z_]', 'i').test(masked);
+  const live = WIDGET_RENDERED.filter(([, types]) => !types || has(types)).map(([re]) => re);
+  return c => live.some(re => re.test(c));
+}
 
 function score(wf, mdl, chromeExtra) {
   const corpus = norm(mdl);
@@ -760,7 +774,8 @@ function score(wf, mdl, chromeExtra) {
   chromeExtra.forEach(x => chromeSet.add(x));
   const intrinsic = new Set(/\btextbox\b|\btextfilter\b/i.test(mdl) ? ['label', 'input'] : []);
   if (/\bdatagrid\b/i.test(mdl)) wf.gridOnly.forEach(x => intrinsic.add(x));
-  const rendered = wf.kit ? wf.classes.filter(x => WIDGET_RENDERED.test(x) && !cls.has(x)) : [];
+  const emits = widgetRendered(mdl);
+  const rendered = wf.kit ? wf.classes.filter(x => emits(x) && !cls.has(x)) : [];
   const scoredCls = wf.classes.filter(x => !chromeSet.has(x) && !rendered.includes(x));
   const cMiss = scoredCls.filter(x => !cls.has(x) && !intrinsic.has(x));
   const c = { n: scoredCls.length, ok: scoredCls.length - cMiss.length, miss: cMiss,

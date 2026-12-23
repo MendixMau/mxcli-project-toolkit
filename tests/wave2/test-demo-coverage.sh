@@ -6,7 +6,9 @@
 #
 # Golden input is CAPTURED (fixtures/demo-coverage/CAPTURE.md): the raw counts and reports of two fork field
 # runs (invented demo apps) and the page HTML of six of those pages. D1-D4 re-render the captured counts (no
-# browser); D5 counts the captured HTML in Chromium when Playwright resolves, else SKIP; G1-G4 read the gate line.
+# browser); D5 counts the captured HTML in Chromium when Playwright resolves, else SKIP; D6 only the http402 licence
+# text reads `blocked: … licence session limit`, "Sign in failed." reads reason unknown, a wrong password neither;
+# G1-G4 read the gate line.
 # Positive control: on master the script and the gate line do not exist.
 set -uo pipefail
 # No argument: the toolkit's own copy. run-all.sh resolves .sh/.md/.py subjects only, so it runs this with none.
@@ -47,6 +49,29 @@ cp "$WORK/out.txt" "$WORK/pass.txt"
 node -e 'const j=require(process.argv[1]); j.roles[0].pages[1].why="menu: no visible, uncovered menu item"; require("fs").writeFileSync(process.argv[2], JSON.stringify(j))' "$WORK/req.json" "$WORK/nd.json"
 rc="$(render "$WORK/nd.json")"
 [ "$rc" = 1 ] && grep -q '^NOT DONE: requester1 My requests' "$WORK/out.txt" && ok "NOT DONE, exit 1" || bad "NOT DONE case exit $rc"
+
+echo "== D6: a sign-in the licence refused is blocked: <role> licence session limit, not a wrong password =="
+# The refusal texts are the Mendix runtime's own login-page strings (http402, httpdefault, http401); the reason line is
+# the shape upstreamLib's login() throws. The role's other fields are the captured run's.
+for case in "402|The current license does not allow more users to sign in.|blocked" "560|Sign in failed.|unknown" \
+            "401|The username or password you entered is incorrect.|plain"; do
+  code="${case%%|*}"; rest="${case#*|}"; msg="${rest%|*}"; want="${rest##*|}"
+  MSG="$msg" node -e 'const j=require(process.argv[1]); const r=j.roles[1]; r.signedIn=false; r.pages=[];
+    r.why="sign-in as "+r.login+" was refused: "+process.env.MSG; require("fs").writeFileSync(process.argv[2], JSON.stringify(j))' \
+    "$WORK/req.json" "$WORK/cap.json"
+  rc="$(render "$WORK/cap.json")"
+  if [ "$want" = blocked ]; then
+    [ "$rc" = 1 ] && grep -q '^NOT DONE: blocked: requester2.* licence session limit — ' "$WORK/out.txt" && ! grep -q '^RESULT: PASS' "$WORK/out.txt" \
+      && ok "http $code: 'NOT DONE: blocked: requester2 licence session limit', exit 1" || bad "http $code: exit $rc, $(grep -m1 '^NOT DONE' "$WORK/out.txt")"
+  elif [ "$want" = unknown ]; then
+    [ "$rc" = 1 ] && grep -q '^NOT DONE: requester2.* (sign-in) — sign-in failed (reason unknown' "$WORK/out.txt" && ! grep -q 'licence session limit' "$WORK/out.txt" \
+      && ok "http $code (generic 'Sign in failed.'): reason unknown, not a licence limit" || bad "http $code: exit $rc, $(grep -m1 '^NOT DONE' "$WORK/out.txt")"
+  else
+    [ "$rc" = 1 ] && grep -q '^NOT DONE: requester2.* (sign-in) — ' "$WORK/out.txt" && ! grep -q 'blocked:\|reason unknown' "$WORK/out.txt" \
+      && ok "http $code (wrong password): plain sign-in NOT DONE, not blocked" || bad "http $code: exit $rc, $(grep -m1 '^NOT DONE' "$WORK/out.txt")"
+  fi
+done
+head -1 "$WORK/out.txt" | grep -q ' of 3 roles' && ok "the refused role still counts in the role denominator" || bad "head: $(head -1 "$WORK/out.txt")"
 
 echo "== D5: countLists on the captured page HTML =="
 { node - "$DC" "$FX/html" <<'JS'

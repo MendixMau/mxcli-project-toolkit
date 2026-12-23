@@ -287,6 +287,34 @@ else
   echo "  skip no Chrome/Chromium found (set CHROME=/path/to/chrome)"
 fi
 
+# ── the shipped low-fi sheet: a wireframe's <link> is not carried, so the file is inlined ──
+K="$TMP/kit"; mkdir -p "$K/design/wireframes"
+printf '.btn { min-height: 44px }\n' > "$K/design/ds.css"
+cp "$TOOLKIT/templates/design/wireframe.css" "$K/design/wireframes/wireframe.css"
+cat > "$K/design/wireframes/Home.html" <<'WF'
+<html><head><title>Start</title><link rel="stylesheet" href="wireframe.css"><link rel="stylesheet" href="../ds.css"></head>
+<body><main><h1>Start</h1></main></body></html>
+WF
+( cd "$K" && node "$SUT" >/dev/null 2>&1 )
+KH="$(cat "$K/design/prototype.html" 2>/dev/null)"
+check "wireframe.css inlined exactly once"        "$(count "$KH" '<style data-proto-wireframe>')" "1"
+case "$KH" in *'<style data-proto-wireframe>'*'<style data-proto-ds>'*) ok "wireframe.css comes before ds.css, so ds.css wins" ;; *) bad "wireframe.css comes before ds.css" "order wrong" ;; esac
+has   "a linking screen's section carries wf-kit" "$KH" 'data-title="Start" class="wf-kit"'
+hasnt "no wireframe.css file: no extra style block" "$H" 'data-proto-wireframe'
+hasnt "the sheet holds no tag text"               "$(cat "$K/design/wireframes/wireframe.css")" '<'
+for case_ in own other; do
+  C="$TMP/kit-$case_"; mkdir -p "$C/design/wireframes"; echo '/* ds */' > "$C/design/ds.css"
+  if [ "$case_" = own ]; then echo '.row{}' > "$C/design/wireframes/wireframe.css"; href=wireframe.css
+  else cp "$TOOLKIT/templates/design/wireframe.css" "$C/design/wireframes/my-wireframe.css"; href=my-wireframe.css; fi
+  printf '<html><head><link rel="stylesheet" href="%s"></head><body><h1>Start</h1></body></html>\n' "$href" > "$C/design/wireframes/Home.html"
+  ( cd "$C" && node "$SUT" >/dev/null 2>&1 )
+  [ -f "$C/design/prototype.html" ] || bad "$case_: prototype written" ""
+  hasnt "$case_ stylesheet is not the kit: nothing inlined, no wf-kit" "$(cat "$C/design/prototype.html" 2>/dev/null)" 'class="wf-kit"'
+  hasnt "$case_ stylesheet is not the kit: no style block" "$(cat "$C/design/prototype.html" 2>/dev/null)" '<style data-proto-wireframe>'
+done
+hasnt "no external reference in the sheet"        "$(cat "$K/design/wireframes/wireframe.css")" '@import'
+hasnt "no url() in the sheet"                     "$(cat "$K/design/wireframes/wireframe.css")" 'url('
+
 # ── #915: url(#X) references move with the ids they name; #918: a head comment that says <style> ──
 # Before #915 the ids were namespaced and every url(#X) still named the old id, so SVG arrowheads,
 # gradients and clip paths vanished from prototype.html (exit 0). Before #918 the head <style> regex

@@ -27,6 +27,23 @@ const ROUTE_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/;
 const endMarker = route => '<!-- proto-end:' + route + ' -->';
 const scopePrefix = route => 'section[data-route="' + route + '"]';
 
+// ---- the shipped wireframe kit (templates/design/wireframe.css) --------------------------
+
+// The kit is recognised by this marker line, never by its file name: a project's own
+// wireframe.css is not the kit.
+const KIT_MARKER = /\/\*\s*mxcli-project-toolkit wireframe kit v\d+\s*\*\//;
+// An href whose last path segment is exactly wireframe.css (`?v=2` / `#x` allowed).
+const KIT_LINK = /<link\b[^>]*\shref\s*=\s*["']((?:[^"'?#]*[\/\\])?wireframe\.css)(?:[?#][^"']*)?["']/gi;
+
+// Does this document use the kit: pasted into a <style>, or linked (path read from `dir`)?
+function usesKit(html, dir) {
+  if ([...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)].some(m => KIT_MARKER.test(m[1]))) return true;
+  return [...html.matchAll(KIT_LINK)].some(m => {
+    const f = require('path').resolve(dir, m[1]);
+    return fs.existsSync(f) && KIT_MARKER.test(fs.readFileSync(f, 'utf8'));
+  });
+}
+
 // `design/prototype.html#/order-list` -> { file, route }. Anything without `#/` is a plain path.
 function parseRef(ref) {
   const i = String(ref).indexOf('#/');
@@ -173,7 +190,7 @@ function unknownRouteMessage(file, route, html) {
     (known.length ? known.join(' ') : '(none: not an assembled prototype)');
 }
 
-module.exports = { ROUTE_RE, endMarker, scopePrefix, parseRef, scopeCss, unscopeCss, sections,
+module.exports = { KIT_MARKER, usesKit, ROUTE_RE, endMarker, scopePrefix, parseRef, scopeCss, unscopeCss, sections,
                    defaultRoute, standalone, unknownRouteMessage, attr };
 
 if (require.main === module) {

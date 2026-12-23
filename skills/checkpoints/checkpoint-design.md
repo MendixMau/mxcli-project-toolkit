@@ -64,6 +64,8 @@ user says to proceed. Then run the predefined questions to record the direction.
 
 **Record as:** `PROJECT.md` → `## Decisions` → `Role homes:`
 
+**At the Stage 3 ✋ gate, once screens are drawn:** ask the user to pick home-screen layout A or B per role that has a `design/options/` file (`design-artifacts.md` Step 3 → "Home-screen options").
+
 ---
 
 ### Q2 — Responsive / platform target

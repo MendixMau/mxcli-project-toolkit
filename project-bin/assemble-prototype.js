@@ -31,6 +31,10 @@
 //   * "Show bindings" toggles the annotation apparatus (wf-* blocks, table.bind/.bt, .anno),
 //     hidden by default so the reviewer sees the screen and not the build checklist
 //   * a screen index lists every route; ds.css is inlined once, not per screen
+//   * <wireframes>/wireframe.css, when it carries the kit marker (the toolkit's low-fi base,
+//     templates/design/, copied in by design-artifacts.md Step 3; optional), is inlined once
+//     BEFORE ds.css, because a wireframe's <link>s are not carried; a screen that uses it gets
+//     body class `wf-kit`, which tells page-fidelity.js the screen is on the kit, file or route
 //   * a screen's id="X" is namespaced to id="<route>--X" (see namespaceIds below); a screen's
 //     inline <script>'s top-level `function name(){}` is namespaced onto
 //     `window.__proto['<route>'].name` and its `on*="name(...)"` handler attributes are rewritten
@@ -112,8 +116,10 @@ for (const f of files) {
   // class - and every width:100% input and block button overflowed its card by 17-18 px in
   // the assembled prototype while every per-screen wireframe rendered fine. Field run
   // 2026-11-05, a 15-screen requirements-driven PWA; the user found it, twice.
-  const bodyClass = (proto.attr(bodyTag, 'class') || '').trim().split(/\s+/).filter(c => c && c !== 'proto-active').join(' ');
+  let bodyClass = (proto.attr(bodyTag, 'class') || '').trim().split(/\s+/).filter(c => c && c !== 'proto-active').join(' ');
   const head = (html.match(/<head\b[^>]*>([\s\S]*?)<\/head\s*>/i) || [, ''])[1];
+  if (proto.usesKit(head, wfDir) && !/(^| )wf-kit( |$)/.test(bodyClass))
+    bodyClass = (bodyClass + ' wf-kit').trim();
   const headCss = [...head.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)].map(x => x[1]);
   const titleTag = (head.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [, ''])[1];
   const h = body.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i);
@@ -264,6 +270,9 @@ function screenSection(s) {
     body + '\n' + proto.endMarker(s.route) + '\n</section>\n';
 }
 
+const kitFile = path.join(wfDir, 'wireframe.css');
+const kitCss = fs.existsSync(kitFile) ? fs.readFileSync(kitFile, 'utf8') : '';
+const kit = proto.KIT_MARKER.test(kitCss) ? kitCss : '';   // a project's own wireframe.css is left alone
 let ds = '';
 if (fs.existsSync(dsFile)) ds = fs.readFileSync(dsFile, 'utf8');
 else console.error('assemble-prototype: no design system at ' + dsFile + ' - assembling without it (design-artifacts.md Step 1)');
@@ -338,6 +347,7 @@ const out = '<!doctype html>\n' +
   '     edit design/wireframes/<Screen>.html and re-run. Each <section data-route> is one screen. -->\n' +
   '<html lang="en"><head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
   '<title>Prototype</title>\n' +
+  (kit ? '<style data-proto-wireframe>\n' + kit + '\n</style>\n' : '') +
   (ds ? '<style data-proto-ds>\n' + ds + '\n</style>\n' : '') +
   '<style data-proto-chrome>' + CHROME_CSS + '</style>\n' +
   '</head>\n<body data-default-route="' + esc(def) + '">\n' +

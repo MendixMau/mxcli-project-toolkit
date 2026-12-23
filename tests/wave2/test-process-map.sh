@@ -135,6 +135,16 @@ JOUT="$(node "$SUT" anchor --json --project "$P" 2>/dev/null)"; RC=$?
 check "anchor --json exits 1 while items remain" "$RC" "1"
 check "stdout is pure JSON" "$(printf '%s' "$JOUT" | node -e 'try{const j=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(Array.isArray(j)?j.length:"notarray")}catch(e){console.log("bad")}')" "1"
 
+echo "== T6b: the marked wireframe kit is inlined before ds.css; a project's own wireframe.css is not =="
+P="$(fresh kit)"
+run anchor --project "$P" >/dev/null
+cp "$TOOLKIT/templates/design/wireframe.css" "$P/design/wireframes/wireframe.css"
+run build --project "$P" >/dev/null
+has "kit inlined at the head of the map's design CSS" "$(cat "$P/design/process-map.html" 2>/dev/null)" '"ds":"/* mxcli-project-toolkit wireframe kit v1 */'
+echo '.own-sentinel{}' > "$P/design/wireframes/wireframe.css"
+run build --project "$P" >/dev/null
+case "$(cat "$P/design/process-map.html" 2>/dev/null)" in *own-sentinel*) bad "own wireframe.css is left alone" "inlined" ;; *) ok "own wireframe.css is left alone" ;; esac
+
 echo "== T7: build refuses on errors =="
 P="$(fresh refuse)"
 jedit "$P/design/process-model.json" 'j.processes[0].steps[0].useCases=["F001:UC099"]'

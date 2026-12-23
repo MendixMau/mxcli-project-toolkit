@@ -296,6 +296,43 @@ OUT26=$(cd "$TMP" && node "$SUT" --no-log "$TMP/content-word.html" Demo_List "$F
 has   "a real .content class word is still the boundary" "$OUT26" "headings 0/1"
 hasnt "...and the shell outside it is not scored"       "$OUT26" "heading: Shell title"
 
+echo "  -- widget-rendered classes of the shipped wireframe.css are not owed by the page"
+# A page declares `card`; Mendix emits row, col-*, form-group, control-label, form-control itself.
+mkdir -p "$TMP/k/own"
+cp "$TOOLKIT/templates/design/wireframe.css" "$TMP/k/wireframe.css"
+cp "$TOOLKIT/templates/design/wireframe.css" "$TMP/k/my-wireframe.css"
+echo '.row { color: red }' > "$TMP/k/own/wireframe.css"
+sed 's#^\( *\)LISTVIEW lvTasks.*#\1TEXTBOX tbName (Label: '"'"'Name'"'"', Attribute: Name)\n&#' "$FIX/demo-list.mdl" > "$TMP/k/input.mdl"
+grep -q 'TEXTBOX tbName' "$TMP/k/input.mdl" || bad "kit setup: the sed did not add the textbox" ""
+W='<main><h1>Approvals</h1><div class="row"><div class="col-md-6 card"><div class="form-group"><label class="control-label">Name</label><input class="form-control"></div></div></div></main>'
+page() { printf '<html><head>%s</head><body%s>%s</body></html>\n' "$2" "${3:-}" "$W" > "$TMP/k/$1"; }
+pf() { ( cd "$TMP/k" && node "$SUT" --no-log "$1" Demo_List "$2" 2>&1 ); }
+page kit.html '<link rel="stylesheet" href="wireframe.css?v=2">'
+page route.html '' ' class="app wf-kit"'
+page nokit.html ''
+page other.html '<link rel="stylesheet" href="my-wireframe.css">'
+page own.html '<link rel="stylesheet" href="own/wireframe.css">'
+page pasted.html "<style>$(cat "$TMP/k/wireframe.css")</style>"
+OUTK=$(pf kit.html input.mdl)
+has   "on the sheet: only card stays in the class denominator" "$OUTK" "classes 0/1"
+has   "...and the others are reported, not dropped silently"   "$OUTK" "widget-rendered (wireframe.css classes, not scored):"
+has   "body.wf-kit (a screen read back out of the prototype) scores the same" "$(pf route.html input.mdl)" "classes 0/1"
+OUTP=$(pf pasted.html input.mdl)
+has   "a pasted copy of the sheet is the kit too, not a set of mocks" "$OUTP" "classes 0/1"
+has   "...and the heading is still read"                        "$OUTP" "headings 1/1"
+for f in nokit other own; do
+  hasnt "$f.html: not the kit, scored as before" "$(pf $f.html input.mdl)" "widget-rendered"
+done
+
+echo "  -- the skip needs the widget: a drawn table and input the page lacks are still missed"
+# The review's case: H1, button, 2-column row, table, input drawn; the page has only H1 and button.
+printf '%s\n' '<html><head><link rel="stylesheet" href="wireframe.css"></head><body><main><h1>Approvals</h1><button class="btn btn-default">New order</button><div class="row"><div class="col-md-6"><table class="table"><tr><th>Room</th></tr></table></div><div class="col-md-6"><input class="form-control"></div></div></main></body></html>' > "$TMP/k/gap.html"
+printf "CREATE PAGE Demo.Demo_List (Title: 'Approvals', Layout: Demo.App_Default) {\n  DYNAMICTEXT h (Content: 'Approvals', RenderMode: H1)\n  ACTIONBUTTON b (Caption: 'New order')\n}\n" > "$TMP/k/bare.mdl"
+OUTG=$(pf gap.html bare.mdl)
+hasnt "nothing is skipped"                              "$OUTG" "widget-rendered"
+has   "row, col, table and input all stay missed"       "$OUTG" "classes 2/6"
+hasnt "...so the page does not score 100%"              "$OUTG" "text-match 100%"
+
 echo
 printf 'test-page-fidelity-mocks: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

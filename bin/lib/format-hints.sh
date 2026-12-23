@@ -95,9 +95,11 @@ EOF
       PROOF-OF-LOOK: rooms@360 = shots/2026-11-20/rooms-360.png
       PROOF-OF-LOOK: rooms@320 = shots/2026-11-20/rooms-320.png
       PROOF-OF-LOOK: rooms@1280 = shots/2026-11-20/rooms-1280.png
+      RUBRIC: 0 of 1 screens pass
+      RUBRIC-FAIL: rooms = c, no empty state drawn
     That is one screen. M = screens x 4 widths (390, 360, 320, 1280); one PROOF-OF-LOOK per screen-width (at least
     N), the path relative to the report, each file on disk and at least 10 KB. Re-assembling the prototype changes
-    its sha and makes the report STALE.
+    its sha and makes the report STALE. The RUBRIC lines are the UX rubric (Step 3d item 5); a missing one only warns.
 EOF
       ;;
     report-disposition) cat <<'EOF'

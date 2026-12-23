@@ -338,13 +338,15 @@ NORMALISED=$(printf '%s\n' "$RECORDS" | awk -F'\t' '
     }
 
     # ---- stage attribution -------------------------------------------------
-    # Origin decides the floor: sme-questions.md is Stage 1 discovery, a BRD is Stage 2.
+    # Origin decides the floor: sme-questions.md is Stage 1 discovery (SB- rows: Stage 3), a BRD is Stage 2.
     # An explicit "Stage N" in the text may push a question LATER (deferred to Stage 3) but
     # never earlier — real notes cite earlier stages in passing ("per the Stage 0 decision
     # A5"), and letting that pull a BRD question back to Stage 0 would make the Stage 0 gate
     # block on work that had not been done yet.
     blob = tolower(raw " " question " " hint " " assumption)
     stage = (origin ~ /sme-questions/) ? 1 : 2
+    # Screen-brief ids (SB-n, skills/screen-brief.md) are Stage 3 design questions, not discovery.
+    if (origin ~ /sme-questions/ && id ~ /^SB-[0-9]+$/) stage = 3
     if (match(blob, /stage [0-7]/)) {
       cand = substr(blob, RSTART+6, 1) + 0
       if (cand > stage) stage = cand

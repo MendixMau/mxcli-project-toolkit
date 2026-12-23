@@ -91,6 +91,9 @@ function splitSelectors(s) {
 // are copied untouched because their "selectors" are not selectors.
 function scopeCss(css, route) {
   const prefix = scopePrefix(route);
+  // The kit marker is a comment, and it must outlive the comment strip below: without it a
+  // pasted kit sheet reads back from the prototype as wireframe-local mocks and scores 100%.
+  const marker = (css.match(KIT_MARKER) || [''])[0];
   css = css.replace(/\/\*[\s\S]*?\*\//g, '');
   let out = '', i = 0;
   while (i < css.length) {
@@ -112,7 +115,7 @@ function scopeCss(css, route) {
     }
     i = close + 1;
   }
-  return out;
+  return marker + out;
 }
 
 function unscopeCss(css, route) {

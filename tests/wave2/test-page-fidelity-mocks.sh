@@ -333,6 +333,30 @@ hasnt "nothing is skipped"                              "$OUTG" "widget-rendered
 has   "row, col, table and input all stay missed"       "$OUTG" "classes 2/6"
 hasnt "...so the page does not score 100%"              "$OUTG" "text-match 100%"
 
+echo "  -- a pasted kit read back through an assembled prototype is still the kit"
+# The assembler scopes each screen's CSS and strips comments; the kit marker is a comment.
+mkdir -p "$TMP/p/design/wireframes"
+cp "$TMP/k/pasted.html" "$TMP/p/design/wireframes/Demo_List.html"
+( cd "$TMP/p" && node "$(dirname "$SUT")/assemble-prototype.js" design >/dev/null 2>&1 )
+OUTR=$( cd "$TMP/p" && node "$SUT" --no-log 'design/prototype.html#/demo-list' Demo_List "$TMP/k/input.mdl" 2>&1 )
+has   "pasted kit via route scores like the linked sheet"  "$OUTR" "classes 0/1"
+hasnt "...and does not become a set of mocks"              "$OUTR" "wireframe-local classes"
+hasnt "...so it does not score 100%"                       "$OUTR" "text-match 100%"
+
+echo "  -- navigation and region classes are skipped only with the widget that renders them"
+NAV='<main><h1>Approvals</h1><ul class="nav navbar"><li class="nav-item"><a class="nav-link">x</a></li></ul><div class="region-content"></div></main>'
+printf '<html><head><link rel="stylesheet" href="wireframe.css"></head><body>%s</body></html>\n' "$NAV" > "$TMP/k/nav.html"
+OUTN=$(pf nav.html bare.mdl)
+hasnt "no navigation widget: nothing is skipped"           "$OUTN" "widget-rendered"
+has   "...all five stay missed"                            "$OUTN" "classes 0/5"
+sed 's/^}$/  NAVIGATIONLIST nl {}\n}/' "$TMP/k/bare.mdl" > "$TMP/k/nav.mdl"
+has   "a navigation widget skips the four nav classes"     "$(pf nav.html nav.mdl)" "classes 0/1"
+sed 's/^}$/  SCROLLCONTAINER sc {}\n}/' "$TMP/k/bare.mdl" > "$TMP/k/region.mdl"
+has   "a scroll container skips only the region class"     "$(pf nav.html region.mdl)" "classes 0/4"
+sed 's/Layout: Demo.App_Default/Layout: LayoutTest.App_Default/' "$TMP/k/bare.mdl" > "$TMP/k/lay.mdl"
+OUTL=$( cd "$TMP/k" && node "$SUT" --no-log nav.html Demo_List lay.mdl "$FIX/layout-app-default.mdl" 2>&1 )
+has   "the layout's navigation widgets count too"          "$OUTL" "classes 0/0"
+
 echo
 printf 'test-page-fidelity-mocks: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

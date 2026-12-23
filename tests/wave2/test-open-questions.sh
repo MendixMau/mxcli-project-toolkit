@@ -177,6 +177,18 @@ brd "$P" "F001.brd.json" '[{"id":"Q1","question":"a","status":"Open"},{"id":"Q2"
 [ "$("$SUT" "$P" --stage 4 --json | jq -r '.blocking')" = "2" ] && ok "--stage 4 still sees stage-2 debt (carries forward)" || bad "--stage 4 must include earlier debt"
 "$SUT" "$P" --stage 9 >/dev/null 2>&1; [ $? -eq 2 ] && ok "a bad stage arg is rejected, not silently ignored" || bad "bad stage arg not rejected"
 
+# --- 12a. screen-brief rows (SB-n, the table in skills/screen-brief.md) are Stage 3 ---------
+P="$(mkproj screen-brief)"
+cat > "$P/analysis/sme-questions.md" <<'EOF'
+| ID | Question | Recommended | Status |
+|----|----------|-------------|--------|
+| SB-1 | May an owner withdraw an approved request? | yes, until arrival | Unraised |
+| SB-2 | Who reads the queue? | the harbourmaster | Answered: the harbourmaster and the deputy |
+EOF
+[ "$("$SUT" "$P" --stage 2 --json | jq -r '"\(.counts.total) \(.blocking)"')" = "0 0" ] && ok "--stage 2 does not see SB rows" || bad "SB rows leak into --stage 2" "$("$SUT" "$P" --stage 2 --json | jq -r .blocking)"
+[ "$("$SUT" "$P" --stage 3 --json | jq -r '[.questions[].stage]|unique|join(",")')" = "3" ] && ok "SB rows report stage 3" || bad "SB rows are not stage 3"
+[ "$("$SUT" "$P" --stage 3 --json | jq -r '"\(.counts.ANSWERED) \(.blocking)"')" = "1 1" ] && ok "an answered chat row is kept and never blocks" || bad "answered SB row wrong" "$("$SUT" "$P" --stage 3 --json | jq -c .counts)"
+
 # --- 12b. consentBy convention: auto-mode, or the person who said "you decide" (#625) ----
 # Field run 2026-11-05 (Interview mode: auto): BRD writers stamped a person's name on auto-mode
 # assumptions and the collector accepted any string, so nothing noticed. WARN only.

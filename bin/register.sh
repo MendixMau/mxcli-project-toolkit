@@ -29,10 +29,12 @@
 #
 # AUDITABILITY. CONFIRMED means a named person agreed. --by is refused when it is obviously not a
 # person: auto-mode / unattended, an agent role (ba, architect, mdl, gate, test, review, build,
-# builder, lead, *-agent, subagent, assistant), a model or product (claude*, gpt*, opus, sonnet,
-# copilot, ai, llm, bot), me / self / user / system, none / n/a / unknown / tbd, one letter, or
-# spec, orchestrator, or a document reference ("brief §4", "the brief", "docs/brief", *.md / .txt /
-# .json, any "/" or "§"). A dot alone is fine: "J. Smith" and "Dr. Jansen" are names.
+# builder, lead, *-agent, subagent, assistant), a model or product (claude, gpt*, opus, sonnet,
+# haiku, gemini, codex, copilot, claude ai, llm, bot — whole words, also with a version: "Opus 4.5";
+# "Talbot" and "Claude Monet" pass), me / self / user /
+# system, none / n/a / unknown / tbd, one letter, or spec, orchestrator, or a document reference
+# ("brief §4", "the brief", "docs/brief", *.md / .txt / .json, any "/" or "§"). A dot alone is
+# fine: "J. Smith" and "Dr. Jansen" are names; so is any non-Latin name (a CJK name), but not a symbol ("—", "🤖").
 # (Field: five registers carry "| CONFIRMED | brief §4 |" — a CONFIRMED nobody can trace to a person.)
 # It cannot prove a human; it is a guard against obvious non-persons, and it covers THIS WRITER
 # ONLY. A direct edit of PROJECT.md can still write a CONFIRMED row, or a consentBy that is not
@@ -47,8 +49,9 @@
 # same code gate-check.sh uses ($GATE_REGISTER and the CLAUDE.local.md ## Wiring row included).
 # Producer of what it reads: PROJECT.md comes from bin/init-project.sh (the mandatory first step).
 #
-# Exit: 0 written, or nothing to change · 1 confirm: nothing matched · 2 usage, or no usable
-#       register (none, or two differing ones and none named) · 3 refused: --by names no person,
+# Exit: 0 written, or nothing to change (a confirm of an already-CONFIRMED row, by line id or
+#       text) · 1 confirm: nothing matched · 2 usage, or no usable register (none, two differing
+#       ones and none named, or no "| Stage |" Decisions table) · 3 refused: --by names no person,
 #       or a pattern matched several rows without --all.
 # Bash 3.2 safe; POSIX awk only.
 set -uo pipefail
@@ -61,7 +64,7 @@ usage() { sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die2() { echo "register: $1" >&2; exit 2; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
-case "$CMD" in add|confirm|list) ;; -h|--help) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; *) usage ;; esac
+case "$CMD" in add|confirm|list) ;; -h|--help) sed -n '2,56p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; *) usage ;; esac
 
 PROJECT=""; SEL=""; STAGE=""; DECISION=""; STATUS=""; BY=""; REJECTED=""; COST=""; NOTE=""
 HAND=0; DRY=0; ALL=0; ONLY_ASSUMED=0
@@ -79,7 +82,7 @@ while [ $# -gt 0 ]; do
     --hand)      HAND=1; shift ;;
     --all)       ALL=1; shift ;;
     --dry-run)   DRY=1; shift ;;
-    -h|--help)   sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)   sed -n '2,56p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)          die2 "unknown option '$1' (see bin/register.sh --help)" ;;
     *)           if [ -z "$PROJECT" ]; then PROJECT="$1"
                  elif [ "$CMD" = confirm ] && [ -z "$SEL" ]; then SEL="$1"
@@ -108,12 +111,29 @@ person_ok() {
     *.md|*.txt|*.json|*/*|*"§"*|*brief*) return 1 ;;   # "brief §4", "the brief", "docs/brief", "BUILD-BRIEF.md": a document, not a name ("J. Smith" is fine)
     ""|auto-mode|auto|automode|unattended|auto*mode*|agent|*-agent|*" agent"|subagent|sub-agent|assistant|*" assistant") return 1 ;;
     ba|architect|mdl|gate|test|review|build|builder|lead|"the lead"|reviewer|tester) return 1 ;;   # agent roles (agent-roles.md)
-    claude*|copilot*|gpt*|opus*|sonnet*|haiku*|ai|llm|bot|*bot|system|me|self|user|"the user"|spec|"the spec"|orchestrator|*" orchestrator") return 1 ;;
+    claude|copilot|chatgpt|gpt|opus|sonnet|haiku|ai|llm|bot|dependabot|renovate|system|me|self|user|"the user"|spec|"the spec"|orchestrator|*" orchestrator") return 1 ;;
     none|"n/a"|na|nobody|unknown|tbd|-) return 1 ;;
   esac
+  # Bot and model names as whole words, never as name fragments: "Talbot", "Abbot" and
+  # "Claude Monet" are people; "renovate-bot", "github-actions[bot]", "Opus 4.5", "Sonnet-4",
+  # "Claude Code", "claude.ai", "Claude (AI)", "gpt-4o" are not. w = the ASCII words, one space either side.
+  local w; w=" $(printf '%s' "$n" | LC_ALL=C tr -c 'a-z0-9' ' ' | tr -s ' ' | sed 's/^ //; s/ $//') "
+  case "$w" in *" bot "*|*" copilot "*|*" chatgpt "*|*" gpt "*|*" gpt"[0-9]*|*" llm "*|*" opus "*|*" sonnet "*|*" haiku "*|\
+               *" gemini "*|*" codex "*) return 1 ;; esac
+  case "$w" in " claude "|" ai "|*" claude "[0-9]*|*" claude ai "*|*" claude code "*) return 1 ;; esac   # " claude " alone: "Claude 🤖"
   # one letter ("x", "A") is a placeholder, not a name
   case "$n" in [a-z]) return 1 ;; esac
   case "$n" in *[a-z]*) return 0 ;; esac
+  # No ASCII letter: a name only if some other character is a letter (a CJK name, an accented Latin one), not
+  # punctuation or a symbol ("—", "–", "🤖"). [[:alpha:]] under a UTF-8 locale; perl where none is installed.
+  local loc
+  for loc in C.UTF-8 en_US.UTF-8 UTF-8; do
+    if printf 'é' | LC_ALL="$loc" grep -q '[[:alpha:]]' 2>/dev/null; then
+      printf '%s' "$n" | LC_ALL="$loc" grep -q '[[:alpha:]]' 2>/dev/null && return 0
+      return 1
+    fi
+  done
+  command -v perl >/dev/null 2>&1 && printf '%s' "$n" | perl -CS -ne 'exit(/\p{L}/ ? 0 : 1)' 2>/dev/null && return 0
   return 1
 }
 
@@ -129,11 +149,14 @@ fi
 [ -n "$REGISTER" ] && [ -f "$REGISTER" ] || die2 "no PROJECT.md in $PROJECT — run bin/init-project.sh $PROJECT first"
 REGNAME="$(basename "$REGISTER")"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+awk -F'|' '{ h = tolower($2); gsub(/^[ \t]+|[ \t]+$/, "", h) } h == "stage" { f = 1; exit } END { exit !f }' "$REGISTER" \
+  || die2 "no Decisions table in $REGISTER (a '| Stage | Decision | Status | Notes |' header) — run bin/sync-project.sh $PROJECT (it appends the register sections)"
 
 # rows → one line per Decisions-table data row, tab-separated:
 #   line · stage · status-column index · status · auto-stamped (0/1) · decision · whole row
-# Table scoping exactly as gate-check.sh's readers: with a "| Stage |" header anywhere, only rows
-# of such a table count; without one, every pipe row does.
+# Only rows of a "| Stage |" table count. gate-check.sh's readers fall back to every pipe row in a
+# register with no such header; a writer must not (a new row would land after the Change-log
+# table), so a header-less register is refused before rows() runs (has_decisions_table).
 rows() {
   awk -F'|' -v autore="$MXTK_AUTO_STAMP_RE" "$DECISIONS_TABLE_AWK"'
     function trim(x) { gsub(/^[ \t\r]+|[ \t\r]+$/, "", x); return x }
@@ -153,7 +176,7 @@ rows() {
       st = trim($k); d = trim($3); if (s == "") s = "-"; if (st == "") st = "-"; if (d == "") d = "-"
       n++; out[n] = FNR "\t" s "\t" k "\t" st "\t" (row ~ autore ? 1 : 0) "\t" d "\t" $0; tab[n] = intab
     }
-    END { for (i = 1; i <= n; i++) if (!hdr || tab[i]) print out[i] }
+    END { for (i = 1; i <= n; i++) if (tab[i]) print out[i] }
   ' "$REGISTER" "$REGISTER"
 }
 
@@ -250,7 +273,7 @@ if [ -n "$selnum" ] && [ "$selnum" != "$SEL" ]; then
 fi
 lsel="$(printf '%s' "$SEL" | tr '[:upper:]' '[:lower:]')"
 
-targets=""; nt=0; matched=0; listing=""
+targets=""; nt=0; matched=0; listing=""; done_n=0
 while IFS=$'\t' read -r ln st k status auto dec _row; do
   [ -n "$ln" ] || continue
   [ -n "$STAGE" ] && [ "$st" != "$STAGE" ] && continue
@@ -261,10 +284,10 @@ while IFS=$'\t' read -r ln st k status auto dec _row; do
   if [ -n "$selnum" ]; then
     [ "$ln" = "$selnum" ] || continue
     matched=1
-    [ "$pending" = 1 ] || { echo "register: unchanged — $REGNAME:$ln is $status, not ASSUMED (nothing to confirm)"; exit 0; }
+    [ "$pending" = 1 ] || { echo "register: unchanged — $REGNAME:$ln is already $status (nothing to confirm)"; exit 0; }
   elif [ -n "$SEL" ]; then
     case "$(printf '%s' "$dec" | tr '[:upper:]' '[:lower:]')" in *"$lsel"*) ;; *) continue ;; esac
-    [ "$pending" = 1 ] || continue
+    [ "$pending" = 1 ] || { done_n=$((done_n+1)); continue; }
   else
     [ "$pending" = 1 ] || continue
   fi
@@ -275,6 +298,8 @@ done <<EOF
 $(rows)
 EOF
 if [ -n "$selnum" ] && [ "$matched" = 0 ]; then echo "register: $REGNAME:$selnum is not a Decisions row" >&2; exit 1; fi
+# Idempotent like a line id: text that names only rows a person already confirmed changes nothing.
+if [ "$nt" = 0 ] && [ "$done_n" -gt 0 ]; then echo "register: unchanged — '$SEL' matches $done_n row(s), already CONFIRMED (nothing to confirm)"; exit 0; fi
 [ "$nt" -gt 0 ] || { echo "register: nothing to confirm — no ASSUMED row matches${SEL:+ '$SEL'}${STAGE:+ at stage $STAGE}" >&2; exit 1; }
 if [ "$nt" -gt 1 ] && [ "$ALL" = 0 ]; then
   printf 'register: refused — %s rows match; name one by line id, or pass --all to confirm every one:\n%s' "$nt" "$listing" >&2

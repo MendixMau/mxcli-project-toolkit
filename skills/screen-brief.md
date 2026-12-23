@@ -1,5 +1,5 @@
 # Screen Brief — Decide What Each Screen Is For Before Drawing It
-**Applies to:** migration | requirements-driven | POC (any project that draws wireframes)
+**Applies to:** migration | requirements-driven
 **Purpose:** Turn thin use cases into a written brief per screen, so the wireframe is drawn from decisions, not improvised.
 **When:** after `design-artifacts.md` Steps 2 and 2b, before the first wireframe (Step 3).
 
@@ -14,8 +14,16 @@ next; which fields decide it; record counts now and in two years; what may go wr
 
 Put **at most 5** to the user, the ones that change a screen most, per `interview-protocol.md`: in
 chat, each with a recommended answer (`user-only` facts such as real data volumes carry none and are
-asked on their own). The rest go into the brief as `open: <question>` for the Stage 3 gate batch:
-visible, never a silent guess.
+asked on their own). The rest are rows in `analysis/sme-questions.md`, where `bin/open-questions.sh`
+collects them for the Stage 3 gate; a question noted only in the brief never gets there. Never guess silently.
+
+```
+| ID | Question | Recommended | Status |
+|----|----------|-------------|--------|
+| SB-1 | May an owner withdraw an approved request? | yes, until arrival | Unraised |
+```
+
+Set `Status` to `Raised` once asked, `Answered: <answer>` once decided. The brief cites the id: `open: SB-1`.
 
 ## b. Object × action × role matrix
 
@@ -46,7 +54,7 @@ Contents:       fields / columns that serve the job, in order of importance
 States:         empty / loading / error-validation / no permission — each "drawn" or "n/a: reason"
 Volume:         <n now, n later> -> search / filter / sort / paging, or "none, under one screen"
 Sample data:    3–5 realistic rows, including the awkward one (longest name, missing value, overdue)
-open:           <unanswered gap, if any>
+open:           <sme-questions id, e.g. SB-1, if any>
 ```
 
 **One job, one primary action.** Of two candidates, one is secondary or belongs on another screen;
@@ -65,7 +73,7 @@ that kind ([grid](https://getbootstrap.com/docs/5.3/layout/grid/)).
 | Form | one object is created or edited in one sitting | a long or reference-heavy form in a popup | one column, grouped sections; popup only if short and self-contained | [Carbon forms](https://carbondesignsystem.com/patterns/forms-pattern/), [Carbon dialog](https://carbondesignsystem.com/patterns/dialog-pattern/) |
 | Multi-step | three or more steps in a fixed order | fewer steps, any order, or a step count that changes with answers | step indicator, one section per step, review before submit | [Carbon progress indicator](https://carbondesignsystem.com/components/progress-indicator/usage/), [GOV.UK check answers](https://design-system.service.gov.uk/patterns/check-answers/) |
 | Inbox / approval | a role works through items waiting for them | people browse all records (list with filter) | queue grid, oldest or most urgent first; row opens a review page with its object | **our rule** |
-| Dashboard | a role checks a few figures and decides where to go | the job is one queue or one object | top row of few key figures, most important first; each leads to its list | [Carbon dashboards](https://carbondesignsystem.com/data-visualization/dashboards/) |
+| Dashboard | a role checks a few figures and decides where to go | the job is one queue or one object | top row of few key figures, most important first; each leads to its list (our rule) | [Carbon dashboards](https://carbondesignsystem.com/data-visualization/dashboards/) |
 | Master-detail | people step through items and compare without leaving the list | the detail needs full width, or the screen is narrow | two columns: list left, selected item right; stacks on narrow screens | **our rule** |
 | Confirmation | a submission ends and the user must know what happens next | a routine save by staff; return to the list with a message | centred block: what was done, reference, next step, one link onward | [GOV.UK confirmation pages](https://design-system.service.gov.uk/patterns/confirmation-pages/) |
 
@@ -81,7 +89,7 @@ GOV.UK writes for public, occasional users: keep the clarity, not one-question-p
 | State | Rule | Source |
 |---|---|---|
 | Empty | say why it is empty and what to do next; "nothing yet", "no match for this filter" and "not allowed" are different messages | [Carbon empty states](https://carbondesignsystem.com/patterns/empty-states-pattern/) |
-| Loading | placeholder shapes for content on first load; a progress indicator for an action the user started | [Carbon loading](https://carbondesignsystem.com/patterns/loading-pattern/) |
+| Loading | placeholder shapes for content on first load; a loading indicator for an action the user started | [Carbon loading](https://carbondesignsystem.com/patterns/loading-pattern/) |
 | Error / validation | keep what was typed; say what is wrong and how to fix it, at the top and beside the field | [GOV.UK validation](https://design-system.service.gov.uk/patterns/validation/) |
 | No permission | view-only shows readable values without the action; no access says so and how to get it | [Carbon read-only](https://carbondesignsystem.com/patterns/read-only-states-pattern/), [Carbon empty states](https://carbondesignsystem.com/patterns/empty-states-pattern/) |
 
@@ -96,6 +104,10 @@ missing state is a question, not a redesign. A reused wireframe's brief may read
 
 Write `design/screen-briefs.md`: matrix, trace lists, briefs. Not inside `design/interaction-model.md`,
 whose tables and headings the Stage 3 check reads.
+
+**Draw each state** in the wireframe as `<div class="wf-state" data-state="empty">` (or `loading`,
+`error`, `no-permission`). Like other `wf-` blocks it shows only with **Show bindings** and is not scored
+by `page-fidelity.js`. A control inside it still needs `data-bind` or `data-cut`.
 
 **Done when:** "**N of N screens briefed, M of M use cases traced**" heads the file, N = Screen Inventory
 rows, M = BRD use cases; a use case with no screen needs a written reason. Each brief marks all four
@@ -115,5 +127,7 @@ Page type:      inbox / approval
 Contents:       arrival date, boat name, length (m), owner, waiting days
 States:         empty drawn ("No requests waiting") / loading drawn / error n/a: no input / no permission n/a: menu hidden for other roles
 Volume:         ~15 waiting, 40 in summer -> sort by arrival date, paging at 20, no search
-Sample data:    "Grey Heron, 9.4 m, arrives tomorrow, waiting 6 days"; one with no insurance date
+Sample data:    "Grey Heron, 9.4 m, arrives tomorrow, waiting 6 days";
+                "Tern, 6.1 m, arrives 14 May, waiting 1 day, no insurance date";
+                "Northern Light of the Outer Skerries, 17.8 m, arrival date passed, waiting 21 days"
 ```

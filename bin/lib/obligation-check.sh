@@ -599,9 +599,16 @@ _ob_control_unrecorded() {
 
 # A denominator is a first line that counts something out of something: "12 of 12 pages reviewed".
 # Deliberately loose — the wording belongs to the skill, only the shape is mechanical.
+# _ob_denom_head <mark> -> the first 4 KB, CR/NUL stripped, without the UX rubric counts: "RUBRIC: 1 of 2
+# screens pass" counts screens that passed, never what the pass covered. The text is stripped, not
+# the line, so a minified one-line report keeps its headline.
+_ob_denom_head() {
+  head -c 4000 "$1" 2>/dev/null | tr -d '\r\0' \
+    | sed -E 's#RUBRIC-FAIL:[^<]*##g; s#RUBRIC:[^0-9]{0,40}[0-9]+[[:space:]]*([Oo][Ff]|/)[[:space:]]*[0-9]+##g'
+}
 _ob_has_denominator() {
   grep -qiE -- '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+|[0-9]+[[:space:]]*/[[:space:]]*[0-9]+' \
-    <<<"$(head -c 4000 "$1" 2>/dev/null | tr -d '\r\0')"
+    <<<"$(_ob_denom_head "$1")"
 }
 
 # _ob_denom_shortfall <mark> [<obligation>] -> prints "N of M" (plus the NOT DONE count when there is one) and
@@ -619,7 +626,7 @@ _ob_denom_shortfall() {
   local txt frag n m nd
   # must-haves: its N already counts rows "ticked or NOT DONE" (skills/must-haves.md), so a NOT DONE
   # line is never a second way to account for a gap there: N = M only.
-  txt="$(head -c 4000 "$1" 2>/dev/null | tr -d '\r\0')"
+  txt="$(_ob_denom_head "$1")"
   frag="$(printf '%s\n' "$txt" | grep -oiE -m1 '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+' | head -1)"
   [ -n "$frag" ] || frag="$(printf '%s\n' "$txt" | grep -oE '(^|[^0-9/])[0-9]+[[:space:]]*/[[:space:]]*[0-9]+($|[^0-9/])' | head -1 | grep -oE '[0-9]+[[:space:]]*/[[:space:]]*[0-9]+')"
   [ -n "$frag" ] || return 1
@@ -789,7 +796,7 @@ _ob_look_proof_broken() {
 
   # Headline denominator: first number of "N of M pages" is how many pages claim review.
   local claimed
-  claimed="$(head -c 4000 "$hit" 2>/dev/null | tr -d '\r' \
+  claimed="$(_ob_denom_head "$hit" \
     | grep -oiE '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+' | head -1 | awk '{print $1}')"
 
   # Section stamp for freshness: starts at the FIRST stamp in the file (so citations above

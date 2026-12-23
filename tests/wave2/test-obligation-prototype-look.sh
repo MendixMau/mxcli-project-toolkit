@@ -97,6 +97,21 @@ case "$l" in *PASS*) ok "report without RUBRIC is still PASS" ;; *) bad "expecte
 [ "$rc_with" = "$rc_without" ] && [ "$(printf '%s\n' "$without" | grep -vE '^Obligation prototype-look +WARN:')" = "$with" ] \
   && ok "exit code and every other line are unchanged" || bad "output or exit code changed beyond the WARN line"
 
+echo "== T6c: a RUBRIC count is never read as the screen-widths denominator =="
+R12='RUBRIC: 1 of 2 screens pass'; R22='RUBRIC: 2 of 2 screens pass'; R11='<p><b>RUBRIC:</b> 1 of 1 screens pass</p>'
+H48='<p>4 of 8 screen-widths captured</p>'
+rub() { printf '%s\n' "$@" "PROTOTYPE-SHA: $SHA" "$PROOF" > "$REP"; line; }
+l="$(rub "$R12" "$HEAD8")";  case "$l" in *PASS*) ok "1 of 2 before the widths line: PASS" ;; *) bad "rubric first turned a pass into: $l" ;; esac
+l="$(rub "$HEAD8" "$R12")";  case "$l" in *PASS*) ok "1 of 2 after the widths line: PASS" ;; *) bad "rubric after: $l" ;; esac
+l="$(rub '<p>8/8 screen-widths captured</p>' "$R12")"; case "$l" in *PASS*) ok "8/8 headline then 1 of 2: PASS" ;; *) bad "8/8 headline: $l" ;; esac
+l="$(rub "$R22" "$H48")";    case "$l" in *PASS*) bad "2 of 2 first hid a 4 of 8 shortfall: $l" ;; *) ok "2 of 2 before 4 of 8 is not PASS" ;; esac
+l="$(rub "$H48" "$R22")";    case "$l" in *PASS*) bad "4 of 8 then 2 of 2 read: $l" ;; *) ok "4 of 8 before 2 of 2 is not PASS" ;; esac
+l="$(rub "$R22" 'RUBRIC-FAIL: list = c, 2 of 2 states missing')"
+case "$l" in *FAULT*DENOMINATOR*) ok "no widths headline, only rubric counts: FAULT" ;; *) bad "rubric count stood in for the headline: $l" ;; esac
+l="$(printf '%s\n' "$R11" "$HEAD8" "PROTOTYPE-SHA: $SHA" "$(printf '%s\n' "$PROOF" | head -4)" > "$REP"; line)"
+case "$l" in *FAULT*PROOF-OF-LOOK*) ok "rubric first does not lower the claimed screenshot count" ;; *) bad "4 proofs for 8 widths passed: $l" ;; esac
+printf '%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA" "$PROOF" > "$REP"
+
 echo "== T7: a wireframe edit + re-assembly -> owed again (STALE): a v1 LOOK cannot discharge v2 =="
 printf '<html><body><main><h1>List v2</h1><a href="#/home">Home</a></main></body></html>\n' > "$P/design/wireframes/List.html"
 SHA2="$(assemble)"

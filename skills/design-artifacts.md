@@ -461,7 +461,7 @@ overflowing its card by 17–18 px at phone width, while each wireframe screensh
    `PROOF-OF-LOOK: <route>@<width> = <screenshot path>` per screen-width (each file ≥ 10 KB).
 5. **UX rubric:** score every screen against its brief in `design/screen-briefs.md` (no such file:
    against its BRD use case, and say so in the report). A screen passes only if all six hold:
-   (a) what the user came for is seen first, and exactly one primary action dominates
+   (a) the user's goal shows first; only the brief's primary action, if any, dominates
    (`module-review-look.md` rubric row 1); (b) page type matches the brief; (c) every state the brief
    lists is drawn; (d) sample data is realistic, as many rows as the brief says (no lorem, no
    `Item 1`); (e) where the brief says many records: search, filter or paging; (f) labels use the

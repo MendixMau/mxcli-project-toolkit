@@ -266,9 +266,19 @@ instead of the clicked one, and every later check compares the build with the wi
 
 ---
 
+## Step 2c: Screen Brief — before the first wireframe
+
+Write `design/screen-briefs.md` per `skills/screen-brief.md`: ask what the use cases leave open (at most
+5 questions), trace use cases to screens and actions, and brief every screen (one job, primary action,
+page type, four states, data volume, sample data). **Done when** it reads "N of N screens briefed, M of M
+use cases traced". *Failure: "system displays all records" drawn as `Item 1 / Item 2`, three equal
+buttons, no empty state.*
+
+---
+
 ## Step 3: Build Wireframes FROM the Design System
 
-Each wireframe is assembled from Step 1's components — never restyled from scratch. One HTML per screen, or a single annotated showcase. Every wireframe opens with a **page contract** copied from its row in `design/interaction-model.md`:
+Each wireframe is assembled from Step 1's components — never restyled from scratch — and draws its Step 2c brief: its page type, primary action, states and sample data. One HTML per screen, or a single annotated showcase. Every wireframe opens with a **page contract** copied from its row in `design/interaction-model.md`:
 
 ```html
 <div class="wf-contract">
@@ -344,7 +354,7 @@ parallel 10 min, parallel with a shared brief 6 min; the parallel runs had **0**
 **forgot whole artifacts** (process map, swimlanes): the lead split the work from memory. So:
 
 1. **Lead fixes the shared facts first:** module boundaries, the canonical names (from the BRDs and
-   `analysis/facts.lock.json`), the design tokens (`design/ds.css`).
+   `analysis/facts.lock.json`), the design tokens (`design/ds.css`), the screen briefs (Step 2c).
 2. **Lead writes one brief**, `docs/progress/stage3-brief.md`: those facts, the screen list with its
    BRD use cases, and the **task list taken from `bin/lib/artifact-check.sh <project>`**: every
    `Artifact … stage 3` line not PRESENT is a task, with the skill section it names. Per task, the
@@ -499,6 +509,7 @@ design/
   brand.md                     ← brand decisions + deliberate inversions + Atlas variable mapping
   target-ui.md                 ← UX pattern inventory from client mockup → Atlas implications
   interaction-model.md         ← role homes, inboxes, one row per screen: how reached, page parameter, data view source (skills/interaction-model.md)
+  screen-briefs.md             ← matrix, use-case trace and one brief per screen (skills/screen-brief.md)
   ds.css                       ← token + component CSS (linked by showcase + all wireframes)
   design-system.html           ← annotated showcase (links ds.css; not the token source)
   wireframes/

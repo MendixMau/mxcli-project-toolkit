@@ -745,7 +745,7 @@ const WIDGET_RENDERED = [
   [/^(table|pagination|page-item|page-link)$/, 'datagrid|listview|gallery'],
   [/^(form-group|form-control|control-label|form-horizontal|help-block|has-error)$/, INPUTS],
   // Navigation and region classes usually come from the layout, so these two also look at its body.
-  [/^(nav|nav-item|nav-link|navbar)$/, 'navigationtree|menubar|simplemenubar|navigationlist', true],
+  [/^(nav|nav-item|nav-link|navbar)$/, 'navigationtree|menubar|simplemenubar|navigationlist|tabcontainer', true],
   [/^region-(topbar|sidebar|content)$/, 'scrollcontainer', true],
 ];
 function widgetRendered(mdl, layoutMdl) {

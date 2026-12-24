@@ -364,10 +364,13 @@ printf '<html><head><link rel="stylesheet" href="wireframe.css"></head><body>%s<
 OUTN=$(pf nav.html bare.mdl)
 hasnt "no navigation widget: nothing is skipped"           "$OUTN" "widget-rendered"
 has   "...all five stay missed"                            "$OUTN" "classes 0/5"
-sed 's/^}$/  NAVIGATIONLIST nl {}\n}/' "$TMP/k/bare.mdl" > "$TMP/k/nav.mdl"
+withw() { { sed '$d' "$TMP/k/bare.mdl"; printf '  %s\n}\n' "$1"; } > "$TMP/k/$2"; }   # no \n in sed: BSD
+withw 'NAVIGATIONLIST nl {}' nav.mdl
 has   "a navigation widget skips the four nav classes"     "$(pf nav.html nav.mdl)" "classes 0/1"
-sed 's/^}$/  SCROLLCONTAINER sc {}\n}/' "$TMP/k/bare.mdl" > "$TMP/k/region.mdl"
+withw 'SCROLLCONTAINER sc {}' region.mdl
 has   "a scroll container skips only the region class"     "$(pf nav.html region.mdl)" "classes 0/4"
+withw 'TABCONTAINER tc {}' tabs.mdl
+has   "a tab container renders nav classes (nav-tabs)"     "$(pf nav.html tabs.mdl)" "classes 0/1"
 sed 's/Layout: Demo.App_Default/Layout: LayoutTest.App_Default/' "$TMP/k/bare.mdl" > "$TMP/k/lay.mdl"
 OUTL=$( cd "$TMP/k" && node "$SUT" --no-log nav.html Demo_List lay.mdl "$FIX/layout-app-default.mdl" 2>&1 )
 has   "the layout's navigation widgets count too"          "$OUTL" "classes 0/0"

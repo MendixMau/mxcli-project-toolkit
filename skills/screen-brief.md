@@ -16,7 +16,7 @@ Put **at most 5** to the user, the ones that change a screen most, per `intervie
 chat, each with a recommended answer (`user-only` facts such as real data volumes carry none and are
 asked on their own). The rest are rows in `analysis/sme-questions.md`, where `bin/open-questions.sh`
 collects them for the Stage 3 gate; a question noted only in the brief never gets there. Never guess silently.
-Those asked in chat get a row too. `Stage 3` keeps a row there.
+Those asked in chat get a row too. Set `Stage` to `Stage 3`.
 
 ```
 | ID | Question | Recommended | Status | Stage |

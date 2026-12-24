@@ -548,10 +548,11 @@ _ob_negative_verdict() {
       local line frag n m
       # The verdict line is the one walking-skeleton.md prescribes ("Skeleton proven …" / "Skeleton
       # NOT proven …"); only without one, the first line that states a denominator.
-      local txt; txt="$(head -c 4000 "$2" 2>/dev/null | tr -d '\r\0')"
-      line="$(printf '%s\n' "$txt" | grep -iE -m1 -- 'skeleton[[:space:]]+(not[[:space:]]+)?proven')"
+      # LC_ALL=C: the 4 KB cut can split a multibyte character; a UTF-8 grep/sed then drops the line.
+      local txt; txt="$(LC_ALL=C head -c 4000 "$2" 2>/dev/null | LC_ALL=C tr -d '\r\0')"
+      line="$(printf '%s\n' "$txt" | LC_ALL=C grep -iE -m1 -- 'skeleton[[:space:]]+(not[[:space:]]+)?proven')"
       [ -n "$line" ] || line="$(printf '%s\n' "$txt" \
-        | grep -iE -m1 -- '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+|[0-9]+[[:space:]]*/[[:space:]]*[0-9]+')" || return 1
+        | LC_ALL=C grep -iE -m1 -- '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+|[0-9]+[[:space:]]*/[[:space:]]*[0-9]+')" || return 1
       if grep -qiE -- 'not[[:space:]]+met|not[[:space:]]+proven|unproven' <<<"$line"; then
         printf 'FAIL:%s' "$(printf '%s' "$line" | cut -c1-120)"; return 0
       fi
@@ -601,10 +602,11 @@ _ob_control_unrecorded() {
 # Deliberately loose — the wording belongs to the skill, only the shape is mechanical.
 # _ob_denom_head <mark> -> the first 4 KB, CR/NUL stripped, without the UX rubric counts: "RUBRIC: 1 of 2
 # screens pass" counts screens that passed, never what the pass covered. The text is stripped, not
-# the line, so a minified one-line report keeps its headline.
+# the line, so a minified one-line report keeps its headline. LC_ALL=C: a split or non-UTF-8 byte
+# must neither stop `[^<]*` nor make BSD sed/tr abort.
 _ob_denom_head() {
-  head -c 4000 "$1" 2>/dev/null | tr -d '\r\0' \
-    | sed -E 's#RUBRIC-FAIL:[^<]*##g; s#RUBRIC:[^0-9]{0,40}[0-9]+[[:space:]]*([Oo][Ff]|/)[[:space:]]*[0-9]+##g'
+  LC_ALL=C head -c 4000 "$1" 2>/dev/null | LC_ALL=C tr -d '\r\0' \
+    | LC_ALL=C sed -E 's#RUBRIC-FAIL:[^<]*##g; s#RUBRIC:[^0-9]{0,40}[0-9]+[[:space:]]*([Oo][Ff]|/)[[:space:]]*[0-9]+##g'
 }
 _ob_has_denominator() {
   grep -qiE -- '[0-9]+[[:space:]]+of[[:space:]]+[0-9]+|[0-9]+[[:space:]]*/[[:space:]]*[0-9]+' \

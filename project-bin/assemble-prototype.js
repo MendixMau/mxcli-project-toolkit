@@ -258,7 +258,8 @@ function screenSection(s) {
   if (ids.size) body = namespaceIds(body, ids, ns);
   const idRef = ids.size ? new RegExp('#(' + [...ids].map(reEsc).join('|') + ')\\b', 'g') : null;
   const scopeCssIds = c => idRef ? c.replace(idRef, (all, v) => '#' + ns(v)) : c;
-  const css = s.headCss.map(c => proto.scopeCss(scopeCssIds(c), s.route)).join('\n');
+  // One <style> per source block: merged, a pasted kit's marker would cover the screen's own classes.
+  const css = s.headCss.map(c => proto.scopeCss(scopeCssIds(c), s.route)).join('\n</style>\n<style data-proto-screen-css>');
   // Styles drawn inside the body are scoped in place, for the same reason as head styles.
   body = body.replace(/<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi,
     (all, attrs, c) => '<style data-proto-screen-css' + attrs + '>' + proto.scopeCss(scopeCssIds(c), s.route) + '</style>');

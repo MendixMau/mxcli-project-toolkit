@@ -333,6 +333,48 @@ hasnt "nothing is skipped"                              "$OUTG" "widget-rendered
 has   "row, col, table and input all stay missed"       "$OUTG" "classes 2/6"
 hasnt "...so the page does not score 100%"              "$OUTG" "text-match 100%"
 
+echo "  -- a pasted kit read back through an assembled prototype is still the kit"
+# The assembler scopes each screen's CSS and strips comments; the kit marker is a comment.
+mkdir -p "$TMP/p/design/wireframes"
+cp "$TMP/k/pasted.html" "$TMP/p/design/wireframes/Demo_List.html"
+( cd "$TMP/p" && node "$(dirname "$SUT")/assemble-prototype.js" design >/dev/null 2>&1 )
+OUTR=$( cd "$TMP/p" && node "$SUT" --no-log 'design/prototype.html#/demo-list' Demo_List "$TMP/k/input.mdl" 2>&1 )
+has   "pasted kit via route scores like the linked sheet"  "$OUTR" "classes 0/1"
+hasnt "...and does not become a set of mocks"              "$OUTR" "wireframe-local classes"
+hasnt "...so it does not score 100%"                       "$OUTR" "text-match 100%"
+
+echo "  -- a second <style> with mock classes survives next to the pasted kit"
+# The assembler once merged the blocks, so the kit marker hid the screen's own mocks on the route.
+mkdir -p "$TMP/m/design/wireframes"
+ITEMS='<div class="passage">Alpha sample text of a record</div><div class="passage">Beta sample text of a record</div>'
+printf '<html><head><style>\n%s\n</style><style>.passage { color: #222 }</style></head><body><main><h1>Approvals</h1>%s</main></body></html>\n' \
+  "$(cat "$TMP/k/wireframe.css")" "$ITEMS" > "$TMP/m/design/wireframes/Demo_List.html"
+( cd "$TMP/m" && node "$(dirname "$SUT")/assemble-prototype.js" design >/dev/null 2>&1 )
+for r in design/wireframes/Demo_List.html 'design/prototype.html#/demo-list'; do
+  OUTM=$( cd "$TMP/m" && node "$SUT" --no-log "$r" Demo_List "$TMP/k/bare.mdl" 2>&1 )
+  has "$r: .passage is still a mock"      "$OUTM" "bound-data mocks (wireframe-local, text not scored): passage"
+  has "$r: ...and the page scores 100%"   "$OUTM" "text-match 100%"
+done
+has "every screen block is scoped under its section" \
+  "$(grep -c 'section\[data-route="demo-list"\] .passage' "$TMP/m/design/prototype.html")" "1"
+
+echo "  -- navigation and region classes are skipped only with the widget that renders them"
+NAV='<main><h1>Approvals</h1><ul class="nav navbar"><li class="nav-item"><a class="nav-link">x</a></li></ul><div class="region-content"></div></main>'
+printf '<html><head><link rel="stylesheet" href="wireframe.css"></head><body>%s</body></html>\n' "$NAV" > "$TMP/k/nav.html"
+OUTN=$(pf nav.html bare.mdl)
+hasnt "no navigation widget: nothing is skipped"           "$OUTN" "widget-rendered"
+has   "...all five stay missed"                            "$OUTN" "classes 0/5"
+withw() { { sed '$d' "$TMP/k/bare.mdl"; printf '  %s\n}\n' "$1"; } > "$TMP/k/$2"; }   # no \n in sed: BSD
+withw 'NAVIGATIONLIST nl {}' nav.mdl
+has   "a navigation widget skips the four nav classes"     "$(pf nav.html nav.mdl)" "classes 0/1"
+withw 'SCROLLCONTAINER sc {}' region.mdl
+has   "a scroll container skips only the region class"     "$(pf nav.html region.mdl)" "classes 0/4"
+withw 'TABCONTAINER tc {}' tabs.mdl
+has   "a tab container renders nav classes (nav-tabs)"     "$(pf nav.html tabs.mdl)" "classes 0/1"
+sed 's/Layout: Demo.App_Default/Layout: LayoutTest.App_Default/' "$TMP/k/bare.mdl" > "$TMP/k/lay.mdl"
+OUTL=$( cd "$TMP/k" && node "$SUT" --no-log nav.html Demo_List lay.mdl "$FIX/layout-app-default.mdl" 2>&1 )
+has   "the layout's navigation widgets count too"          "$OUTL" "classes 0/0"
+
 echo
 printf 'test-page-fidelity-mocks: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

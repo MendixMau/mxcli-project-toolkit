@@ -199,9 +199,10 @@ if [ -n "$SME_FILES" ]; then
       # A separator row (|---|---|) means the PREVIOUS line was the header.
       /^\|[ \t]*:?-+/ {
         nhdr = split(prev, H, "|")
-        verdictcol = 0; verdictname = ""
+        verdictcol = 0; verdictname = ""; stagecol = 0
         for (i = 1; i <= nhdr; i++) {
           h = tolower(strip(H[i]))
+          if (h == "stage") stagecol = i
           if (h == "decision" || h ~ /^decision[ (]/ ) { verdictcol = i; verdictname = "decision" }
           else if (h ~ /^resolution/ || h ~ /^status/ || h ~ /^answer/) { verdictcol = i; verdictname = "resolution" }
         }
@@ -226,7 +227,8 @@ if [ -n "$SME_FILES" ]; then
               ans = ""
             }
             gsub(/\t/, " ", q); gsub(/\t/, " ", ans); gsub(/\t/, " ", opts)
-            printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", raw, id, src, q, "", "", "", ans, opts
+            st = (stagecol > 0 && stagecol <= n) ? tolower(strip(C[stagecol])) : ""
+            printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", raw, id, src, q, "", "", "", ans, opts, st
           }
         }
         prev = $0; next
@@ -349,6 +351,9 @@ NORMALISED=$(printf '%s\n' "$RECORDS" | awk -F'\t' '
       cand = substr(blob, RSTART+6, 1) + 0
       if (cand > stage) stage = cand
     }
+    # A `Stage` column reading "Stage N" (skills/screen-brief.md) counts even when the question
+    # text names an earlier stage first. The id prefix alone says nothing.
+    if ($10 ~ /^stage [0-7]$/ && substr($10, 7) + 0 > stage) stage = substr($10, 7) + 0
 
     # ---- dedup inputs ------------------------------------------------------
     # Two independent signals, resolved in the next pass (which is the only place that

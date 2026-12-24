@@ -112,6 +112,14 @@ l="$(printf '%s\n' "$R11" "$HEAD8" "PROTOTYPE-SHA: $SHA" "$(printf '%s\n' "$PROO
 case "$l" in *FAULT*PROOF-OF-LOOK*) ok "rubric first does not lower the claimed screenshot count" ;; *) bad "4 proofs for 8 widths passed: $l" ;; esac
 printf '%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA" "$PROOF" > "$REP"
 
+U8="$(locale -a 2>/dev/null | grep -iE -m1 '^(C|en_US)\.utf-?8$')"
+printf '<p>RUBRIC-FAIL: caf\303 list, 1 of 9 buttons</p>\n%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA" "$PROOF" > "$REP"
+if [ -n "$U8" ]; then
+  l="$(LC_ALL="$U8" "$OBCHECK" "$P" 2>&1 | grep -E '^Obligation prototype-look ' | head -1)"
+  case "$l" in *PASS*) ok "a split multibyte byte in RUBRIC-FAIL does not leak its count" ;; *) bad "split byte: $l" ;; esac
+fi
+printf '%s\nPROTOTYPE-SHA: %s\n%s\n' "$HEAD8" "$SHA" "$PROOF" > "$REP"
+
 echo "== T7: a wireframe edit + re-assembly -> owed again (STALE): a v1 LOOK cannot discharge v2 =="
 printf '<html><body><main><h1>List v2</h1><a href="#/home">Home</a></main></body></html>\n' > "$P/design/wireframes/List.html"
 SHA2="$(assemble)"

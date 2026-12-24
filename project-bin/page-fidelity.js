@@ -699,7 +699,9 @@ function layoutChrome(srcs, ownMdl) {
   const re = new RegExp('CREATE(\\s+OR\\s+(MODIFY|REPLACE))?\\s+LAYOUT\\s+"?' + ref[1] + '"?\\."?' + ref[2] + '"?\\b', 'i');
   for (const src of srcs) {
     const d = src.match(re);
-    if (d) return { name: ref[1] + '.' + ref[2], found: true, classes: classesIn(pageBody(src, d.index)) };
+    if (!d) continue;
+    const body = pageBody(src, d.index);
+    return { name: ref[1] + '.' + ref[2], found: true, classes: classesIn(body), body };
   }
   return { name: ref[1] + '.' + ref[2], found: false, classes: new Set() };
 }
@@ -742,16 +744,18 @@ const WIDGET_RENDERED = [
   [/^(row|col(-(xs|sm|md|lg))?(-\d+)?)$/, 'layoutgrid'],
   [/^(table|pagination|page-item|page-link)$/, 'datagrid|listview|gallery'],
   [/^(form-group|form-control|control-label|form-horizontal|help-block|has-error)$/, INPUTS],
-  [/^(nav|nav-item|nav-link|navbar|region-(topbar|sidebar|content))$/, null],   // the layout's
+  // Navigation and region classes usually come from the layout, so these two also look at its body.
+  [/^(nav|nav-item|nav-link|navbar)$/, 'navigationtree|menubar|simplemenubar|navigationlist|tabcontainer', true],
+  [/^region-(topbar|sidebar|content)$/, 'scrollcontainer', true],
 ];
-function widgetRendered(mdl) {
-  const masked = maskMdl(mdl);
-  const has = types => new RegExp('\\b(' + types + ')\\s+"?[A-Za-z_]', 'i').test(masked);
-  const live = WIDGET_RENDERED.filter(([, types]) => !types || has(types)).map(([re]) => re);
+function widgetRendered(mdl, layoutMdl) {
+  const own = maskMdl(mdl), both = own + '\n' + maskMdl(layoutMdl || '');
+  const has = (types, src) => new RegExp('\\b(' + types + ')\\s+"?[A-Za-z_]', 'i').test(src);
+  const live = WIDGET_RENDERED.filter(([, types, inLayout]) => has(types, inLayout ? both : own)).map(([re]) => re);
   return c => live.some(re => re.test(c));
 }
 
-function score(wf, mdl, chromeExtra) {
+function score(wf, mdl, chromeExtra, layoutMdl) {
   const corpus = norm(mdl);
   const cls = classesIn(mdl);
   buttonClasses(mdl).forEach(c => cls.add(c));
@@ -774,7 +778,7 @@ function score(wf, mdl, chromeExtra) {
   chromeExtra.forEach(x => chromeSet.add(x));
   const intrinsic = new Set(/\btextbox\b|\btextfilter\b/i.test(mdl) ? ['label', 'input'] : []);
   if (/\bdatagrid\b/i.test(mdl)) wf.gridOnly.forEach(x => intrinsic.add(x));
-  const emits = widgetRendered(mdl);
+  const emits = widgetRendered(mdl, layoutMdl);
   const rendered = wf.kit ? wf.classes.filter(x => emits(x) && !cls.has(x)) : [];
   const scoredCls = wf.classes.filter(x => !chromeSet.has(x) && !rendered.includes(x));
   const cMiss = scoredCls.filter(x => !cls.has(x) && !intrinsic.has(x));
@@ -796,7 +800,7 @@ const wf = wfFacts(readWireframe(), /Layout:\s*[^,)\n]*Popup/i.test(ownMdl));
 const snips = expandSnippets(ownMdl);
 const mdl = ownMdl + snips.extra;
 const lay = layoutChrome(SRCS, ownMdl);
-const s = score(wf, mdl, [...lay.classes, ...CHROME]);
+const s = score(wf, mdl, [...lay.classes, ...CHROME], lay.body);
 const dims = '   headings ' + s.h.ok + '/' + s.h.n + '  actions ' + s.b.ok + '/' + s.b.n +
   '  content ' + s.k.ok + '/' + s.k.n + '  classes ' + s.c.ok + '/' + s.c.n +
   (s.bd.n ? '  bindings ' + s.bd.ok + '/' + s.bd.n : '');

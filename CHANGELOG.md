@@ -18,6 +18,7 @@ Sections dated before 2026-09-19 predate the cycle and stay as they are. Named m
 `docs/RELEASE-PROCESS.md` §8.
 
 ## Unreleased
+- learn(inbox): file-bugs.sh refuses every bug once a project name equals one of its own body headings (`**Versions:**` is scanned but never redacted; "### Expected"/"Workaround" headings are redacted into placeholders); proposal: redact and scan only the row text, add the scaffolding after (`contrib/inbox/2026-12-26-file-bugs-own-headings-match-project-names.md`, field-verified, probe included) — AWS console app
 
 - docs(CHANGELOG): **credit lines carry no real names** — past credit lines that named a person now read "toolkit maintainers" or a role (public GitHub handles stay), and fork mentions are reworded; entries are otherwise unchanged — toolkit maintainers
 

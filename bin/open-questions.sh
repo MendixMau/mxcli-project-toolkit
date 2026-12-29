@@ -52,7 +52,7 @@ VOCAB_BLOCKING="UNRAISED UNRECOGNISED"
 # ---------------------------------------------------------------------------
 # Schema additions a BRD openQuestion may carry (all optional, all small):
 #   raisedAtGate : "Stage 2 gate, 2026-08-12"  — where it was PUT TO THE USER.
-#   consentBy    : "Maurits Visser"            — who said "you decide".
+#   consentBy    : "Product Owner"             — who said "you decide".
 #   consentAt    : "2026-08-12"
 #
 # NOTE the deliberate name `raisedAtGate`. The existing field `raisedAt` is already in real

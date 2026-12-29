@@ -139,7 +139,7 @@ echo "== T6: Stage 0 resolves the live triage.md, and refuses two differing ones
 P="$WORK/t6"; mkdir -p "$P/analysis/Live/knowledge-base"
 printf 'Toolkit commit: %s\n' "$REF" > "$P/PROJECT.md"
 printf '# Triage\n\n## Sign-off\n\nConfirmed by: [user] on [date]\n' > "$P/triage.md"
-printf '# Triage\n\n## Sign-off\n\nConfirmed by: Maurits Visser on 2026-08-11\n' > "$P/analysis/Live/triage.md"
+printf '# Triage\n\n## Sign-off\n\nConfirmed by: Product Owner on 2026-08-11\n' > "$P/analysis/Live/triage.md"
 V="$("$GATE" --no-html "$P" 2>&1 | grep '^Stage 0 ' | head -1)"
 case "$V" in
   *FAIL*) case "$V" in *'two different triage.md'*) ok "two differing triage.md files are refused, not silently root-graded" ;;

@@ -2233,7 +2233,7 @@ fi
 #
 # WHY THIS SECTION EXISTS. exec.sh's mxbuild gate has, in the field, silently reported "?" and
 # applied real errors with exit 0 — a wrong-architecture mxbuild once reported 0 errors for
-# several commits before anyone noticed (merge desk, after Marco Keijsers' #59 and the July
+# several commits before anyone noticed (merge desk, after #59 and the July
 # wrong-arch mxbuild incident). Every section above this one answers "is mxbuild present and
 # does it run" — none of them answers "if the model actually had an error, would the gate SEE
 # it". This one does: it runs the exact function exec.sh's gate and pre-flight baseline both
@@ -2334,7 +2334,7 @@ gate_selftest() {
   # included, is copied as itself: mprcontents/ carries an internal record of the .mpr's own
   # name, and a renamed copy makes mxbuild bail BEFORE it writes any error file at all — which
   # this self-test would then report as "gate cannot read mxbuild's error file", a false FAIL
-  # on a healthy gate (reported 2026-09-22 by Yvann).
+  # on a healthy gate (reported 2026-09-22 by a new builder).
   model_dir="$(dirname "$MPR")"
   copy_excl=".git deployment node_modules .mpr-snapshots .mxtk"
   copy_ok=1

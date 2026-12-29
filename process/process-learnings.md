@@ -1,7 +1,7 @@
 # Process Learnings — an OS 11 reference migration
 
 **Project:** reference sample Order Registration POC (OutSystems → Mendix)
-**Author:** Maurits Visser
+**Author:** toolkit maintainers
 **Created:** 2026-05-22
 **Purpose:** Retrospective on what worked, what didn't, and how to run this more structured in Phase 1 and beyond. Written to share with the team.
 

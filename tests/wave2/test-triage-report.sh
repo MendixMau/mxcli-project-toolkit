@@ -106,12 +106,12 @@ echo "== a signed triage passes the same gate =="
 P2="$TMP/p2"; clone "$PRISTINE" "$P2"
 # Only the sign-off changes. Nothing else about the file is different from the one that failed
 # above, which is what makes the failure above attributable to the sign-off and not to noise.
-sed 's/^Confirmed by: \[user\] on \[date\].*/Confirmed by: M. Visser on 2026-08-19/' \
+sed 's/^Confirmed by: \[user\] on \[date\].*/Confirmed by: P. Owner on 2026-08-19/' \
   "$P2/triage.md" > "$P2/triage.md.new" && mv "$P2/triage.md.new" "$P2/triage.md"
 OUT=$("$GATE" "$P2" 0 2>&1); RC=$?
 check "signing it off passes Stage 0" "$RC" "0"
 has "  with a PASS verdict" "$OUT" "Stage 0 (Triage): PASS"
-has "  and the signer is named back" "$OUT" "M. Visser"
+has "  and the signer is named back" "$OUT" "P. Owner"
 
 echo "== sync refreshes an untouched scaffold, and only an untouched one =="
 
@@ -145,7 +145,7 @@ cat > "$P4/triage.md" <<'EOF'
 | **Build new pipeline** | no | — |
 
 ## Sign-off
-Confirmed by: M. Visser on 2026-08-19
+Confirmed by: P. Owner on 2026-08-19
 EOF
 BEFORE=$(cat "$P4/triage.md")
 OUT=$("$SYNC" "$P4" 2>&1)
@@ -179,7 +179,7 @@ P4b="$TMP/p4b"; clone "$PRISTINE" "$P4b"
   echo '# Source Triage: Acme Orders'
   echo ''
   echo '## Sign-off'
-  echo 'Confirmed by: M. Visser on 2026-09-08'
+  echo 'Confirmed by: P. Owner on 2026-09-08'
 } > "$P4b/triage.md"
 BEFORE=$(cat "$P4b/triage.md")
 OUT=$("$SYNC" "$P4b" 2>&1)

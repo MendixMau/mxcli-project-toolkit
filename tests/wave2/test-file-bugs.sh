@@ -396,8 +396,8 @@ chk "unknown URL scheme becomes <url>; known keeps scheme and drops host" 'echo 
 chk "scan flags an unknown scheme" '[ -n "$(scanof "quuxmod://<host>")" ] && [ -n "$(scanof "quuxmod://prod-db/x")" ]'
 
 echo "M. dotted users, attribute boundaries"
-G="$(USER=maurits.visser bodyof 'by maurits.visser, maurits and visser; Kundennummer2 and kundennummerold and Kundennummer_x')"
-chk "first.last redacts whole and each part" '! echo "$G" | grep -qi "maurits\|visser"'
+G="$(USER=sme.reviewer bodyof 'by sme.reviewer, sme and reviewer; Kundennummer2 and kundennummerold and Kundennummer_x')"
+chk "first.last redacts whole and each part" '! echo "$G" | grep -qi "sme\|reviewer"'
 chk "attribute followed by digits or letters is redacted" '! echo "$G" | grep -qi "kundennummer"'
 
 echo "N. --to: the same bug filed to the other repo too"

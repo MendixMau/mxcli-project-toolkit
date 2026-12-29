@@ -1,5 +1,5 @@
 From 9b0d927f4e63f2ab971532c4395adb44f8d683aa Mon Sep 17 00:00:00 2001
-From: MendixMau <mauritscgvisser@gmail.com>
+From: MendixMau <maintainer@example.com>
 Date: Mon, 28 Sep 2026 10:43:19 +0800
 Subject: [PATCH] fix(pages): ALTER PAGE/SNIPPET SET RenderMode on a dynamic
  text (closes #1228)

@@ -78,7 +78,7 @@ case "$V" in *FAIL*) ok "out-of-section 'Confirmed by:' no longer signs the gate
 
 echo "== T5: Stage 0 still PASSES a real sign-off =="
 P="$(mkproj t5)"
-printf '# Triage\n\n## Sign-off\n\nConfirmed by: Maurits Visser on 2026-08-11\n' > "$P/triage.md"
+printf '# Triage\n\n## Sign-off\n\nConfirmed by: Product Owner on 2026-08-11\n' > "$P/triage.md"
 V="$(verdict "$P" 0)"
 case "$V" in *PASS*) ok "real signature still passes" ;; *) bad "false red on a real sign-off: $V" ;; esac
 

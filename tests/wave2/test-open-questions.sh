@@ -77,7 +77,7 @@ s="$(state_of "$P" Q1)"
 
 # --- 3. raised-then-assumed-WITH-CONSENT does NOT block --------------------
 P="$(mkproj assumed-consent)"
-brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Hardcode or engine?","status":"ASSUMED","assumption":"hardcode","raisedAtGate":"Stage 2 gate","consentBy":"Maurits Visser","consentAt":"2026-08-12"}]'
+brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Hardcode or engine?","status":"ASSUMED","assumption":"hardcode","raisedAtGate":"Stage 2 gate","consentBy":"Product Owner","consentAt":"2026-08-12"}]'
 s="$(state_of "$P" Q1)"
 [ "$s" = "ASSUMED" ] && ok "ASSUMED + consentBy + consentAt is ASSUMED" || bad "consented assumption should be ASSUMED" "$s"
 [ "$(blocking_of "$P")" = "0" ] && ok "ASSUMED-with-consent does not block (the whole ruling)" || bad "consented assumption must not block" "$(blocking_of "$P")"
@@ -203,13 +203,13 @@ EOF
 unset CLAUDE_INTERVIEW_MODE
 cw_of() { "$SUT" "$1" --json 2>/dev/null | jq -r '.consentWarnings | length'; }
 P="$(mkproj consent-auto-name)"; printf 'Interview mode: auto\n' >> "$P/PROJECT.md"
-brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Hardcode or engine?","status":"ASSUMED","assumption":"hardcode","consentBy":"Maurits Visser (blanket delegation)","consentAt":"2026-11-05"},{"id":"Q2","question":"Roles?","status":"ASSUMED","assumption":"two","consentBy":"auto-mode","consentAt":"2026-11-05T10:00"}]'
+brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Hardcode or engine?","status":"ASSUMED","assumption":"hardcode","consentBy":"Product Owner (blanket delegation)","consentAt":"2026-11-05"},{"id":"Q2","question":"Roles?","status":"ASSUMED","assumption":"two","consentBy":"auto-mode","consentAt":"2026-11-05T10:00"}]'
 [ "$(cw_of "$P")" = "1" ] && ok "auto mode: a human name on an ASSUMED row warns, auto-mode does not" || bad "auto mode + human-name consentBy must warn exactly once" "$(cw_of "$P")"
 out="$("$SUT" "$P" 2>&1)"
 case "$out" in *"WARN consentBy"*Q1*) ok "the human report names the row" ;; *) bad "no consentBy WARN in the report" "$(printf '%s' "$out" | head -5)" ;; esac
 [ "$(state_of "$P" Q1)" = "ASSUMED" ] && ok "the warning does not change the state" || bad "state changed by the consent warning" "$(state_of "$P" Q1)"
 P="$(mkproj consent-steering-name)"
-brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Hardcode or engine?","status":"ASSUMED","assumption":"hardcode","consentBy":"Maurits Visser","consentAt":"2026-08-12"}]'
+brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Hardcode or engine?","status":"ASSUMED","assumption":"hardcode","consentBy":"Product Owner","consentAt":"2026-08-12"}]'
 [ "$(cw_of "$P")" = "0" ] && ok "steering mode: a human name is the convention, no warning" || bad "human consentBy under steering must not warn" "$(cw_of "$P")"
 P="$(mkproj consent-nearmiss)"
 brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Hardcode or engine?","status":"ASSUMED","assumption":"hardcode","consentBy":"Auto mode","consentAt":"2026-08-12"},{"id":"Q2","question":"Roles?","status":"ASSUMED","assumption":"two","consentBy":"auto","consentAt":"2026-08-12"}]'
@@ -235,7 +235,7 @@ else
 
   # ASSUMED-with-consent must NOT block the same gate.
   P="$(mkproj gate-consent)"
-  brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Is the engine in scope?","status":"ASSUMED","assumption":"out of scope for the POC","raisedAtGate":"Stage 2","consentBy":"Maurits Visser","consentAt":"2026-08-12"}]'
+  brd "$P" "F001.brd.json" '[{"id":"Q1","question":"Is the engine in scope?","status":"ASSUMED","assumption":"out of scope for the POC","raisedAtGate":"Stage 2","consentBy":"Product Owner","consentAt":"2026-08-12"}]'
   out="$(MXTK_STRICT_PROTOCOL=0 "$GATE" --no-html "$P" 2 2>&1)"; rc=$?
   printf '%s' "$out" | grep -q "never been raised" \
     && bad "consented assumption blocked the gate — this is the ruling being violated" \

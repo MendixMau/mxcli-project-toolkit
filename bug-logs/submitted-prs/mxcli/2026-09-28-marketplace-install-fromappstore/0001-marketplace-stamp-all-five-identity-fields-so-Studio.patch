@@ -1,5 +1,5 @@
 From 82808b5b7b499e08ab1c4185bdcd983621397717 Mon Sep 17 00:00:00 2001
-From: MendixMau <mauritscgvisser@gmail.com>
+From: MendixMau <maintainer@example.com>
 Date: Mon, 28 Sep 2026 05:18:57 +0000
 Subject: [PATCH] marketplace: stamp all five identity fields so Studio Pro
  groups the module

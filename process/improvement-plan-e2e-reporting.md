@@ -1,6 +1,6 @@
 # Improvement Plan — e2e/regression test coverage and the UI-findings gap
 
-**Author:** Maurits Visser (with Claude Code)
+**Author:** toolkit maintainers (with Claude Code)
 **Created:** 2026-08-20
 **Status:** OPEN — fixes in flight. Findings 1–4 confirmed against the toolkit's own source;
 Findings 5–11 merged 2026-08-20 from the PROJECT-A postmortem and a toolkit-wide wiring audit;

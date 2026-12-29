@@ -19,6 +19,7 @@ Sections dated before 2026-09-19 predate the cycle and stay as they are. Named m
 
 ## Unreleased
 
+- docs, tests: **no real names or email outside the changelog either** — script comments, process doc authors, skill credits and fixtures now use roles ("toolkit maintainers", "Product Owner", "sme.reviewer"); two archived patch headers carry an example.com address — toolkit maintainers
 - docs(CHANGELOG): **credit lines carry no real names** — past credit lines that named a person now read "toolkit maintainers" or a role (public GitHub handles stay), and fork mentions are reworded; entries are otherwise unchanged — toolkit maintainers
 
 ## v2026.12.24
